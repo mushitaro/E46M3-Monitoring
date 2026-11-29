@@ -11,6 +11,7 @@
 import { humanName, type FaultCondition, type FaultEntry, type FaultName, type HumanName } from '@tsunagi/monitoring-engine';
 import { displayUnit } from './faultText';
 import { isUnnamedLocation, kindsJa } from './faultKinds';
+import { STRINGS } from './i18n';
 
 type Lang = 'ja' | 'en';
 
@@ -46,9 +47,6 @@ export function recordsAlike(records: ReturnType<typeof recordsOf>): boolean {
     return records.length > 1 && records.every((r) => key(r) === key(records[0]));
 }
 
-const STATE_JA = { true: '今出ている', false: '記録のみ（今は出ていない）', null: 'SGBD は言っていない' } as const;
-const STATE_EN = { true: 'present now', false: 'stored, not present now', null: 'its SGBD does not say' } as const;
-
 /**
  * A fault as the assistant reads it: the same six answers the screen shows, in English and the screen's
  * Japanese, each condition with the SGBD's own name beside it (`sgbd`) and no result names of the
@@ -75,13 +73,13 @@ export function describeFault(e: FaultEntry) {
         location: e.code,
         // What: the SGBD's own (German) text, and its name from the module's own table in Japanese and English.
         text: e.sgbdText && !isUnnamedLocation(e.sgbdText) ? e.sgbdText : (e.name?.de ?? null),
-        textJa: ja?.translated ? ja.text : !ja ? 'この場所の名前は SGBD に無い' : null,
+        textJa: ja?.translated ? ja.text : !ja ? STRINGS.ja.fault_unnamed : null,
         textEn: en?.translated ? en.text : null,
-        ...(!ja && !en ? { unnamed: 'Its SGBD has no name for this location.' } : {}),
+        ...(!ja && !en ? { unnamed: STRINGS.en.fault_unnamed } : {}),
         // Present now or stored only, as its SGBD says (null: it does not say).
         present: e.present,
-        state: STATE_EN[key],
-        stateJa: STATE_JA[key],
+        state: STRINGS.en.fault_state[key],
+        stateJa: STRINGS.ja.fault_state[key],
         // When: the odometer reading each record of conditions was stored at.
         when: e.when.map((c) => ({ record: c.set, value: c.value, unit: displayUnit(c.unit) ?? null, sgbd: c.sgbd })),
         // Under what conditions, record by record.

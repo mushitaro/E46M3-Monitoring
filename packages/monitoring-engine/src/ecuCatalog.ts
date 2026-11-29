@@ -267,11 +267,34 @@ export interface CatalogArg {
     optionsFrom?: { table?: string; why: string; dropped?: string[] };
 }
 
+/**
+ * Where a job's or a result's name came from (J4, operator 2026-11-29), in the order they are used:
+ * `confirmed` the owner's word (chosen on the J5 page); `draft` the development AI's draft written as a
+ * sentence from the SGBD's own name, description, frames and results (`from` says which; shown with the
+ * 訳案 tag); `machine` the catalogue generator's dictionary; `none` no name could be written without
+ * stringing words together, so the name is empty and the SGBD's own name is shown, said to be untranslated.
+ * Absent in catalogues made before 2026-11-29: read as `machine`.
+ */
+export type NameStatus = 'confirmed' | 'draft' | 'machine' | 'none';
+export interface NameSource {
+    status: NameStatus;
+    /** For a draft: what it was written from (name, desc, telegram, results, comment, glossary). */
+    from?: string[];
+    /** For a draft: when it was written. */
+    at?: string;
+    /** For a confirmed name: the day the owner confirmed it. */
+    on?: string;
+}
+
 export interface CatalogResult {
     name: string;
     type: string;
     role: ResultRole;
     comment?: TextRef;
+    /** The result's own name (J4), where one was drafted or confirmed. Absent: its comment names it. */
+    ja?: string;
+    en?: string;
+    names?: NameSource;
     /** For `unit` / `text` roles: the name of the value result they belong to. */
     valueOf?: string;
     /** For `value` roles: the sibling carrying the unit / the ECU's plain-language verdict. */
@@ -314,8 +337,11 @@ export interface CatalogJob {
     /** Present in the source inventory, but no verified execution contract is available. */
     catalogOnly?: boolean;
     id: string;
+    /** The job's name; empty where none could be written (`names.status` 'none'). */
     ja: string;
     en: string;
+    /** Where the name came from (J4). */
+    names?: NameSource;
     class: JobClass;
     audience: Audience;
     /** Which system of the car. `'unknown'` is a stated answer, not a gap. */
@@ -510,8 +536,14 @@ export function assertLoadableProfile(p: EcuProfile): void {
 // Reading
 // ---------------------------------------------------------------------------
 
-export function label(item: { ja: string; en: string }, lang: 'ja' | 'en'): HumanName {
-    return humanName((lang === 'en' ? item.en : item.ja) || item.ja || item.en);
+export function label(item: { ja?: string; en?: string; id?: string; name?: string }, lang: 'ja' | 'en'): HumanName {
+    // A job or result with no name (J4 rule ③: `names.status` 'none') is called by the SGBD's own name.
+    return humanName((lang === 'en' ? item.en : item.ja) || item.ja || item.en || item.id || item.name || '');
+}
+
+/** Where an item's name came from; a catalogue made before J4 says nothing, which is the dictionary's. */
+export function nameStatus(item: { names?: NameSource }): NameStatus {
+    return item.names?.status ?? 'machine';
 }
 
 /**

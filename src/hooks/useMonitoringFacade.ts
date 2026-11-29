@@ -66,10 +66,7 @@ import type { Arming } from '@/hooks/useActuatorArming';
 
 
 /** What a fault-memory clear takes with it: said in the catalogue's answer for the read-back (SC02 step 4). */
-const CLEAR_CONSEQUENCE = {
-    en: "Clears this module's stored fault codes and, with them, the freeze frames (the conditions recorded with each fault). They cannot be brought back; save first (monitoring_save). Parked only.",
-    ja: 'このモジュールの故障コードと、一緒に記録されたフリーズフレーム（記録したときの条件）が消えます。戻せません。先に保存してください。停車中だけ。',
-};
+const CLEAR_CONSEQUENCE = { en: en.clear_consequence, ja: ja.clear_consequence };
 
 /** What the assistant is told with codes read from a module's own layout (engine faultLayouts). */
 const UNVERIFIED_LAYOUT = "Codes read where this module's own SGBD reads them (checked against EDIABAS in simulation); not yet confirmed on a car. The bytes are the answer.";
@@ -301,7 +298,7 @@ export function useMonitoringFacade(input: {
                 outcome: x.outcome,
                 ...(x.reason ? { reason: en.runBlock[x.reason as RunBlockKey] ?? x.reason } : {}),
                 // Read part of the way: what was read is kept, and the list may be short (IJ16).
-                ...(readCutShort(x) ? { complete: false, readPartWay: 'The read stopped part of the way: what was read is here, and the list may be short. The screen says 途中までしか読めませんでした.' } : {}),
+                ...(readCutShort(x) ? { complete: false, readPartWay: `The read stopped part of the way: what was read is here, and the list may be short. The screen says 「${ja.scan_partial}」` } : {}),
                 // Which module its IDENT chose (`?`: none), never the IDENT answer itself: an identity
                 // read stays with the owner (lib/investigation/redact), so only the fault reads go as bytes.
                 ...(x.variant ? { variant: { sgbd: x.variant.sgbd ?? '?', carried: x.variant.moduleId !== null, ...(x.variant.basis ? { basis: x.variant.basis } : {}) } } : {}),
@@ -361,14 +358,13 @@ export function useMonitoringFacade(input: {
             ...(args ? { part: part.part, partName: part.en, partNameJa: part.ja } : {}),
             stopsByItselfAfterS: seconds,
             needs: { parked: true, minV: MIN_RUN_VOLTAGE, ...(terms.engine ? { engine: terms.engine === 'off' ? 'stopped' : 'running' } : {}) },
-            say:
-                (args ? `${part.ja}を` : `${job.ja}を`) +
-                (seconds ? `${seconds} 秒動かします。` : '一度動かします。') +
-                `停車中、電圧 ${MIN_RUN_VOLTAGE} V 以上が前提です` +
-                (terms.engine === 'off' ? '（エンジン停止）' : terms.engine === 'run' ? '（エンジン始動）' : '') +
-                '。' +
-                others.map((o) => `${o.part.ja}（0x${o.address.toString(16).toUpperCase().padStart(2, '0')}）にも ${o.frames.length} 通送ります。`).join('') +
-                'いいですか？',
+            say: ja.say_actuate({
+                what: args ? part.ja : job.ja,
+                seconds,
+                minV: MIN_RUN_VOLTAGE,
+                engine: terms.engine === 'off' ? 'off' : terms.engine === 'run' ? 'run' : null,
+                others: others.map((o) => ({ part: o.part.ja, address: `0x${o.address.toString(16).toUpperCase().padStart(2, '0')}`, frames: o.frames.length })),
+            }),
             ...(others.length ? { alsoTo: others.map((o) => ({ address: `0x${o.address.toString(16).padStart(2, '0')}`, part: o.part.en, partJa: o.part.ja, onlyIfIdentSays: o.modules, frames: o.frames })) } : {}),
         };
     };
@@ -432,7 +428,7 @@ export function useMonitoringFacade(input: {
                 basis = 'estimated from one DME block read just now; a longer block takes longer';
             }
         }
-        if (rt === null || perSample === 0) return { rateHz: null, rateBasis: 'not known until the recording runs: the screen shows the measured rate (実効レート)' };
+        if (rt === null || perSample === 0) return { rateHz: null, rateBasis: `not known until the recording runs: the screen shows the measured rate (${ja.rate})` };
         return { rateHz: Math.round((1 / (perSample * rt)) * 10) / 10, rateBasis: basis };
     };
 
@@ -515,7 +511,7 @@ export function useMonitoringFacade(input: {
                             at: new Date(link.scan.endedAt).toISOString(),
                             counts: scanCounts(link.scan.results),
                             // The screen's line, word for word in numbers: 「n モジュール、故障 m 件」.
-                            summary: { modules: sum.modules, faults: sum.faults, line: `${sum.modules} モジュール、故障 ${sum.faults} 件` },
+                            summary: { modules: sum.modules, faults: sum.faults, line: ja.scan_summary(sum.modules, sum.faults) },
                         };
                     })()
                   : null,
@@ -700,6 +696,7 @@ export function useMonitoringFacade(input: {
                 ...(r.stop ? { stop: r.stop } : {}),
                 ...(r.reason ? { reason: en.runBlock[r.reason] } : {}),
                 ...(r.risk !== 'low' ? { risk: r.risk } : {}),
+                ...(r.words === 'confirmed' ? { confirmed: true } : r.words === 'none' ? { untranslated: true } : {}),
             }));
             const head = {
                 module: jr.all?.module ?? ecuId,
@@ -709,6 +706,9 @@ export function useMonitoringFacade(input: {
                 count: counts[which],
                 counts,
                 hidden: jr.all?.hidden ?? null,
+                // J4: a name is the owner's word only where the row says confirmed; the rest are drafts (訳案) and
+                // say so if you read them out. untranslated: no name yet, the SGBD's own name stands in.
+                names: 'draft unless confirmed: true; untranslated: true means the SGBD name stands in',
             };
             // What has not changed since the last answer is not sent again (the weight check).
             const key = JSON.stringify([head, offset, page]);
@@ -907,8 +907,8 @@ export function useMonitoringFacade(input: {
                 reason: null,
                 ...(v.actuation.others?.length ? { alsoSentTo: v.actuation.others.map((o) => ({ address: `0x${o.address.toString(16).padStart(2, '0')}`, part: o.part.en, partJa: o.part.ja })) } : {}),
                 ...(r.armed
-                    ? { say: `${part.ja}を動かしました。${r.timeoutS} 秒で止まります。` }
-                    : { say: `${part.ja}に一度送りました。モジュールが答え、自分で終えます。`, note: 'Sent once: the job ends by itself in the module (its SGBD gives no stop), so nothing stays on and there is no STOP.' }),
+                    ? { say: ja.say_actuated(part.ja, r.timeoutS) }
+                    : { say: ja.say_sentOnce(part.ja), note: 'Sent once: the job ends by itself in the module (its SGBD gives no stop), so nothing stays on and there is no STOP.' }),
             };
         },
 

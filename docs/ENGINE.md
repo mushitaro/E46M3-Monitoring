@@ -83,7 +83,7 @@ MSS54 の表と解読は `packages/ds2-mss54`。エンジンはこの二つに�
 | 線が切れた | `LinkSnapshot.lineLost`：モジュールが心拍に `LINE_LOST_BEATS` 回続けて答えない（何かが動いている間は、答えの無い操作も数える）。最初に答えた心拍で戻る。心拍はそのモジュールの keep-alive、無いモジュール（SMG II・DSC）は何かが動いている間（`setWatch`）だけ自分の IDENT。IDENT が別のモジュールと決めたアドレスには打たない。`LinkSnapshot.notSent` は `lastNotSent()` と同じ形を画面に渡す。`lastGasp(stopHexes)` はページが閉じるときに止めの電文を transport に直接書く（待たない・測らない。止めは常に送る） |
 | React（`/react`） | `useLinkSession({ target, onFailure?, onObserved?, onRead? })` → `{ session, snapshot }` |
 | 非公開データ | `configureEcuData`、`readEcuData`、`fetchEcuDataFromPage`、型 `EcuDataLoader`・`EcuDataResponse` |
-| カタログ | `loadEcuIndex`、`loadEcuCatalog`、`label`・`text`・`description`、`jobIndex`、`jobRiskOf`、`verdictFor`、`facetCounts`、`humanName` |
+| カタログ | `loadEcuIndex`、`loadEcuCatalog`、`label`（名前の無いもの〈J4 の未訳〉は SGBD の名前で呼ぶ。2026-11-29）・`nameStatus`・型 `NameStatus`・`NameSource`（`CatalogJob.names`・`CatalogResult.ja/en/names`：名前の出所。`confirmed` 運営者の言葉・`draft` 開発の AI の訳案・`machine` 辞書・`none` 未訳。J4、PR 7）・`text`・`description`、`jobIndex`、`jobRiskOf`、`verdictFor`、`facetCounts`、`humanName` |
 | 電文 | `loadTelegrams`、`loadProtocolTelegrams`、`otherAddressFor`、`otherAddressesOf`、`othersOf`、`bestTelegram`、`moduleProtocol`、`noProtocol`、`hasIdent`、`hasFaultRead`、`mayTryFaultRead`、`kwpFrameOf`、`kwpExchange`、`parseDtcsByStatus` |
 | 送るかの判断 | `mayRun`、`mayRunProtocolRead`、`mayJobSend`、`telegramBytes`、`clearFaultsCommand`、`READ_ONLY_CONTROLS`、`isReadOnlyControl`、`ownReadControls`、`learnReadControls`、`frameReadsInJob`、`mayActuate`、`whyNotSendable`、`permitFor`、`stopPermit`、`permitCovers`、`actuationTerms` |
 | 運営者の決定 | `OWNER_DECISION`、`OWNER_RULES`、`natureOf`、`decisionFor`、`isReadNature`、`NATURES`、`MIN_RUN_VOLTAGE`、`DEFAULT_RUN_TIMEOUT_S` |

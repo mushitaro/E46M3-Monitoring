@@ -50,7 +50,7 @@ const scenario = {
         }),
         check('IJ01：画面は ACTUATOR に移り、動作中が見える（U4）', async (page) => {
             const text = await screenText(page);
-            if (!text.includes('アクチュエータ駆動')) return 'ACTUATOR に移っていない';
+            if (!text.includes('部品を動かす')) return 'ACTUATOR に移っていない';
             return (await armedOnScreen(page)) ? true : '動作中の表示が無い';
         }),
         check('IJ01：動作中の画面に STOP があり押せる（U4）', async (page) => {

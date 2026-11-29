@@ -499,6 +499,31 @@ export interface Localised {
     fault_via: Record<'mss54-decoder' | 'sgbd-job' | 'fault-layout' | 'kwp-iso14230', string>;
     /** The reading is not yet confirmed on a car (layout, $58 estimate). */
     fault_unverifiedTag: string;
+    /** Present now or stored only, as the fault's SGBD says ('null': it does not say). */
+    fault_state: Record<'true' | 'false' | 'null', string>;
+    /**
+     * The SGBDs' own fault-kind texts (`FArtTexte`: the `F_ARTn_TEXT` and `F_VORHANDEN_TEXT` a module's
+     * FS_LESEN reports) in this language, keyed by the SGBD's German (U5, F13). The generated catalogues
+     * carry no translation of them (they live in each module's results table), so the translation is
+     * here, one line per text the shipped SGBDs hold (collected from public/ecu-data/*.results.json,
+     * 2026-11-20). A text not listed is shown as the SGBD wrote it, never guessed.
+     */
+    fault_kind: Readonly<Record<string, string>>;
+    /** What a fault-memory clear takes with it, read back before it is sent (SC02 step 4). */
+    clear_consequence: string;
+    /** The read-back of a job on the car, said to the owner before the yes (monitoring_actuate). */
+    say_actuate: (o: { what: string; seconds: number | null; minV: number; engine: 'off' | 'run' | null; others: Array<{ part: string; address: string; frames: number }> }) => string;
+    /** Said once a held job is on: it stops by itself after `seconds`. */
+    say_actuated: (part: string, seconds: number | null) => string;
+    /** Said once a job that ends by itself in the module was sent. */
+    say_sentOnce: (part: string) => string;
+    adapt_rawBytes: string;
+    adapt_noReading: string;
+    /**
+     * The quiet tag after a job's or result's name, by where the name came from (J4): none for the owner's
+     * word, 訳案 for a draft or the dictionary's (not yet confirmed), 未訳 where the SGBD's own name stands in.
+     */
+    name_tag: Record<'confirmed' | 'draft' | 'machine' | 'none', string>;
     door_wifi: string;
     door_datetime: string;
     board_up: string;

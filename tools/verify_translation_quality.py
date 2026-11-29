@@ -263,6 +263,73 @@ def write_baseline(per_module):
     return total
 
 
+
+# --- 名前の決まり（J4、運営者 2026-11-29） -------------------------------------------------
+#
+#  ① 語のつなぎ：ジョブ名に「・」で 3 語以上をつないだ名前が無い（tools/names.py が作らない）。
+#  ② 出所：どのジョブも names を持ち、訳案は出所（from）と日付（at）、確定は日（on）を持つ。
+#     訳案が確定の顔をしない（status は labels/ の draft・confirmed だけが作る）。
+#  ③ 同じ名前：一つのモジュールの中で、訳案・確定の名前がほかのジョブと同じ名前にならない。
+#  ④ 用語集：用語集（terms/glossary.py、運営者が決める）の語を名前に持つジョブ・結果は、その
+#     モジュールで訳案か確定の名前を持ち、その名前が用語集の言葉を使う。
+#  ⑤ names.py を通したものとディスクが同じ（後期 E46 のように別の道で作ったカタログも）。
+def check_names():
+    import names as _names
+    problems = []
+    glossary = _names.GLOSSARY
+    for path in sorted(os.listdir(ECU_DIR)):
+        if not path.endswith(".jobs.json"):
+            continue
+        doc = json.load(open(os.path.join(ECU_DIR, path), encoding="utf-8"))
+        mid = doc["id"]
+        seen = {}
+        for j in doc["jobs"]:
+            n = j.get("names")
+            if not n:
+                problems.append(f"{mid}.{j['id']}: names が無い（python tools/names.py）")
+                continue
+            if _names.is_chain(j.get("ja", "")):
+                problems.append(f"{mid}.{j['id']}: 語をつないだ名前「{j['ja']}」")
+            st = n.get("status")
+            if st == "draft" and (not n.get("from") or not n.get("at")):
+                problems.append(f"{mid}.{j['id']}: 訳案に出所か日付が無い")
+            if st == "confirmed" and not n.get("on"):
+                problems.append(f"{mid}.{j['id']}: 確定に日が無い")
+            if st == "none" and (j.get("ja") or j.get("en")):
+                problems.append(f"{mid}.{j['id']}: 未訳なのに名前がある")
+            if j.get("ja"):
+                seen.setdefault(j["ja"], []).append((j["id"], st))
+            for r in j.get("results", []):
+                rn = r.get("names")
+                if rn and rn.get("status") == "draft" and (not rn.get("from") or not rn.get("at")):
+                    problems.append(f"{mid}.{j['id']}.{r['name']}: 訳案に出所か日付が無い")
+            # ④ 用語集
+            for word, g in glossary.items():
+                if mid not in g.get("modules", ()):
+                    continue
+                items = [(j["id"], j)] + [(f"{j['id']}.{r['name']}", r) for r in j.get("results", []) if r.get("role") == "value"]
+                for key, item in items:
+                    name = item.get("id") or item.get("name")
+                    if word not in name.split("_"):
+                        continue
+                    st2 = (item.get("names") or {}).get("status")
+                    if st2 not in ("draft", "confirmed"):
+                        problems.append(f"{mid}.{key}: 用語集の {word} を持つが、訳案も確定も無い")
+                    elif g["ja"] not in item.get("ja", "") or g["en"].lower() not in item.get("en", "").lower():
+                        problems.append(f"{mid}.{key}: 用語集の {word}＝{g['ja']}／{g['en']} を使っていない「{item.get('ja')}」")
+        # ③ 同じ名前（訳案・確定が関わるものだけ。辞書の名前どうしの重複は J5 で直す）
+        for ja, ids in seen.items():
+            if len(ids) > 1 and any(st in ("draft", "confirmed") for _, st in ids):
+                problems.append(f"{mid}: 同じ名前「{ja}」が {', '.join(i for i, _ in ids)}")
+    # ⑤
+    for path in sorted(os.listdir(ECU_DIR)):
+        if path.endswith(".jobs.json"):
+            doc = json.load(open(os.path.join(ECU_DIR, path), encoding="utf-8"))
+            if _names.apply_names(json.loads(json.dumps(doc))) != doc:
+                problems.append(f"{doc['id']}: names.py を通したものと違う（python tools/names.py）")
+    return problems
+
+
 def main():
     argv = sys.argv[1:]
     per_module, strings = measure()
@@ -271,6 +338,12 @@ def main():
     if len(per_module) < 51:
         sys.stderr.write(f"[FATAL] モジュールを {len(per_module)} 件しか読めなかった"
                          f"（51 のはず）。この検査自体が壊れている。\n")
+        return 1
+
+    names_problems = check_names()
+    if names_problems and "--list" not in argv and "--json" not in argv:
+        sys.stderr.write("[FATAL] 名前の決まり（J4）に合わない:\n" + "".join(f"    {p}\n" for p in names_problems[:40])
+                         + (f"    … 他 {len(names_problems) - 40} 件\n" if len(names_problems) > 40 else ""))
         return 1
 
     if "--list" in argv:
@@ -346,7 +419,8 @@ def main():
                            "理由をコミットに書くこと\n")
         return 1
 
-    print(f"\nok - 51 モジュール × {len(CATEGORIES)} 区分、未訳 {total} 件（台帳 {base['total']} 件以下）")
+    print(f"\nok - 51 モジュール × {len(CATEGORIES)} 区分、未訳 {total} 件（台帳 {base['total']} 件以下）。"
+          f"名前の決まり（J4：語のつなぎ・出所・同じ名前・用語集）も合う")
     return 0
 
 

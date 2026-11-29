@@ -125,6 +125,10 @@ Next.js 16 / React 19 / Tailwind v4、`output: 'export'` の静的書き出し�
   リンクがジョブを動かし、比べた電文の順のものだけを送る（`session.ts` の `runByCode`）。表で「実行」なのに
   動かない項目は `npm run coverage:runs` が一覧に出し（SGBD のジョブ名の一覧なのでデータ repo の `run-coverage/` に置く）、
   外の理由の無いものが残れば試験が落ちる（`src/lib/runCoverage.test.ts`）。
+- **名前は運営者の言葉・訳案・辞書の順（J4、運営者 2026-11-29）。** ジョブと結果の名前は、運営者が J5 の確認ページで確定した言葉、
+  開発の AI が原文から文として書いた訳案（「訳案」の札と出所つき）、生成器の辞書の名前の順で、語を三つ以上「・」でつないだ
+  名前は作らず「未訳」と SGBD の名前を出す（`tools/names.py`。名前の表はデータ repo の `labels/<module>.py`、用語集は
+  `terms/glossary.py` で運営者が決める）。AI は自分で確定せず、用語集を変えない。検査は `verify_translation_quality.py`。
 - **出所を落とさない。** 分類・訳・規定値には `provenance` が付く。分からないものは
   「分からない」と表示する。推定値を実測値の顔で出さない。
 - **「できる・できない」はコードから言う（運営者 2026-11-26）。** AI が README や docs を読んで「できない」と答えて

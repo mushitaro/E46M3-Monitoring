@@ -146,8 +146,8 @@ function NativeReadings({ profile, native }: {
             detail={pending === id ? <p role="status">{t.awaiting_read}</p> : answer === undefined && !values?.length && !raw?.length ? undefined :
                 <div role="status" className="text-xs text-slate-300">
                     {values?.length ? values.map(v => <p key={v.name} className="font-mono">{v.name} · {v.value} {v.unit}</p>)
-                        : raw?.length ? raw.map(r => <p key={r.name} className="font-mono">{r.name} ({lang === 'ja' ? '生データ' : 'raw bytes'}) · {r.hex}</p>)
-                        : <p>{lang === 'ja' ? '測定値を確認できません' : 'No confirmed reading'}</p>}
+                        : raw?.length ? raw.map(r => <p key={r.name} className="font-mono">{r.name} ({t.adapt_rawBytes}) · {r.hex}</p>)
+                        : <p>{t.adapt_noReading}</p>}
                     {answer && <p className="font-mono text-slate-500">{answer.response}</p>}
                 </div>} />;
     })}</DataList>;

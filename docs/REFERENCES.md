@@ -112,7 +112,10 @@ public repo を clone した人が、**何がどれだけ欠けているか**を
 | `gen_dump_manifest.py` | `$SGBD_DUMP_DIR/*.json` | `tools/SgbdDump/out.manifest.json`（**コミットされる**） |
 | `extract_telegrams.py` | #1 | `public/ecu-data/<id>.telegrams.json`（51 モジュール） |
 | `sgbd/gen_variants.py` | #1 の `D_00xx.grp`（`SgbdDump --tables`）＋ `RULES`（逆アセンブルを読んで書いた選び方）。`SgbdDump --ident` で EdiabasLib にグループファイルそのものを走らせ、食い違えば書かない | `public/ecu-data/variants.json`, `variants.oracle.json` |
-| `gen_ecu_data.py` | ダンプ ＋ `sgbd/*` ＋ `translate.py` | `public/ecu-data/<id>.jobs.json`, `index.json` |
+| `gen_ecu_data.py` | ダンプ ＋ `sgbd/*` ＋ `translate.py` ＋ `names.py` | `public/ecu-data/<id>.jobs.json`, `index.json` |
+| `names.py` | `tools/labels/<module>.py`（データ repo の `labels/`）＋ `tools/terms/glossary.py` | `public/ecu-data/<id>.jobs.json` の名前と出所（`names`。J4、2026-11-29）。ほかの道で作ったカタログにも当てる。`--check` で確かめる |
+| `gen_names_review.py` | `public/ecu-data/*.jobs.json` ＋ `tools/labels/` | J5 の確認ページ（既定はデータ repo の `labels/review.html`。SGBD 由来なので公開側に置かない） |
+| `apply_names_review.py` | 確認ページが書き出す `names-decisions.json` | データ repo の `labels/<module>.py` の確定（運営者の決定だけ） |
 | `sgbd/gen_fault_layouts.py` | #1 の各モジュールの FS_LESEN（`SgbdDump --exec` を EdiabasLib の模擬で走らせる。答えは使い捨ての `.sim`）。乱数の答えで EdiabasLib と一致しなければ書かない | `public/ecu-data/fault-layouts.json` |
 | `sgbd/gen_job_frames.py` | #1 の全モジュール（E46 M3・M3 以外の E46・DSC MK60）の、書き込みを除く全部のジョブ（動かすもの：作動テスト・検査・模擬・リセット・消去・初期化ほか。2026-11-29 から読むもの：読み取り・識別も）を、値を取らないものも含めて、値の組ごと（選択肢は全部、数は型の端まで散らした値）に `SgbdDump --exec … --string` で EdiabasLib の模擬に走らせ、送った電文と与えた答えを順に記録する（答えは使い捨ての `.sim`。IDENT は `variants.oracle.json` の答え、ほかは肯定の空の答え、KWP は SID+0x40。空の答えでジョブが OKAY で終わらないときは、データを足した答えと、KWP の識別の変種番号ごとの答えでも回し、いちばん先まで進んだものを残す。`answerMode`）。アプリが同じジョブのコードで組む電文（二通以上なら、同じ答えを返して順に）と一致したものだけを実車に開く（`sgbd/agreedFrame.ts`）。Linux でも動く：EdiabasLib のソースを net8.0 で SgbdDump と一緒に組み、`SGBD_DUMP_EXE`・`EDIABAS_ECU_PATH`（データ repo の `sgbd/prg`）・`EDIABAS_SIM_PATH`（`sgbd/sim`）を渡す。全部回したあと `--recheck` | `public/ecu-data/job-frames.oracle.json` |
 | `gen_smg2_workflows.py` | `SMG2.json` | `public/ecu-data/smg2-workflows.json` |

@@ -457,7 +457,8 @@ function ResultList({
                 // into it; showing it again is the flat list we came from.
                 .filter((r) => !(r.valueOf && shown.has(r.valueOf)))
                 .map((r) => {
-                    const c = resolveText(profile, r.comment, lang);
+                    // A result's own name (J4) where one was drafted or confirmed; else its comment names it.
+                    const c = r.ja || r.en ? { text: label(r, lang), original: resolveText(profile, r.comment, lang).original } : resolveText(profile, r.comment, lang);
                     const unit = job.results.find((x) => x.name === r.unitRes);
                     const verdict = r.textRes ? job.results.find((x) => x.name === r.textRes) : undefined;
                     return (
@@ -542,7 +543,7 @@ function SpecTable({
                             // comment; SpecTable simply never did, so the one table
                             // whose whole subject is a value shipped with nothing
                             // but `STAT_WDK1_NORM_WERT` to name it.
-                            name={resolveText(profile, r.comment, lang).text}
+                            name={r.ja || r.en ? label(r, lang) : resolveText(profile, r.comment, lang).text}
                             ident={r.name}
                             trailing={
                                 <Pill tone="neutral">{t.spec_verdict[verdictFor(s, undefined)]}</Pill>

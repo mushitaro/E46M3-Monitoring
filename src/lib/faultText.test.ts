@@ -23,3 +23,13 @@ describe('a fault as the owner reads it', () => {
         expect(isUnnamedLocation('Bremslichtschalter defekt')).toBe(false);
     });
 });
+
+describe('the fault kinds live in the catalogues (PR 7)', () => {
+    it('holds every kind text in both languages, and says the English where it is asked for', async () => {
+        const { STRINGS } = await import('./i18n');
+        const { kindIn } = await import('./faultKinds');
+        expect(Object.keys(STRINGS.en.fault_kind)).toEqual(Object.keys(STRINGS.ja.fault_kind));
+        expect(kindIn('sporadischer Fehler', 'en')).toBe('sporadic');
+        expect(kindIn('nicht im Katalog', 'en')).toBeNull();
+    });
+});

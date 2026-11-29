@@ -7,7 +7,7 @@ import { LABEL } from './ui';
 import { useLang } from '../lib/i18n';
 
 /** The narrow WORKS instrument footer. The host supplies its pane IDs and the current connection. */
-export function DiagnosticFooter({ pane, setPane, listId, visuId, menuOpen, openMenu, log, pinned, onClear, onExport }: {
+export function DiagnosticFooter({ pane, setPane, listId, visuId, menuOpen, openMenu, log, pinned, onExport }: {
     pane: 'list' | 'visu'; setPane(pane: 'list' | 'visu'): void; listId: string; visuId: string;
     menuOpen: boolean; openMenu(from: { x: number; y: number } | null): void;
 } & Pick<ComponentProps<typeof LogPopover>, 'log' | 'pinned' | 'onClear' | 'onExport'>) {
@@ -72,7 +72,6 @@ export function DiagnosticFooter({ pane, setPane, listId, visuId, menuOpen, open
                     <LogPopover
                         log={log}
                         pinned={pinned}
-                        onClear={onClear}
                         onExport={onExport}
                         openUp
                     />

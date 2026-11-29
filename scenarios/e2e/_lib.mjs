@@ -59,3 +59,19 @@ export const plan = (body) => ({
         },
     },
 });
+
+/**
+ * The open >_ log as text, one line per line, each opened: a line that carried bytes shows them folded
+ * on the screen (canvas N4) and as the link wrote them once opened, so this reads it as if every line
+ * had been opened by a person.
+ */
+export const logText = (page) =>
+    page.evaluate(() =>
+        [...document.querySelectorAll('[data-log-panel] [data-log-kind]')]
+            .map((el) => {
+                const one = (x) => (x?.innerText ?? '').replace(/\s*\n\s*/g, ' ');
+                // A closed <details> renders nothing under its summary, so its bytes are read as text.
+                return el.tagName === 'DETAILS' ? `${one(el.querySelector('summary'))} ${el.lastElementChild?.textContent ?? ''}` : one(el);
+            })
+            .join('\n'),
+    );

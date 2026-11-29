@@ -144,6 +144,17 @@ describe('each tab supplies its own verb', () => {
 
     it('ACTUATOR supplies nothing — its rows carry their own controls', () => {
         expect(viewHubFor(state({ tab: 'actuator' }))).toBeNull();
+        expect(viewHubFor(state({ tab: 'actuator', actuator: { on: false, stop: () => {} } }))).toBeNull();
+    });
+
+    it('ACTUATOR with a part on: the ring is its STOP, with what and how long (canvas N2)', () => {
+        const stop = vi.fn();
+        const cfg = viewHubFor(state({ tab: 'actuator', actuator: { on: true, stop, line: 'pump · 7 s' } }));
+        expect(cfg?.label).toBe(T.hub_stop);
+        expect(cfg?.tone).toBe('armed');
+        expect(cfg?.notice).toBe('pump · 7 s');
+        cfg?.onClick?.();
+        expect(stop).toHaveBeenCalledOnce();
     });
 });
 

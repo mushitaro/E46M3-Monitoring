@@ -15,7 +15,11 @@
  * has to stay one press away from wherever the operator wandered to. Exactly the
  * argument that keeps ACTUATOR's STOP out of the sub-action row.
  *
- * ## Why ACTUATOR supplies nothing
+ * ## Why ACTUATOR supplies nothing — until something is on
+ *
+ * While a part is on, the ring is its STOP, with the seconds left beside it (canvas N2, PR 6): below
+ * 900 the rows and their STOPs are a footer's turn away, and HUB is the one window always up. The
+ * ring stops what is on; it never starts anything here.
  *
  * It has 85 independently-runnable rows and a START and a STOP on each. Routing
  * them through one ring would be an extra click and a re-derived label, and the
@@ -80,6 +84,8 @@ export interface ViewHubState {
      * session has no plan that may run now (none, or its mandate ended).
      */
     probeRun?: { runnable: boolean; run: () => void };
+    /** ACTUATOR with something on: the ring stops it, and `line` says what and how long it has left. */
+    actuator?: { on: boolean; stop: () => void; line?: string };
     datalog: {
         /** This module's live-block layout is ported. Only the MSS54's is. */
         decoded: boolean;
@@ -218,7 +224,7 @@ export function viewHubFor(s: ViewHubState): HubConfig | null {
         }
 
         case 'actuator':
-            return null;
+            return s.actuator?.on ? { label: s.t.hub_stop, Icon: s.icons.stop, tone: 'armed', onClick: s.actuator.stop, notice: s.actuator.line } : null;
 
         // SAVE and SYNC work with or without a link, and the hub's first tier is the link's own
         // (CONNECT while disconnected). Put there, SAVE would vanish exactly when the cable is

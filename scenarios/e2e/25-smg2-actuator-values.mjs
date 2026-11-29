@@ -56,6 +56,8 @@ const scenario = {
                     await start.click();
                     const dialog = page.locator('[role=dialog]').first();
                     await dialog.waitFor({ timeout: 3000 });
+                    // The calls and the bytes are folded under the read-back (PR 6, N3): open them, as a person would.
+                    await dialog.locator('details[data-gate-bytes]').evaluate((d) => (d.open = true));
                     const text = await dialog.innerText();
                     if (!/STELLGL=HYDROPUMPE,STEUERART1=AKTIV,STEUERART2=0/.test(text)) return `始めの呼び出しが無い: ${text.slice(0, 400)}`;
                     if (!/STELLGL=HYDROPUMPE,STEUERART1=INAKTIV,STEUERART2=0/.test(text)) return `止めの呼び出しが無い: ${text.slice(0, 400)}`;

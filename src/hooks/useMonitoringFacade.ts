@@ -241,6 +241,8 @@ export function useMonitoringFacade(input: {
     lastProcedure: ProcedureEnd | null;
     /** 落ちた記録 (lib/crashRecord): the pages before this one that died without closing, and this page's weight. */
     crashes?: () => CrashSummary;
+    /** Which window is up: both from 900; below it, the one the footer turned to (canvas N1). */
+    windowUp?: 'both' | 'list' | 'visu';
     /** The job rows the screen draws (lib/rows, page.tsx), its filter, and the language it shows them in. */
     jobRows?: { all: ModuleRows | null; filter: string; setFilter: (text: string) => void; lang: 'ja' | 'en' };
 }): TabFacade {
@@ -511,6 +513,8 @@ export function useMonitoringFacade(input: {
             device: deviceLabel(input.defaultDevice),
             practice: link.mode === 'practice',
             link: link.state,
+            // Connecting to a cable this browser allowed before: the screen says so on the notice line and the ring (canvas N6).
+            ...(link.reconnecting ? { reconnecting: true } : {}),
             // What the module select on the screen says. With ALL MODULES chosen on DIAGNOSIS no one module
             // is selected, and saying the link's module here read as "MSS54 is selected" (operator, 2026-11-19).
             module: tab === 'diagnosis' && input.allModules ? { id: null, name: CHROME.module_all, all: true } : { id: ecuId, name: moduleName(ecuId) },
@@ -539,6 +543,9 @@ export function useMonitoringFacade(input: {
                 ? { running: true, ...probe.progress }
                 : { running: false, planReady: probe.available ? { v: probe.available.v, purpose: probe.available.purpose } : null },
             screen: tab,
+            // Which window is up: both from 900; below it (the head unit) LIST or VISU, the footer's
+            // switch — monitoring_display's pane turns it (canvas N1).
+            window: input.windowUp ?? 'both',
             // What DIAGNOSIS shows: the module, or ALL MODULES (the scan's list). monitoring_module puts the module back.
             showing: tab === 'diagnosis' && input.allModules ? 'all-modules' : 'module',
             error: link.lineLost ? LINE_LOST_MESSAGE : link.error,

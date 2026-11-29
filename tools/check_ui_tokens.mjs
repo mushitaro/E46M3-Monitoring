@@ -62,6 +62,27 @@ const OUTLINE_ALLOWED = new Set([
     'components/Hub.tsx',
 ]);
 
+/**
+ * The colours (audit U1, U3; PR 6). The palette (`packages/monitoring-ui/palette.css`) re-skins the
+ * Tailwind ramps it names onto the ///M tricolour and its cool charcoal, and folds the status hues
+ * into it (emerald → ice blue, amber/green/orange → violet). Three ways round it, each refused:
+ *
+ *   - a ramp the palette does not name (sky, yellow, zinc…): stock Tailwind, a fourth colour;
+ *   - a step the palette does not define (blue-700, red-950…): it emits nothing, since every
+ *     remapped namespace is cleared first, so the thing it paints silently loses its colour;
+ *   - a hex literal that is not one of the palette's (#22c55e, #eab308, #F5A524…).
+ */
+const PALETTE_CSS = readFileSync(path.resolve(ROOT, '..', 'packages', 'monitoring-ui', 'palette.css'), 'utf-8').replace(/\/\*[\s\S]*?\*\//g, '');
+const PALETTE_STEPS = new Map();
+for (const m of PALETTE_CSS.matchAll(/--color-([a-z]+)-(\d+)\s*:/g)) {
+    if (!PALETTE_STEPS.has(m[1])) PALETTE_STEPS.set(m[1], new Set());
+    PALETTE_STEPS.get(m[1]).add(m[2]);
+}
+const PALETTE_HEX = new Set([...PALETTE_CSS.matchAll(/#[0-9a-fA-F]{6}\b/g)].map((m) => m[0].toUpperCase()));
+const COLOUR_UTILITY = /\b(?:bg|text|border(?:-[trblxy])?|from|via|to|ring|ring-offset|fill|stroke|accent|outline|decoration|shadow|caret|divide|placeholder)-([a-z]+)-(\d{2,3})\b/g;
+const STOCK_RAMPS = new Set(['sky', 'cyan', 'teal', 'lime', 'yellow', 'purple', 'violet', 'fuchsia', 'pink', 'rose', 'gray', 'zinc', 'neutral', 'stone']);
+const HEX = /#[0-9a-fA-F]{6}\b/g;
+
 /** Row padding. One list, one row height. */
 const BAD_PY = /\bpy-(?!0\.5\b|1\b|1\.5\b|2\b|3\b|4\b|5\b)[\w.[\]]+/g;
 
@@ -184,6 +205,14 @@ for (const file of files(ROOT)) {
                 void m;
                 fail(rel, n, `outline border — the system rules BETWEEN regions (border-b/-t/-l/-r) and never around a thing`);
             }
+        }
+        for (const m of text.matchAll(COLOUR_UTILITY)) {
+            const [, ramp, step] = m;
+            if (STOCK_RAMPS.has(ramp)) fail(rel, n, `${m[0]} — ${ramp} is not a ///M ramp (stock Tailwind, a fourth colour). Use blue, indigo, red or the slate charcoal`);
+            else if (PALETTE_STEPS.has(ramp) && !PALETTE_STEPS.get(ramp).has(step)) fail(rel, n, `${m[0]} — palette.css defines no ${ramp}-${step}, so it paints nothing`);
+        }
+        for (const m of text.matchAll(HEX)) {
+            if (!PALETTE_HEX.has(m[0].toUpperCase())) fail(rel, n, `${m[0]} — not a colour of palette.css (audit U1: no fourth colour)`);
         }
         for (const m of text.matchAll(BAD_PY)) {
             fail(rel, n, `${m[0]} — row padding comes from DataRow; the allowed scale is py-0.5|1|1.5|2|3|4|5`);

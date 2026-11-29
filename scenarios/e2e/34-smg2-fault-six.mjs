@@ -41,7 +41,7 @@ function sixOk(f) {
 }
 
 const scenario = {
-    id: 'S32',
+    id: 'S34',
     title: 'SMG II の故障 0xB2：六つの問いで、画面と AI の答えが同じことを言う（DIAGNOSIS・ALL MODULES・MEMORY）',
     story:
         '2026-11-28 朝の SMG II の故障 0xB2 を練習の車に入れる。AI が SMG II を読むと、答えは「何が・今か過去か・いつ・条件・何回・印」の形で、' +

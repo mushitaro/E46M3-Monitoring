@@ -4,7 +4,8 @@ import { describe, expect, it } from 'vitest';
 import type { Choice, VariantRules, EcuIndex, EcuProfile, JobFramesOracle, SgbdResultsTable, TelegramTable } from '@tsunagi/monitoring-engine';
 import { hasFaultRead, hasIdent, moduleChannels, moduleProtocol, withAgreedFrames } from '@tsunagi/monitoring-engine';
 import { MSS54_CHANNELS } from '@tsunagi/ds2-mss54';
-import { isOn } from './jobSurface';
+import { placeOf } from './surface';
+import { bestTelegram as telegramFor } from '@tsunagi/monitoring-engine';
 import { runCoverage, type CoverageItem } from './runCoverage';
 
 /**
@@ -58,8 +59,9 @@ function moduleInventory(items: CoverageItem[]): string {
         const protocol = moduleProtocol(id, address, telegrams);
         const data = results && { address, profile, telegrams, results, jobs: new Map(profile.jobs.map(j => [j.id, j])) };
         const channels = id === 'mss54' ? MSS54_CHANNELS.size : data ? moduleChannels(id, data).length : 0;
-        const service = profile.jobs.filter(isOn('service')).length;
-        const actuator = profile.jobs.filter(isOn('actuator')).length;
+        const tabOf = (j: EcuProfile['jobs'][number]) => placeOf(id, j, { group: profile.group, telegram: telegramFor(telegrams, j.id) }).tab;
+        const service = profile.jobs.filter((j) => tabOf(j) === 'service').length;
+        const actuator = profile.jobs.filter((j) => tabOf(j) === 'actuator').length;
         const eligible = items.filter(i => i.module === id && i.status === 'runs').length;
         const faultJob = results?.jobs.FS_LESEN && !profile.jobs.find(j => j.id === 'FS_LESEN')?.catalogOnly;
         const inventory = profile.jobs.filter(j => j.catalogOnly).length;

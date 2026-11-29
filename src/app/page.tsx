@@ -57,7 +57,11 @@ import { PRIVACY_PREVIEW } from '@/lib/links';
 import { loadDscHydraulics, type DscHydraulics } from '@/lib/dscHydraulics';
 import { enabledTabs, featureEnabled } from '@/lib/features';
 import { EMPTY_LEDGER, applyKillList, fetchKillList, grantMovingOk, permitFor, readFramesOf, recordClear, recordParkedObservation, recordPracticeRun, recordVehicleRun, type KillList, type Ledger } from '@tsunagi/monitoring-engine';
-import { mayActuate, mayRun, practiceCar, type RunVerdict } from '@tsunagi/monitoring-engine';
+import { mayActuate, mayRun, practiceCar, telegramOfAgreed, type RunVerdict } from '@tsunagi/monitoring-engine';
+import { isJobTab, rowsOf, rowsOn, tabCounts, verdictFor } from '@/lib/rows';
+import { placeOf } from '@/lib/surface';
+import { RowFilter, type RowValue } from '@/components/JobRows';
+import type { AgreedChoice } from '@/lib/agreedChoices';
 import { loadSmg2Workflows, type Smg2Workflows } from '@/lib/smg2Workflows';
 import { MODE_HOME, TAB_MODE, TAB_ORDER, type Mode, type Tab } from '@/lib/tabs';
 import { addEntries } from '@/lib/notebook/store';
@@ -329,6 +333,29 @@ export default function Home() {
     const [loaded, setLoaded] = useState<{ id: string; catalog: EcuProfile } | null>(null);
     const [catalogError, setCatalogError] = useState<string | null>(null);
     const catalog = loaded?.id === ecuId ? loaded.catalog : null;
+    /**
+     * Every job tab's rows, built once (lib/rows): the tabs draw them and the assistant's status reads
+     * the same object, under the same filter (PR 4: 「画面と status を同じ rowsOf() から組む」).
+     */
+    const [rowFilter, setRowFilter] = useState('');
+    const moduleRows = useMemo(
+        () => (catalog && catalog.id === ecuId ? rowsOf({ profile: catalog, telegrams, ledger, motion: link.motion, mode: link.mode }) : null),
+        [catalog, ecuId, telegrams, ledger, link.motion, link.mode],
+    );
+    // What each row last read, by job: its first value, or how many bytes came back (no hex on the row).
+    const [rowValues, setRowValues] = useState<ReadonlyMap<string, RowValue>>(new Map());
+    const [rowValuesAt, setRowValuesAt] = useState(0);
+    const lastRunNow = link.lastRun;
+    if (lastRunNow && lastRunNow.at !== rowValuesAt) {
+        setRowValuesAt(lastRunNow.at);
+        const v = lastRunNow.decoded?.values?.[0];
+        const text = lastRunNow.error
+            ? '—'
+            : v
+              ? `${v.value}${v.unit ? `\u00a0${v.unit}` : ''}${(lastRunNow.decoded?.values.length ?? 0) > 1 ? ` +${(lastRunNow.decoded?.values.length ?? 1) - 1}` : ''}`
+              : `${lastRunNow.payloadLength} B`;
+        setRowValues((m) => new Map(m).set(lastRunNow.jobId, { text, at: lastRunNow.at }));
+    }
     // The module's group in the index: part of how the owner's decision judges a job (policy.ts).
     const moduleGroup = useMemo(() => ecuIndex?.modules.find((m) => m.id === ecuId)?.group, [ecuIndex, ecuId]);
     // SMG II's procedures ask the same gate, with the ledger and the car as they stand.
@@ -501,7 +528,7 @@ export default function Home() {
     const [clearOpen, setClearOpen] = useState(false);
     const [selection, setSelection] = useState<{ ecuId: string; job: CatalogJob } | null>(null);
     // A SERVICE job that drives something waits for this confirmation (the owner's rule, 2026-11-15).
-    const [serviceGate, setServiceGate] = useState<{ job: CatalogJob; verdict: Extract<RunVerdict, { allowed: true }> } | null>(null);
+    const [serviceGate, setServiceGate] = useState<{ job: CatalogJob; verdict: Extract<RunVerdict, { allowed: true }>; argValues?: Record<string, string> } | null>(null);
     const selectedJob = selection?.ecuId === ecuId ? selection.job : null;
     const selectJob = useCallback((job: CatalogJob) => setSelection({ ecuId, job }), [ecuId]);
 
@@ -874,7 +901,7 @@ export default function Home() {
         procedure: wizardOpen && selectedJob ? selectedJob.id : null,
         armedJob: [...arming.armed.values()][0]?.jobId ?? null,
     });
-    const facade = useMonitoringFacade({ link, ecuId, ecuIndex, catalog, target, ledger, datalog, sessions, probe, probeSessions, mode, tab, changeTab, showPane: setPane, selectJob, arming, startProcedure, workflows, switchModule, startScan, updateWaiting, allModules: scopeAll, syncInvestigations, defaultDevice: t.assistant_defaultDevice, noteSentOnce, pickSet, variantUnconfirmed, recordVariant, leftRunning, lastProcedure, crashes: crash.summary });
+    const facade = useMonitoringFacade({ link, ecuId, ecuIndex, catalog, target, ledger, datalog, sessions, probe, probeSessions, mode, tab, changeTab, showPane: setPane, selectJob, arming, startProcedure, workflows, switchModule, startScan, updateWaiting, allModules: scopeAll, syncInvestigations, defaultDevice: t.assistant_defaultDevice, noteSentOnce, pickSet, variantUnconfirmed, recordVariant, leftRunning, lastProcedure, crashes: crash.summary, jobRows: { all: moduleRows, filter: rowFilter, setFilter: setRowFilter, lang: lang === 'en' ? 'en' : 'ja' } });
     // The end-to-end scenarios' door to the same tools (lib/e2e): a test build only.
     useE2EDoor(facade);
     const assistant = useAssistantBridge({
@@ -1000,6 +1027,53 @@ export default function Home() {
         return plan ? { at: plan.at, steps: plan.body.steps } : null;
     }, [probeEntries, probeCurrent]);
 
+    /**
+     * A row's press, on any job tab (components/JobRows): the same gate the row's word came from
+     * (lib/rows `verdictFor`), asked again now. A read goes at once; anything that does something waits
+     * for the confirmation with its read-back (GateDialog), as SERVICE's RUN did. A row whose values
+     * were chosen on it goes with the frame its own code and EdiabasLib build alike for that set.
+     */
+    const runRow = (jobId: string, choice?: AgreedChoice) => {
+        const job = catalog?.jobs.find((j) => j.id === jobId);
+        if (!job || !catalog) return;
+        selectJob(job);
+        const place = placeOf(ecuId, job, { group: catalog.group, telegram: bestTelegram(telegrams, job.id) });
+        if (place.tab === null) return;
+        const ctx = { telegrams, ledger, motion: link.motion, mode: link.mode, moduleId: ecuId, group: catalog.group };
+        const v: RunVerdict = choice
+            ? place.tab === 'actuator' || link.mode === 'practice'
+                ? mayActuate(job, telegramOfAgreed(choice.start), ledger, { moduleId: ecuId, mode: link.mode, motion: link.motion, group: catalog.group, args: choice.start.args, agreed: choice.start })
+                : mayRun(job, telegramOfAgreed(choice.start), ledger, { moduleId: ecuId, motion: link.motion, group: catalog.group, args: choice.start.args, agreed: choice.start })
+            : verdictFor(place.tab, job, ctx);
+        if (!v.allowed) return setScreenNotice(t.runBlock[v.reason]);
+        if (v.actuation) {
+            // Which module answers at this address is the IDENT's, or the owner's to say, first.
+            const variant = variantOf(ecuId);
+            if (variant.state !== 'ok') return setScreenNotice(variantLine(variant));
+            return setServiceGate({ job, verdict: v, argValues: choice?.values });
+        }
+        void link.runRead(job.id, v.telegram.hex, v.requires, undefined, readFramesOf(v));
+    };
+    const shownRows = (tab: Tab) => (isJobTab(tab) ? rowsOn(moduleRows, tab, rowFilter) : []);
+    const rowTotals = useMemo(() => tabCounts(moduleRows), [moduleRows]);
+    const rowProps = (rowTab: 'diagnosis' | 'datalog' | 'adaptation' | 'service' | 'actuator') =>
+        catalog
+            ? {
+                  profile: catalog,
+                  rows: shownRows(rowTab),
+                  total: rowTotals[rowTab].total,
+                  filter: rowFilter,
+                  values: rowValues,
+                  selectedId: selectedJob?.id ?? null,
+                  onSelect: (id: string) => {
+                      const job = catalog.jobs.find((j) => j.id === id);
+                      if (job) selectJob(job);
+                  },
+                  onRun: runRow,
+                  busy: link.state !== 'connected',
+              }
+            : null;
+
     const panes: Record<Tab, React.ReactNode> = {
         diagnosis: scopeAll ? (
             <ScanList
@@ -1014,9 +1088,9 @@ export default function Home() {
                 linkModule={ecuId}
             />
         ) : (
-            <DiagnosisView ident={link.ident} faults={link.faults} rawFaults={link.rawFaults} catalog={catalog} />
+            <DiagnosisView ident={link.ident} faults={link.faults} rawFaults={link.rawFaults} catalog={catalog} jobRows={rowProps('diagnosis')} />
         ),
-        datalog: <DatalogView datalog={datalog} plan={datalogPlan} />,
+        datalog: <DatalogView datalog={datalog} plan={datalogPlan} jobRows={rowProps('datalog')} />,
         adaptation: (
             <AdaptationView
                 blocks={link.adaptations}
@@ -1024,22 +1098,18 @@ export default function Home() {
                     read: id => catalog ? link.readFittedJob(ecuId, catalog.address, id, () => ledger) : Promise.resolve(null) }}
                 catalog={catalog}
                 ecuId={ecuId}
-                telegrams={telegrams}
-                ledger={ledger}
-                motion={link.motion}
+                jobRows={rowProps('adaptation')}
             />
         ),
         service: catalog ? (
             <ServiceView
                 profile={catalog}
                 ecuId={ecuId}
-                telegrams={telegrams}
-                ledger={ledger}
-                motion={link.motion}
                 workflows={workflows}
                 hydraulics={hydraulics}
                 selectedId={selectedJob?.id ?? null}
                 onSelect={selectJob}
+                jobRows={rowProps('service')}
             />
         ) : (
             <AwaitingCatalog />
@@ -1059,6 +1129,9 @@ export default function Home() {
                 onConfirmVariant={confirmVariant}
                 onSentOnce={noteSentOnce}
                 onRun={link.runRead}
+                rows={shownRows('actuator')}
+                rowsTotal={rowTotals.actuator.total}
+                filter={rowFilter}
             />
         ) : (
             <AwaitingCatalog />
@@ -1155,6 +1228,13 @@ export default function Home() {
                             onExport={() => exportCommsLog(link.log)}
                         />
                     </TabBar>
+                    {/* The filter at MAIN's head, for every job tab and the assistant's too (PR 4). Its row
+                        is kept on MANUAL's other tab, unseen, so the tabs below never move (予約スロット). */}
+                    {mode === 'manual' && (
+                        <div className={isJobTab(tab) ? '' : 'invisible'} aria-hidden={!isJobTab(tab)}>
+                            <RowFilter value={rowFilter} onChange={setRowFilter} />
+                        </div>
+                    )}
                     <Overlaid active={tab} panes={panes} kind="pane" />
                 </section>
 
@@ -1455,7 +1535,7 @@ export default function Home() {
                     mode={link.mode}
                     verdict={serviceGate.verdict}
                     phase="pulse"
-                    argValues={{}}
+                    argValues={serviceGate.argValues ?? {}}
                     caution={cautionFor(jobText, serviceGate.job.id, lang) ?? undefined}
                     onRun={() => {
                         const g = serviceGate;

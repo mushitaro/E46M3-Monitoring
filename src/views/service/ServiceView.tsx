@@ -4,7 +4,7 @@ import { memo } from 'react';
 import { MousePointerClick } from 'lucide-react';
 import { DscHydraulicsPane } from '../../components/DscHydraulics';
 import { JobDetail, SequenceView } from '../../components/JobDetail';
-import { ServicePane } from '../../components/ServicePane';
+import { JobRows, type JobRowsProps } from '../../components/JobRows';
 import { DataList, DataRow, LABEL, Pane, Pill, Section, humanName } from '../../components/ui';
 import type { JobRunResult } from '../../hooks/useDs2Link';
 import type { DscHydraulics } from '../../lib/dscHydraulics';
@@ -12,8 +12,6 @@ import { jobIndex, type CatalogJob, type EcuProfile } from '@tsunagi/monitoring-
 import { useLang } from '../../lib/i18n';
 import type { JobTextTable } from '../../lib/jobText';
 import { PROCEDURE_OP, PROCEDURE_PREFIX } from '@tsunagi/monitoring-engine';
-import type { Ledger } from '@tsunagi/monitoring-engine';
-import type { Motion } from '@tsunagi/monitoring-engine';
 import type { RunVerdict } from '@tsunagi/monitoring-engine';
 import type { Smg2Procedure, Smg2Workflows } from '../../lib/smg2Workflows';
 import { bestTelegram, type TelegramTable } from '@tsunagi/monitoring-engine';
@@ -21,50 +19,36 @@ import { Awaiting } from '../shared/Awaiting';
 import { JobFrameViz } from './JobFrameViz';
 
 /**
- * SERVICE — the module's catalogue, and the one surface that sends a job to a
- * car.
+ * SERVICE — what goes in steps: the checks, the test programs, the modes and setups, a reset of the
+ * module, and the reads of its memory (運営者の計画 2026-11-29, PR 4), with SMG II's guided procedures
+ * and the DSC's hydraulics above them.
  *
- * The other three views send frames built from the protocol: IDENT, the fault
- * memory, the adaptation blocks, the live blocks. This is the only place a
- * CATALOGUE job goes out, and 86 of them pass `mayRun` on a vehicle — all reads.
- * That is why the tab was kept when the plan called for deleting it: removing it
- * would have left the app with no surface for the only thing it can do to a car.
- *
- * It is the complement of ACTUATOR, not an overlap with it. `lib/jobSurface`
- * decides which side a job is on, ONCE, because the two run their jobs through
- * different gates — `mayRun` here, `mayActuate` there — and a job reachable from
- * both would be two answers to "may this be sent".
+ * Its rows are the module's rows placed here (`lib/surface`), from the same `rowsOf()` the other job
+ * tabs and the assistant's status read (`lib/rows`); each row asks the gate its press will ask.
  */
 export const ServiceView = memo(function ServiceView({
     profile,
     ecuId,
-    telegrams,
-    ledger,
-    motion,
     workflows,
     hydraulics,
     selectedId,
     onSelect,
+    jobRows,
 }: {
+    /** SERVICE's rows: the steps (checks, test programs, modes, resets) and the memory reads (lib/rows). */
+    jobRows?: JobRowsProps | null;
     profile: EcuProfile;
     ecuId: string;
-    telegrams: TelegramTable | null;
-    ledger: Ledger;
-    motion: Motion;
     workflows: Smg2Workflows | null;
     hydraulics: DscHydraulics | null;
     selectedId: string | null;
     onSelect: (job: CatalogJob) => void;
 }) {
-    return (
-        <ServicePane
-            profile={profile}
-            telegrams={telegrams}
-            ledger={ledger}
-            motion={motion}
-            selectedId={selectedId}
-            onSelect={onSelect}
-        >
+    // One row a job, from the same rows the assistant reads (PR 4). Before them, SERVICE was every job
+    // but the actuators, behind facets of class, audience and system; the filter at MAIN's head took
+    // their place, and the tabs took the classes.
+    const above = (
+        <>
             {/* SMG II's guided procedures sit above the job list because that is
                 what they are: the gearbox controller's own adaptation programs,
                 and not SGBD jobs. The other modules genuinely have none. */}
@@ -85,7 +69,13 @@ export const ServiceView = memo(function ServiceView({
                     onSelect={onSelect}
                 />
             )}
-        </ServicePane>
+        </>
+    );
+    return (
+        <Pane>
+            {above}
+            {jobRows && <JobRows tab="service" {...jobRows} />}
+        </Pane>
     );
 });
 

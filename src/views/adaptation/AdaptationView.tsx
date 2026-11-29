@@ -1,28 +1,21 @@
 'use client';
 
-import { memo, useMemo, useRef, useState } from 'react';
+import { memo, useRef, useState } from 'react';
 import { ListChecks } from 'lucide-react';
 import {
     DataList,
     DataRow,
-    LABEL,
     MicroLabel,
     Pane,
     Section,
     humanName,
 } from '../../components/ui';
 import type { AdaptationRead, JobRunResult, ReadValue } from '@tsunagi/monitoring-engine';
-import { resetJobsFor } from '../../lib/adaptationReset';
 import { jobIndex, label, type EcuProfile } from '@tsunagi/monitoring-engine';
 import { useLang } from '../../lib/i18n';
-import type { Ledger } from '@tsunagi/monitoring-engine';
-import { mayRun } from '@tsunagi/monitoring-engine';
-import { bestTelegram, type TelegramTable } from '@tsunagi/monitoring-engine';
 import { Awaiting } from '../shared/Awaiting';
 import { CountReadout } from '../shared/CountReadout';
-import type { Motion } from '@tsunagi/monitoring-engine';
-import { ReasonGlossary, ReasonTag } from '../shared/RunReason';
-import { Adjustments } from './Adjustments';
+import { JobRows, type JobRowsProps } from '../../components/JobRows';
 
 /**
  * The ECU's learned values, and the ECU's own way of throwing them away.
@@ -50,34 +43,20 @@ export const AdaptationView = memo(function AdaptationView({
     blocks,
     catalog,
     ecuId,
-    telegrams,
-    ledger,
-    motion,
     native,
+    jobRows,
 }: {
+    /** The module's adjustments, zero points, learnt-value reads and their clears as rows (lib/rows). */
+    jobRows?: JobRowsProps | null;
     /** What the ECU answered, or null before anyone asked. */
     blocks: AdaptationRead[] | null;
     native?: NativeLearnedReader & { scope: string };
     catalog: EcuProfile | null;
     ecuId: string;
-    telegrams: TelegramTable | null;
-    ledger: Ledger;
-    /** As last measured (lib/vehicleState) — the gate is asked with it. */
-    motion: Motion;
 }) {
-    const { t, lang } = useLang();
+    const { t } = useLang();
 
     const definition = catalog?.id === ecuId ? catalog.learnedValues : undefined;
-    const known = definition ? { known: true, ids: definition.reset } : resetJobsFor(ecuId);
-    const resets = useMemo(() => {
-        if (!catalog) return [];
-        const index = jobIndex(catalog);
-        return (definition?.reset ?? resetJobsFor(ecuId).ids).flatMap((id) => {
-            const job = index.get(id);
-            if (!job || job.class === 'read') return [];
-            return [{ job, verdict: mayRun(job, bestTelegram(telegrams, id), ledger, { moduleId: ecuId, motion }) }];
-        });
-    }, [catalog, telegrams, ledger, ecuId, motion, definition]);
 
     return (
         <Pane>
@@ -128,39 +107,10 @@ export const AdaptationView = memo(function AdaptationView({
                 )}
             </Section>
 
-            {/* The reset section renders whether or not there are jobs to show:
-                on SMG II and DSC its absence would otherwise read as "reset is
-                available here", which is the one misreading that costs someone
-                an engine's worth of learned values. */}
-            <Section title={t.adaptationsReset} info={<ReasonGlossary lead={t.adaptationsReset_info} reasons={resets.map((r) => r.verdict)} />}>
-                {resets.length === 0 ? (
-                    // "None" and "not checked" are different sentences. An empty
-                    // list under the wrong one is the app asserting a module has
-                    // no erase job when nobody has looked — which is precisely
-                    // how the first draft of this pane lied about SMG II.
-                    <p className="py-2 text-[11px] leading-relaxed text-slate-500">
-                        {known.known ? t.adaptationsReset_none : t.adaptationsReset_unknown}
-                    </p>
-                ) : (
-                    <DataList>
-                        {resets.map(({ job, verdict }) => (
-                            <DataRow
-                                key={job.id}
-                                name={label(job, lang)}
-                                ident={job.id}
-                                trailing={
-                                    verdict.allowed ? (
-                                        <span className={`shrink-0 ${LABEL} text-slate-600`}>{t.gate_verified}</span>
-                                    ) : (
-                                        <ReasonTag reason={verdict.reason} />
-                                    )
-                                }
-                            />
-                        ))}
-                    </DataList>
-                )}
-            </Section>
-            <Adjustments catalog={catalog} ecuId={ecuId} address={telegrams?.address ?? null} ledger={ledger} motion={motion} />
+            {/* The resets, the adjustments and the zero points, and the reads of what was learnt: one row a
+                job, run from the row (lib/surface, PR 4). Before the rows existed this tab listed the
+                resets and the adjustments with a pointer to SERVICE, where they were run. */}
+            {jobRows && <JobRows tab="adaptation" {...jobRows} />}
         </Pane>
     );
 });

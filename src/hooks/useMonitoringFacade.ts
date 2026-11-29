@@ -27,7 +27,13 @@ import { canSync } from '@/lib/sync/cloud';
 import { needsSync, sessionLabel, summarise } from '@tsunagi/monitoring-engine';
 import { expiresAt } from '@tsunagi/monitoring-engine';
 import { channelsForJob, datalogSummary, describeChannels, findChannels, momentOf, selectionCost, unknownChannels } from '@/lib/datalogQuery';
-import { segmentStats } from '@/lib/datalogRun';
+import { channelModules, segmentStats } from '@/lib/datalogRun';
+import { isJobTab, rowsOn, tabCounts, type ModuleRows } from '@/lib/rows';
+
+/** Rows a status sends at a time; the rest by offset. */
+const ROWS_PAGE = 80;
+/** The rows each page's last status sent, by its link. */
+const LAST_ROWS = new WeakMap<object, string>();
 import { planBlockReads } from '@tsunagi/ds2-mss54';
 import type { ChannelId } from '@tsunagi/ds2-mss54';
 import { listLocal } from '@/lib/sync/sessionStore';
@@ -48,7 +54,7 @@ import type { Stopped } from '@/lib/arming';
 import type { LeftRunning } from '@/hooks/useActuatorArming';
 import { partName, partTable } from '@/lib/partName';
 import { notSentSentence } from '@/lib/notSentText';
-import { isOn } from '@/lib/jobSurface';
+import { placeOf } from '@/lib/surface';
 import type { CrashSummary } from '@/lib/crashRecord';
 import type { ProcedureEnd } from '@/lib/procedureEnd';
 import { procedureAsJob } from '@/views/service/ServiceView';
@@ -231,8 +237,12 @@ export function useMonitoringFacade(input: {
     lastProcedure: ProcedureEnd | null;
     /** 落ちた記録 (lib/crashRecord): the pages before this one that died without closing, and this page's weight. */
     crashes?: () => CrashSummary;
+    /** The job rows the screen draws (lib/rows, page.tsx), its filter, and the language it shows them in. */
+    jobRows?: { all: ModuleRows | null; filter: string; setFilter: (text: string) => void; lang: 'ja' | 'en' };
 }): TabFacade {
     const { link, ecuId, ecuIndex, catalog, target, ledger, datalog, sessions, probe, tab } = input;
+    // The rows the last status sent (per link, so per page), so the next sends them only if they changed.
+    const lastRows = { get current() { return LAST_ROWS.get(link) ?? null; }, set current(v: string | null) { if (v === null) LAST_ROWS.delete(link); else LAST_ROWS.set(link, v); } };
     const moduleName = (id: string) => ecuIndex?.modules.find((m) => m.id === id)?.name_en ?? id;
     const running = probe.progress !== null;
 
@@ -512,7 +522,15 @@ export function useMonitoringFacade(input: {
             // An M3 is a car whose 0x12 said MSS54DS0; on any other, '?' addresses get their IDENT only.
             variants: Object.fromEntries([...link.fitment.values()].map((f) => [`0x${f.address.toString(16).toUpperCase().padStart(2, '0')}`, f.sgbd ?? (f.answer === null ? 'silent' : '?')])),
             recording: (link.state === 'logging' || datalog.isRunning()) && !running,
-            datalog: { selected: datalog.current(), samples: datalog.snapshot().samples.length, segments: datalog.snapshot().segments.length },
+            datalog: {
+                selected: datalog.current(),
+                samples: datalog.snapshot().samples.length,
+                segments: datalog.snapshot().segments.length,
+                // As the screen says it: per second over the running segment, and how many modules are asked
+                // in turn on the line (audit M9).
+                perSecond: datalog.rateHz ? Math.round(datalog.rateHz * 10) / 10 : null,
+                modules: channelModules(datalog.current()),
+            },
             probe: running
                 ? { running: true, ...probe.progress }
                 : { running: false, planReady: probe.available ? { v: probe.available.v, purpose: probe.available.purpose } : null },
@@ -722,6 +740,41 @@ export function useMonitoringFacade(input: {
         },
 
         display: (next) => input.changeTab(next),
+        filter: (text) => input.jobRows?.setFilter(text),
+        rows: (ask) => {
+            const jr = input.jobRows;
+            if (!jr) return null;
+            const which = ask.tab && isJobTab(ask.tab) ? ask.tab : isJobTab(tab) ? tab : null;
+            if (!which) return { tab: null, note: 'The screen is not on a job tab (memory, startup and probe hold no job rows). Ask with tab to read one.' };
+            const filter = ask.filter ?? jr.filter;
+            const list = rowsOn(jr.all, which, filter);
+            const counts = tabCounts(jr.all, filter);
+            const offset = ask.offset ?? 0;
+            const page = list.slice(offset, offset + ROWS_PAGE).map((r) => ({
+                job: r.job,
+                name: jr.lang === 'en' ? r.name.en : r.name.ja,
+                part: r.part,
+                when: r.when,
+                ...(r.stop ? { stop: r.stop } : {}),
+                ...(r.reason ? { reason: en.runBlock[r.reason] } : {}),
+                ...(r.risk !== 'low' ? { risk: r.risk } : {}),
+            }));
+            const head = {
+                module: jr.all?.module ?? ecuId,
+                tab: which,
+                onScreen: which === tab && filter === jr.filter,
+                filter,
+                count: counts[which],
+                counts,
+                hidden: jr.all?.hidden ?? null,
+            };
+            // What has not changed since the last answer is not sent again (the weight check).
+            const key = JSON.stringify([head, offset, page]);
+            const asked = ask.tab !== undefined || ask.filter !== undefined || ask.offset !== undefined || ask.full;
+            if (!asked && key === lastRows.current) return { ...head, unchanged: true };
+            lastRows.current = key;
+            return { ...head, list: page, next: offset + ROWS_PAGE < list.length ? offset + ROWS_PAGE : null };
+        },
         pane: (next) => input.showPane(next),
 
         stage: async (module, jobId) => {
@@ -730,11 +783,16 @@ export function useMonitoringFacade(input: {
             }
             const job = catalog?.jobs.find((j) => j.id === jobId);
             if (!job) return { staged: false, reason: `${jobId} is not a job of ${moduleName(module)}.` };
+            const table = await loadTelegrams(module);
+            // On its own tab (lib/surface): the row is where a person presses it.
+            const place = placeOf(module, job, { group: catalog?.group, telegram: bestTelegram(table, job.id) });
+            if (place.tab === null) return { staged: false, reason: `${job.id} has no row on the screen (${place.hidden === 'write' ? 'a write' : place.hidden === 'safety' ? 'a safety device' : place.hidden === 'withheld' ? 'the immobiliser sync, withheld by the owner' : 'the app’s own traffic'}).` };
             input.selectJob(job);
-            input.changeTab('service');
-            const v = mayRun(job, bestTelegram(await loadTelegrams(module), job.id), ledger, { moduleId: module, motion: link.motion });
+            input.changeTab(place.tab);
+            const v = mayRun(job, bestTelegram(table, job.id), ledger, { moduleId: module, motion: link.motion });
             return {
                 staged: true,
+                tab: place.tab,
                 job: job.id,
                 name: job.en,
                 preconditions: job.preconditions,
@@ -863,7 +921,7 @@ export function useMonitoringFacade(input: {
             // the owner sees it measured and started there — or, if the car refuses at the wire, why.
             input.pickSet(module, job.id, args ?? null);
             input.selectJob(job);
-            if (isOn('actuator')(job)) input.changeTab('actuator');
+            if (placeOf(module, job, { group: catalog?.group, telegram: bestTelegram(telegrams, job.id) }).tab === 'actuator') input.changeTab('actuator');
             const r = await startActuation({
                 moduleId: module,
                 job,

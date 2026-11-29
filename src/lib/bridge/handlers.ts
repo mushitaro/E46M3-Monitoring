@@ -85,6 +85,14 @@ export interface TabFacade {
     newId(): string;
     /** The tab now, without the CO-WORK line (added here). */
     status(): Record<string, unknown>;
+    /**
+     * The job rows a tab shows (lib/rows), as the screen draws them: the tab on the screen under the
+     * screen's filter, or the tab and filter asked. `unchanged` when nothing differs from the rows this
+     * call returned last (the weight check: what has not changed is not sent again), unless `full`.
+     */
+    rows?(ask: { tab?: string; filter?: string; offset?: number; full?: boolean }): Record<string, unknown> | null;
+    /** Put a filter on the screen's job rows (MAIN's head); '' clears it. */
+    filter?(text: string): void;
     /** The module in session, or — with no module named and a scan kept — every module. `fresh` is
      *  what a refresh just read, which the screen's state may not hold yet. */
     faults(module: string | undefined, fresh?: FreshFaults): unknown;
@@ -285,7 +293,7 @@ export function bridgeHandlers(f: TabFacade): Record<MonitoringToolName, Handler
     };
 
     return {
-        monitoring_status: async () => {
+        monitoring_status: async (args = {}) => {
             let cowork: string | null = null;
             let session: string | null = null;
             try {
@@ -296,7 +304,13 @@ export function bridgeHandlers(f: TabFacade): Record<MonitoringToolName, Handler
                 /* no record yet */
             }
             const board = session ? boardLine(await f.board(session).catch(() => ({ record: session!, parts: [], seq: 0 }))) : [];
-            return { ...f.status(), mode: f.mode(), cowork, session, board };
+            const ask = {
+                tab: optText(args.tab),
+                filter: typeof args.filter === 'string' ? args.filter : undefined,
+                offset: typeof args.offset === 'number' ? Math.max(0, Math.round(args.offset)) : undefined,
+                full: args.full === true,
+            };
+            return { ...f.status(), mode: f.mode(), cowork, session, board, rows: f.rows ? f.rows(ask) : null };
         },
 
         monitoring_faults: async (args) => {
@@ -532,8 +546,12 @@ export function bridgeHandlers(f: TabFacade): Record<MonitoringToolName, Handler
         monitoring_display: async (args) => {
             const pane = args.pane;
             if (pane !== undefined && pane !== 'list' && pane !== 'visu') throw new Error('pane must be list or visu');
-            if (args.show === undefined && pane === undefined) throw new Error(`say show (${TABS.join(', ')}), pane (list, visu), or both`);
-            const out: { shown?: Tab; pane?: 'list' | 'visu' } = {};
+            if (args.show === undefined && pane === undefined && typeof args.filter !== 'string') throw new Error(`say show (${TABS.join(', ')}), pane (list, visu), filter, or more than one`);
+            const out: { shown?: Tab; pane?: 'list' | 'visu'; filter?: string } = {};
+            if (typeof args.filter === 'string' && f.filter) {
+                f.filter(args.filter.slice(0, 80));
+                out.filter = args.filter.slice(0, 80);
+            }
             if (args.show !== undefined) {
                 const tab = args.show as Tab;
                 if (!TABS.includes(tab)) throw new Error(`show must be one of ${TABS.join(', ')}`);

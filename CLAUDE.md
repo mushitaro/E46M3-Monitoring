@@ -39,6 +39,12 @@ Next.js 16 / React 19 / Tailwind v4、`output: 'export'` の静的書き出し�
 - **UI は `src/components/ui.tsx` のプリミティブから組む。** 生の Tailwind で行を書き起こさない。
   `DataRow` の主スロットは `HumanName` しか受け取らないので、SGBD 識別子を人間向けの位置に
   入れるとコンパイルエラーになる。これは規約ではなく機構。
+- **ジョブの行は、画面と AI で一つ（2026-11-29、PR 4）。** どのジョブがどのタブの行かは `src/lib/surface.ts` の
+  `placeOf` 一箇所（行が無いのは書き込み・安全装置・アプリ自身の電文・イモビの同期の四つだけ）。行は `src/lib/rows.ts` の
+  `rowsOf()` が組み、各タブ（`components/JobRows.tsx`、`ui.tsx` の `ValueRow`・`PickReadRow`・`OutputRow`・`StepRow`）と
+  `monitoring_status` の `rows` が同じものを読む。行の「走行中も・停車中・理由」は押したときと同じ門の答え。絞り込みは
+  MAIN の頭の一つの欄で、AI の `monitoring_status` / `monitoring_display` の `filter` も同じ `matchesFilter`。
+  チャンネルの名前（`module:JOB:RESULT`）は変えない。`scenarios/e2e/31-rows-screen-status.mjs` が画面と status を突き合わせる。
 - **枠線は領域と領域の**間**の罫**。物の周りを囲まない（`border-b/-t/-l/-r` は可、裸の `border` は不可）。
 - **「実車未確認」で止めない（運営者 2026-11-26）。** 「実車未確認」「推定」「未検証」は出所を言い添える言葉で、
   送る・作る・開ける・取り込むのを止める理由にしない。送る直前に止めてよいのは `docs/NO-STOP.md` §2 の閉じた一覧

@@ -59,8 +59,16 @@ export const MONITORING_TOOLS = {
     monitoring_status: {
         scope: 'read',
         description:
-            'The tab now: the device name, the module the screen has selected (module; with ALL MODULES chosen on DIAGNOSIS it is ALL MODULES with id null and all: true, and showing is all-modules — say that, not a module name), the one module the link opens on and single-module tools act on (linkModule), the link (practice or vehicle, connected, recording), the speed the DME last reported and whether the car is measured stationary, PROBE (running, plan version, progress), the mode (manual or probe), the session on the screen and its CO-WORK line (plan version, open questions), and its PROBE board as the owner left it (part ids, kinds, titles, open or closed, in their order). crashes: the pages of this app that died without closing (落ちた記録: the tab killed, the browser crashed, out of memory), found when the next page opened; how many, and the time of the newest, what was running (kind and job name), the screen and module, and how heavy the page was (longest task, JS heap); and the weight of this page now. No VIN, no bytes.',
-        inputSchema: obj({}),
+            'The tab now: the device name, the module the screen has selected (module; with ALL MODULES chosen on DIAGNOSIS it is ALL MODULES with id null and all: true, and showing is all-modules — say that, not a module name), the one module the link opens on and single-module tools act on (linkModule), the link (practice or vehicle, connected, recording), the speed the DME last reported and whether the car is measured stationary, PROBE (running, plan version, progress), the mode (manual or probe), the session on the screen and its CO-WORK line (plan version, open questions), and its PROBE board as the owner left it (part ids, kinds, titles, open or closed, in their order). crashes: the pages of this app that died without closing (落ちた記録), found when the next page opened; how many, and the time of the newest, what was running (kind and job name), the screen and module, and how heavy the page was (longest task, JS heap); and the weight of this page now. rows: the job rows on the screen (see tab). No VIN, no bytes.',
+        inputSchema: obj({
+            tab: str(
+                "rows: the job rows of a job tab (diagnosis, datalog, adaptation, service, actuator) from the same function the screen draws them with, under the same filter: each row's job, its name in the screen's language, its part (value: read; pick: read with a value chosen on the row; output: switch a part on and off; step: run once or in steps) and the gate's word for now (moving: goes while driving too; parked: goes parked, after the read-back where it does something; choose: its values first; refused: why, with its stop S1–S7); the count at the tab's head (shown of total) and every job tab's count; how many jobs have no row and why (writes, safety devices, the app's own traffic, the immobiliser sync). 80 at a time (next); unchanged: true when they are the ones this call sent last. Without tab: the tab on the screen. With it: that tab, the screen unchanged.",
+                { enum: ['diagnosis', 'datalog', 'adaptation', 'service', 'actuator'] },
+            ),
+            filter: str("A filter, as the screen's box takes it: words matched against the row's name in either language and the SGBD's job name, every word somewhere. Without it, the screen's own filter."),
+            offset: { type: 'number', description: 'The first row to send (the answer’s next).' },
+            full: bool('Send the rows even when they are unchanged since the last call.'),
+        }),
     },
     monitoring_capabilities: {
         scope: 'read',
@@ -238,6 +246,7 @@ export const MONITORING_TOOLS = {
         inputSchema: obj({
             show: str('The tab to show.', { enum: ['diagnosis', 'datalog', 'adaptation', 'service', 'actuator', 'memory', 'startup', 'probe'] }),
             pane: str('list or visu.', { enum: ['list', 'visu'] }),
+            filter: str("Put a filter on the job tabs' rows (the box at the head of MAIN), as the owner would type it; an empty string clears it. monitoring_status rows then lists what it keeps."),
         }),
     },
     monitoring_session: {
@@ -297,7 +306,7 @@ export const MONITORING_TOOLS = {
     monitoring_stage: {
         scope: 'control',
         description:
-            "Put a job on the screen — SERVICE, with the job selected, its preconditions, and the gate's answer — for a person to run there, parked. Sends nothing. Only for the module in session; the screen says why a job cannot run yet.",
+            "Put a job on the screen — on its own tab (the one whose rows hold it: diagnosis, datalog, adaptation, service or actuator), with the job selected, its preconditions, and the gate's answer — for a person to run there from its row. Sends nothing. Only for the module in session; the screen says why a job cannot run yet. Writes, safety devices, the app's own traffic and the immobiliser sync have no row and are not staged.",
         inputSchema: obj({ module: MODULE, job: str('The job id from monitoring_catalog.') }, ['module', 'job']),
     },
     monitoring_actuate: {

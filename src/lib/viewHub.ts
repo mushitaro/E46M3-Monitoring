@@ -81,7 +81,7 @@ export interface ViewHubState {
     probe?: { line: string; stop: () => void };
     /**
      * The PROBE tab: run the plan of the session on the screen. `runnable` is false when the
-     * session has no plan that may run now (none, a fork, its mandate ended).
+     * session has no plan that may run now (none, or its mandate ended).
      */
     probeRun?: { runnable: boolean; run: () => void };
     /** ACTUATOR with something on: the ring stops it, and `line` says what and how long it has left. */

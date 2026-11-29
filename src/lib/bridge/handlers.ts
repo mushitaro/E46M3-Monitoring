@@ -20,7 +20,7 @@
  * built from the code — say that, not this comment.
  */
 import { loggedHandlers } from '../aiLog';
-import { boardLine, place, setShow, type Board } from '@tsunagi/monitoring-engine';
+import { boardLine, place, setShow, type Board, type pictureLine } from '@tsunagi/monitoring-engine';
 import { compareRuns, trend } from '@tsunagi/monitoring-engine';
 import type { ProbeExchange, ProbeSample } from '@tsunagi/monitoring-engine';
 import { runStats } from '@tsunagi/monitoring-engine';
@@ -171,6 +171,15 @@ export interface TabFacade {
     /** A session's PROBE board, and keeping it (the engine's probe/board). */
     board(record: string): Promise<Board>;
     putBoard(board: Board): Promise<void>;
+    /**
+     * What PROBE's MULTI draws for the session on the screen, with its numbers — the board's own graph
+     * and value cards while a run goes with nothing placed included (#16) — or null with no session.
+     */
+    picture?(): (ReturnType<typeof pictureLine> & { record: string }) | null;
+    /** Bring the delegated records level with the account now (a sync round), so a write sees what the desk wrote. Best effort. */
+    pullShared?(): Promise<void>;
+    /** Plans this page wrote that did not stand: the account held a newer version first (lib/sync/investigations). */
+    plansNotKept?(record: string): Array<{ v: number; by: NotebookAuthor; purpose: string; at: number; reason: string }>;
 }
 
 const DAY_MS = 86_400_000;
@@ -180,7 +189,6 @@ const TABS: readonly Tab[] = TAB_ORDER;
 const NEXT_WHY: Record<NextRefusal, string> = {
     'no-mandate': 'This session has no mandate: there is nothing of the owner’s to carry on. monitoring_investigate starts it.',
     'no-plan': 'This session has no form yet (no plan): write one with monitoring_plan, take data, then carry it on.',
-    forked: 'Two plans rewrite the same one in this session; the owner chooses which to keep before it is carried on.',
     'no-data': 'This session has taken no data yet (no PROBE run): NEXT carries on a form that has been measured with. Run it first (monitoring_probe).',
 };
 /** Samples a moment returns at most; thinned evenly beyond this. */
@@ -227,7 +235,7 @@ export function pickRecord(entries: readonly NotebookEntry[], named: unknown): {
 function summary(id: string, r: readonly NotebookEntry[], now: number) {
     const mandates = r.filter((e) => e.body.kind === 'mandate');
     const m = mandates[mandates.length - 1];
-    const { plan, forked } = currentPlan(r);
+    const { plan } = currentPlan(r);
     return {
         record: id,
         mandate: m && m.body.kind === 'mandate'
@@ -241,7 +249,9 @@ function summary(id: string, r: readonly NotebookEntry[], now: number) {
                   standing: liveMandate(r, m.id, now) !== null,
               }
             : null,
-        plan: plan ? { id: plan.id, v: plan.body.v, by: plan.by, purpose: plan.body.purpose, forked } : null,
+        plan: plan ? { id: plan.id, v: plan.body.v, by: plan.by, purpose: plan.body.purpose } : null,
+        // What the next plan writes on: the plans of a record are one line of versions (#15).
+        nextPlan: { on: plan?.body.v ?? 0, v: nextPlanVersion(r) },
         openQuestions: openAsks(r).length,
         entries: r.length,
         line: notebookLine(r),
@@ -320,7 +330,9 @@ function handlersOf(f: TabFacade): Record<MonitoringToolName, Handler> {
                 offset: typeof args.offset === 'number' ? Math.max(0, Math.round(args.offset)) : undefined,
                 full: args.full === true,
             };
-            return { ...f.status(), mode: f.mode(), cowork, session, board, rows: f.rows ? f.rows(ask) : null };
+            // What the board's picture shows, as drawn: the screen's own choice, numbers and all (#16).
+            const shown = f.picture?.() ?? null;
+            return { ...f.status(), mode: f.mode(), cowork, session, board, ...(shown ? { shown } : {}), rows: f.rows ? f.rows(ask) : null };
         },
 
         monitoring_faults: async (args) => {
@@ -352,6 +364,11 @@ function handlersOf(f: TabFacade): Record<MonitoringToolName, Handler> {
             const r = pickRecord(entries, args.record);
             return {
                 ...summary(r.id, r.entries, now),
+                // A plan written here that the account refused as written on an older version (#15).
+                ...(() => {
+                    const gone = f.plansNotKept?.(r.id) ?? [];
+                    return gone.length ? { notKept: gone.map((x) => ({ v: x.v, by: x.by, purpose: x.purpose, at: new Date(x.at).toISOString(), reason: x.reason })) } : {};
+                })(),
                 list: r.entries.map((e) => ({ id: e.id, at: new Date(e.at).toISOString(), by: e.by, status: statusOf(r.entries, e.id), ...e.body })),
             };
         },
@@ -475,15 +492,23 @@ function handlersOf(f: TabFacade): Record<MonitoringToolName, Handler> {
         },
 
         monitoring_plan: async (args) => {
+            // What the account holds first: a plan the desk wrote a moment ago is the one this rewrites.
+            await f.pullShared?.();
             const r = await resolve(args.record);
-            // With no `re`, the plan rewrites the current one: a new version of the session's form.
-            // Two plans rewriting one is a fork, which is the owner's to settle; an omitted `re` is
-            // not a decision to make one.
-            const head = currentPlan(r.entries);
+            // A record's plans are one line of versions (#15): a plan says which version it was written
+            // on (`on`), and one written on an older version is refused with what the plan is now.
+            const { plan: head } = currentPlan(r.entries);
+            const on = args.on;
+            if (on !== undefined && !(typeof on === 'number' && Number.isInteger(on) && on >= 0)) throw new Error('on is the plan version you read and write on: 0 when the record has no plan yet');
+            if (head && on === undefined && !optText(args.re)) {
+                throw new Error(`This record's plan is v${head.body.v} (by ${head.by}). Read it (monitoring_cowork with the record), then write on it with on: ${head.body.v}.`);
+            }
+            const onPlan = on === undefined ? head : (r.entries.find((e) => e.body.kind === 'plan' && e.body.v === on) ?? null);
+            if (typeof on === 'number' && on > 0 && !onPlan) throw new Error(`There is no plan v${on} in this record; ${head ? `the plan is v${head.body.v}` : 'it has no plan yet (on: 0)'}.`);
             const body: NotebookBody = {
                 kind: 'plan',
                 v: nextPlanVersion(r.entries),
-                re: optText(args.re) ?? (head.plan && !head.forked ? head.plan.id : undefined),
+                re: optText(args.re) ?? onPlan?.id,
                 mandate: optText(args.mandate),
                 purpose: text(args.purpose, 'purpose'),
                 hypotheses: Array.isArray(args.hypotheses) ? (args.hypotheses as never) : undefined,

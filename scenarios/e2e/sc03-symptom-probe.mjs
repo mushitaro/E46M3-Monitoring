@@ -157,7 +157,7 @@ const scenario = {
                 run: async (page, st) => {
                     const inv = await ask(page, st, 'monitoring_investigate', { words: '続けて', modules: ['mss54', 'dsc_mk60'], days: 7, mode: 'symptom', record: st.record });
                     if (inv.record !== st.record) return `別の記録になった：${JSON.stringify(inv).slice(0, 200)}`;
-                    const p = await ask(page, st, 'monitoring_plan', { record: st.record, mandate: inv.mandate, ...planBody(2) });
+                    const p = await ask(page, st, 'monitoring_plan', { record: st.record, mandate: inv.mandate, on: 1, ...planBody(2) });
                     if (p.v !== 2) return `計画の版：${JSON.stringify(p).slice(0, 200)}`;
                     const r = await ask(page, st, 'monitoring_probe', { record: st.record });
                     return r.started && r.plan === 2 && r.run === 2 ? true : `PROBE：${JSON.stringify(r).slice(0, 200)}`;

@@ -836,7 +836,6 @@ export const en: Localised = {
     next_why: {
         'no-mandate': 'This session has no mandate, so there is nothing to carry on.',
         'no-plan': 'This session has no form (plan) yet.',
-        forked: 'This session has two plans. Choose which to keep before carrying it on.',
         'no-data': 'This session has taken no data yet. NEXT carries on a form that has been measured with.',
     },
     series_info: 'The sessions NEXT linked. Where the version changed, the items added and removed are shown.',

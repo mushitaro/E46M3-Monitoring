@@ -42,12 +42,18 @@ export const startProbe = {
     },
 };
 
-/** Writes a plan under the kept record and mandate. */
+/** The plan version a record's next plan is written on (monitoring_cowork's nextPlan.on): 0 with none yet. */
+export const onFor = async (page, record) => {
+    const c = await tool(page, 'monitoring_cowork', { record });
+    return c?.nextPlan?.on ?? 0;
+};
+
+/** Writes a plan under the kept record and mandate, on the version the record holds (#15). */
 export const plan = (body) => ({
     check: {
         desc: `AI が計画を書く：${body.purpose}`,
         run: async (page, st) => {
-            const r = await tool(page, 'monitoring_plan', { record: st.record, mandate: st.mandate, ...body });
+            const r = await tool(page, 'monitoring_plan', { record: st.record, mandate: st.mandate, on: await onFor(page, st.record), ...body });
             st.plan = r;
             return r && !r.error ? true : JSON.stringify(r).slice(0, 300);
         },

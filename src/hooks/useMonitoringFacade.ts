@@ -15,6 +15,8 @@ import type { Ledger } from '@tsunagi/monitoring-engine';
 import { hasIdent, mayTryFaultRead, type ModuleProtocol } from '@tsunagi/monitoring-engine';
 import { addEntries, listAllEntries } from '@/lib/notebook/store';
 import { getBoard, putBoard } from '@/lib/probe/boardStore';
+import { pictureOf } from '@/views/probe/BoardView';
+import { pictureLine } from '@tsunagi/monitoring-engine';
 import { listRuns } from '@/lib/probe/runStore';
 import { probeKept } from '@/lib/probeKept';
 import { MSS54_PRESENT_SOURCE, mss54Present, mss54Sporadic, presentFromKinds, readCutShort, scanCounts, scanSummary, type ScanRun, type SgbdFault } from '@tsunagi/monitoring-engine';
@@ -24,6 +26,7 @@ import type { RunBlockKey } from '@tsunagi/monitoring-engine';
 import { mayRun, mayRunProtocolRead, telegramBytes } from '@tsunagi/monitoring-engine';
 import { isCommonIdent } from '@tsunagi/monitoring-engine';
 import { canSync } from '@/lib/sync/cloud';
+import { plansNotKept } from '@/lib/sync/investigations';
 import { needsSync, sessionLabel, summarise } from '@tsunagi/monitoring-engine';
 import { expiresAt } from '@tsunagi/monitoring-engine';
 import { channelsForJob, datalogSummary, describeChannels, findChannels, momentOf, selectionCost, unknownChannels } from '@/lib/datalogQuery';
@@ -220,7 +223,8 @@ export function useMonitoringFacade(input: {
     /** DIAGNOSIS shows ALL MODULES (the last scan's list) rather than the module. */
     allModules: boolean;
     /** Bring the delegated investigations level with the account (hooks/useInvestigationSync). */
-    syncInvestigations: () => void;
+    /** A sync round of the delegated records; resolves when it is done (or at once, where nothing is sent). */
+    syncInvestigations: () => Promise<void> | void;
     /** The name a device answers as when the owner gave it none. */
     defaultDevice: Record<DeviceKind, string>;
     /** A job sent once and not left on: the screen says it went (page.tsx). */
@@ -1257,10 +1261,9 @@ export function useMonitoringFacade(input: {
                 off: 'PROBE is not in this build, or the module index has not loaded.',
                 running: 'A PROBE run is already going.',
                 none: 'No plan may run: write one under a standing mandate (monitoring_plan).',
-                forked: 'Two plans rewrite the same one; the driver chooses which to keep.',
                 'mandate-ended': 'The mandate has ended (withdrawn or expired); carry the record on with monitoring_investigate and record.',
             };
-            return refusal('state', why[r.reason], r.reason === 'none' || r.reason === 'mandate-ended' ? 'monitoring_plan or monitoring_investigate, as the sentence says.' : r.reason === 'running' ? 'monitoring_stop_log ends the run going, after a read-back.' : r.reason === 'forked' ? 'Ask the driver which plan to keep.' : 'Reload the page; the module index loads with it.');
+            return refusal('state', why[r.reason], r.reason === 'none' || r.reason === 'mandate-ended' ? 'monitoring_plan or monitoring_investigate, as the sentence says.' : r.reason === 'running' ? 'monitoring_stop_log ends the run going, after a read-back.' : 'Reload the page; the module index loads with it.');
         },
 
         runs: (record) => listRuns(record).catch(() => []),
@@ -1277,6 +1280,15 @@ export function useMonitoringFacade(input: {
         },
         newSession: () => input.probeSessions.newSession(),
         board: (record) => getBoard(record),
+        plansNotKept: (record) => plansNotKept(record),
+        // A plan is written on what the account holds; a slow round does not hold the write up for long.
+        pullShared: () => Promise.race([Promise.resolve(input.syncInvestigations()), new Promise<void>((done) => setTimeout(done, 4000))]).then(() => undefined),
+        picture: () => {
+            const s = input.probeSessions;
+            if (!s.current) return null;
+            const { picture, samples } = pictureOf(s, probe.live());
+            return { record: s.current, ...pictureLine(picture, samples) };
+        },
         putBoard: (b) => putBoard(b),
 
         sync: async () => {

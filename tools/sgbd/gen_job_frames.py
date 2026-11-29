@@ -11,15 +11,26 @@ each frame the app builds must be the frame EdiabasLib builds for the same value
 this file is that answer, and the app opens only what the two agree on
 (packages/monitoring-engine/src/sgbd/agreedFrame.ts).
 
-For each job (every job that is not a read and not a write: test, calibration, unclassified) and its
-values, this
+For each job that is not a write (by name, the rule policy.ts applies) — what it drives (test,
+calibration, unclassified, protocol) and, since 2026-11-29 (the owner's plan to run every job), what it
+reads (read, identity) — and its values, this
   1. runs the job in EdiabasLib's simulation (`SgbdDump --exec <SGBD> <JOB> "<a;b;c>"`) with a
      throwaway simulation file that answers every request seen so far: an IDENT with the answer the
      group file assigns to this SGBD (variants.oracle.json), anything else with a bare positive answer
      (DS2: `<addr> 04 A0`; KWP on DS2: `B8 F1 <target> 01 <SID+40>`, the local id echoed);
   2. reads the frame it sent next from EdiabasLib's trace, adds it with its answer, and runs again, until
      the job sends nothing new or MAX_SENDS is reached;
-  3. records the frames and the answers, in order, and how the job ended.
+  3. when the run does not end OKAY, or a KWP job chose its way by the variant index of the identification
+     it read, runs it again with fuller answers and keeps the run that sent the most (`answerMode` on the
+     case says which; a job that ended OKAY on the bare answers otherwise keeps them):
+       "long":  the same answers with 0x30 data bytes after the status (DS2) or after the SID echo (KWP),
+                so a job that reads its answer's data finds it;
+       "ident": KWP's 1A 80 answered with a whole identification whose variant index (bytes 16-17) is each
+                value the job compares ID_VAR_INDEX with, read from its own trace (DSC MK60's steering
+                angle jobs then talk to 0x57, as they do on a car with that sensor);
+     a module the catalogue does not mark kwp-ds2 is answered as KWP when its frame is (B8 <target> F1 …:
+     the B8-framed DMEs);
+  4. records the frames and the answers, in order, and how the job ended.
 
 Values tried, per argument:
   - a choice (a table's rows — the catalogue's, or the table the comment names, from the SGBD's dump in
@@ -70,6 +81,8 @@ from gen_fault_layouts import EXE, SIM_SRC, frame, oracle_ident  # noqa: E402
 # The same rule as packages/monitoring-engine/src/policy.ts and tools/gen_sgbd_results.py.
 WRITES = re.compile(r"SCHREIBEN|^WRITE_|_WRITE_|CODIER|FLASH|BAUDRATE|PRUEFSTEMPEL|ZIF_BACKUP|SET_EDIC|NAVDVDPIN")
 DRIVE_CLASSES = ("test", "calibration", "unclassified", "protocol")
+# What a job reads is run too (2026-11-29): the gate opens a read as it opens a drive, by the frame both build.
+READ_CLASSES = ("read", "identity")
 MAX_CHOICE_COMBOS = 600
 MAX_SENDS = 16
 WORKERS = int(os.environ.get("JOB_FRAMES_WORKERS", str(os.cpu_count() or 4)))
@@ -240,15 +253,28 @@ def with_checksum(b: list[int]) -> list[int]:
     return b + [x]
 
 
-def answer_to(sgbd: str, addr: int, kwp: bool, rq: list[int]) -> list[int]:
-    if kwp:
+def is_kwp_frame(rq: list[int]) -> bool:
+    """KWP on DS2 by the frame itself: B8 <target> F1 LL <SID> …"""
+    return len(rq) > 4 and rq[0] == 0xB8 and rq[2] == 0xF1
+
+
+def answer_to(sgbd: str, addr: int, kwp: bool, rq: list[int], mode: str = "bare", var: int | None = None) -> list[int]:
+    if kwp or is_kwp_frame(rq):
         # B8 <target> F1 LL <SID> <data…>: a positive answer echoes the SID + 0x40 and the local id.
         sid = rq[4] if len(rq) > 4 else 0
+        tgt = rq[1] if len(rq) > 1 else 0x29
+        if mode == "ident" and sid == 0x1A and var is not None:
+            data = [0x5A, rq[5] if len(rq) > 5 else 0x80] + [0x30] * 0x2D
+            # Bytes 16 and 17 of the whole answer: the header's 4, then data 12 and 13.
+            data[12], data[13] = (var >> 8) & 0xFF, var & 0xFF
+            return with_checksum([0xB8, 0xF1, tgt, len(data)] + data)
         data = [(sid + 0x40) & 0xFF] + rq[5:6]
-        return with_checksum([0xB8, 0xF1, rq[1] if len(rq) > 1 else 0x29, len(data)] + data)
+        if mode in ("long", "ident"):
+            data += [0x30] * 0x30
+        return with_checksum([0xB8, 0xF1, tgt, len(data)] + data)
     if len(rq) >= 3 and rq[2] == 0x00:
         return oracle_ident(sgbd, addr)
-    return frame(addr, [])
+    return frame(addr, [0x30] * 0x30 if mode in ("long", "ident") else [])
 
 
 def run_once(work: str, sgbd: str, job: str, args: list[str], known: list[tuple[list[int], list[int]]]) -> tuple[str, list[int] | None]:
@@ -282,9 +308,8 @@ def run_once(work: str, sgbd: str, job: str, args: list[str], known: list[tuple[
     return text, nxt
 
 
-def trace(sgbd: str, addr: int, kwp: bool, job: str, args: list[str]) -> dict:
-    # The index names the file (MSS54DS0.prg); EdiabasLib and its simulation file go by the SGBD's name.
-    sgbd = re.sub(r"\.prg$", "", sgbd, flags=re.I)
+def trace_mode(sgbd: str, addr: int, kwp: bool, job: str, args: list[str], mode: str, var: int | None) -> tuple[dict, list[int]]:
+    """One run of the job, answered in `mode`; the case, and the values its trace compares ID_VAR_INDEX with."""
     work = tempfile.mkdtemp(prefix="jobframes")
     try:
         known: list[tuple[list[int], list[int]]] = []
@@ -293,28 +318,57 @@ def trace(sgbd: str, addr: int, kwp: bool, job: str, args: list[str]) -> dict:
             end, nxt = run_once(work, sgbd, job, args, known)
             if nxt is None or any(nxt == k for k, _ in known):
                 break
-            known.append((nxt, answer_to(sgbd, addr, kwp, nxt)))
+            known.append((nxt, answer_to(sgbd, addr, kwp, nxt, mode, var)))
+        compares: list[int] = []
+        trc = os.path.join(work, "trc", "ifh.trc")
+        if os.path.exists(trc):
+            tail = open(trc, encoding="latin-1").read().split('ergi #"ID_VAR_INDEX"', 1)
+            if len(tail) == 2:
+                for m in re.finditer(r"comp L0: \$[0-9A-F]+, L1: \$([0-9A-F]+)", tail[1][:200000]):
+                    v = int(m.group(1), 16)
+                    if v not in compares and v < 0x10000:
+                        compares.append(v)
         status = re.search(r"JOB_STATUS\s*=\s*(.*)", end)
         failed = re.search(r"FAILED: (.*)", end)
         hx = lambda bs: " ".join(f"{b:02x}" for b in bs)
-        return {
+        case = {
             "args": args,
             "sends": [hx(with_checksum(rq)) for rq, _ in known],
             "answers": [hx(rs) for _, rs in known],
             "jobStatus": status.group(1).strip() if status else (failed.group(1).strip()[:120] if failed else None),
         }
+        if mode != "bare":
+            case["answerMode"] = mode if var is None else f"{mode}:{var:#06x}"
+        return case, compares
     finally:
         shutil.rmtree(work, ignore_errors=True)
+
+
+def trace(sgbd: str, addr: int, kwp: bool, job: str, args: list[str]) -> dict:
+    # The index names the file (MSS54DS0.prg); EdiabasLib and its simulation file go by the SGBD's name.
+    sgbd = re.sub(r"\.prg$", "", sgbd, flags=re.I)
+    first, compares = trace_mode(sgbd, addr, kwp, job, args, "bare", None)
+    uses_kwp = kwp or any(s.startswith("b8 ") for s in first["sends"])
+    # A job that ended well on the bare answers keeps them, unless it chose its way by the variant index
+    # (a KWP module's identification): then each variant it compares with is run too.
+    if first["jobStatus"] == "OKAY" and not (uses_kwp and compares):
+        return first
+    runs = [first]
+    more: list[int] = []
+    if first["jobStatus"] != "OKAY":
+        longer, more = trace_mode(sgbd, addr, kwp, job, args, "long", None)
+        runs.append(longer)
+    for v in (compares or more)[:6] if uses_kwp else []:
+        runs.append(trace_mode(sgbd, addr, kwp, job, args, "ident", v)[0])
+    # The run that got furthest; the bare one where nothing got further.
+    return max(runs, key=lambda r: (len(r["sends"]), r["jobStatus"] == "OKAY", r is first))
 
 
 def jobs_of(mid: str) -> tuple[dict, list[dict]]:
     cat = json.load(open(os.path.join(OUT, f"{mid}.jobs.json"), encoding="utf-8"))
     # Compare native telemetry in the same simulator as the other jobs. A shared
     # scraped telegram cannot identify which MS43 status block to read.
-    jobs = [j for j in cat["jobs"] if not WRITES.search(j["id"]) and (
-        j.get("class") in DRIVE_CLASSES or
-        (j.get("class") == "read" and j["id"].startswith("STATUS_") and not j.get("args"))
-    )]
+    jobs = [j for j in cat["jobs"] if not WRITES.search(j["id"]) and j.get("class") in DRIVE_CLASSES + READ_CLASSES]
     return cat, jobs
 
 
@@ -352,22 +406,34 @@ def main(only: set[str], selected: set[str]) -> None:
     total = sum(len(w[5]) for w in work)
     print(f"{len(work)} jobs, {total} cases, {WORKERS} workers")
     done = 0
+    # Every case of every job in one pool: most reads have one case, so a pool per job would run one at a time.
     with cf.ThreadPoolExecutor(WORKERS) as ex:
+        futures = {}
         for key, m, opt, kinds, values, cases in work:
             job = key.split(":", 1)[1]
-            results = list(ex.map(lambda a: trace(m["sgbd"], m["address"], opt["kwp"], job, a), cases))
+            futures[key] = (kinds, values, m, [ex.submit(trace, m["sgbd"], m["address"], opt["kwp"], job, a) for a in cases])
+        for n, (key, (kinds, values, m, fs)) in enumerate(futures.items(), 1):
+            results = [f.result() for f in fs]
             data["jobs"][key] = {"sgbd": m["sgbd"], "kinds": kinds, "values": values, "cases": results}
-            done += len(cases)
+            done += len(fs)
             print(f"  [{done}/{total}] {key}: {len(results)} cases, {sum(1 for c in results if c['sends'])} with sends", flush=True)
+            # A long run keeps what it has: the next one with --changed starts where this one stopped.
+            if n % 200 == 0:
+                write(dest, data)
     data["generatedAt"] = _dt.datetime.now(_dt.timezone.utc).isoformat(timespec="seconds")
     data["how"] = ("each job run by EdiabasLib in simulation (SgbdDump --exec) with the values shown; "
-                   "IDENT answered as the group file assigns, everything else with a bare positive answer; "
+                   "IDENT answered as the group file assigns, everything else with a bare positive answer, "
+                   "or, where that ended the job early, a fuller one (answerMode: long, ident); "
                    "sends (checksum included) and the answers given, recorded from EdiabasLib's trace, in order")
+    write(dest, data)
+    print(f"wrote {dest}: {len(data['jobs'])} jobs")
+
+
+def write(dest: str, data: dict) -> None:
     with open(dest + ".tmp", "w", encoding="utf-8") as fh:
         json.dump(data, fh, ensure_ascii=False, indent=1)
         fh.write("\n")
     os.replace(dest + ".tmp", dest)
-    print(f"wrote {dest}: {len(data['jobs'])} jobs")
 
 
 ARG_ERRORS = re.compile(r"ERROR_(SIGNAL|ARGUMENT|WRONG_ARGUMENT|BEREICH|SMC|IO_ID|PARAMETER)|wrong argument|BIP_0010", re.I)

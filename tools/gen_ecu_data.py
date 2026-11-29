@@ -33,6 +33,9 @@ from sgbd import classify, model, specs                      # noqa: E402
 from sgbd.model import ROLE_TEXT, ROLE_UNIT, ROLE_VALUE      # noqa: E402
 from translate import authored, leftover_ratio, translate    # noqa: E402
 import paths                                                # noqa: E402
+# Names (J4, operator 2026-11-29): the owner's word, the AI's draft, or the dictionary's name, never one
+# made of words strung together. tools/names.py decides, for this generator and every other catalogue.
+from names import apply_names                               # noqa: E402
 
 HERE = os.path.dirname(__file__)
 DUMP = paths.require_dump_dir()   # リポジトリ外。理由は tools/paths.py
@@ -778,7 +781,7 @@ def build(mid: str, m: dict, addrs: dict) -> dict:
         "vocabularies": status_vocabularies(d, pool),
         "source": "EdiabasLib _JOBS/_ARGUMENTS/_RESULTS + SGBD tables (authoritative)",
     }
-    _write_json(os.path.join(OUT, mid + ".jobs.json"), prof)
+    _write_json(os.path.join(OUT, mid + ".jobs.json"), apply_names(prof))
 
     by_class: dict[str, int] = {}
     for job in jobs_out:

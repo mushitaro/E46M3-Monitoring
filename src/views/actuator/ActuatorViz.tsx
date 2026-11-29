@@ -63,8 +63,8 @@ export function ActuatorViz({
                             detail={
                                 <div className="flex flex-wrap items-baseline gap-x-6 gap-y-1">
                                     {left !== null && <Field label={t.actuator_left(left)} value={left} unit="s" />}
-                                    {run && <Field label={lang === 'ja' ? '送信' : 'Sent'} value={run.request} />}
-                                    {run && <Field label={lang === 'ja' ? '応答' : 'Answer'} value={run.error ? run.error : 'OK'} />}
+                                    {run && <Field label={t.run_request} value={run.request} />}
+                                    {run && <Field label={t.run_response} value={run.error ? run.error : 'OK'} />}
                                 </div>
                             }
                         />

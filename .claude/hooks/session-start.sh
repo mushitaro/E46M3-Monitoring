@@ -24,9 +24,10 @@ fi
 DATA="$REPO/../E46M3-Monitoring-data"
 [ -d "$DATA/ecu-data" ] || DATA="$REPO/../e46m3-monitoring-data"
 if [ -d "$DATA/ecu-data" ]; then
-  mkdir -p public/ecu-data tools/terms recordings
+  mkdir -p public/ecu-data tools/terms tools/labels recordings
   cp -r "$DATA/ecu-data/." public/ecu-data/
   cp -r "$DATA/terms/." tools/terms/
+  if [ -d "$DATA/labels" ]; then cp -r "$DATA/labels/." tools/labels/; fi
   cp -r "$DATA/recordings/." recordings/
   if [ -n "${CLAUDE_ENV_FILE:-}" ]; then
     echo "export SGBD_DUMP_DIR=\"$(cd "$DATA/sgbd-dumps" && pwd)\"" >> "$CLAUDE_ENV_FILE"

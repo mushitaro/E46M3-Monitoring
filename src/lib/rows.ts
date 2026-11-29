@@ -17,6 +17,7 @@
 import {
     bestTelegram,
     label,
+    nameStatus,
     mayActuate,
     mayRun,
     RUN_BLOCK_STOP,
@@ -24,6 +25,7 @@ import {
     type EcuProfile,
     type Ledger,
     type Motion,
+    type NameStatus,
     type RunBlockKey,
     type RunVerdict,
     type StopId,
@@ -45,6 +47,8 @@ export interface JobRow {
     tab: JobTab;
     part: RowPart;
     name: { ja: string; en: string };
+    /** Where the name came from (J4): the owner's word, a draft (訳案), the dictionary's, or none (未訳). */
+    words: NameStatus;
     when: RowWhen;
     reason: RunBlockKey | null;
     stop: StopId | 'route' | null;
@@ -98,6 +102,7 @@ export function rowsOf(input: RowsInput): ModuleRows {
             tab: place.tab,
             part: place.part,
             name: { ja: label(job, 'ja'), en: label(job, 'en') },
+            words: nameStatus(job),
             ...whenOf(v),
             risk: job.risk,
         });

@@ -713,13 +713,16 @@ export interface JobRowProps {
     when?: React.ReactNode;
     /** The press at the end of the row (READ, RUN, START…). */
     action?: React.ReactNode;
+    /** Said quietly after a name that is not the owner's word (J4): 訳案, or 未訳 where the SGBD's name stands in. */
+    nameTag?: string;
 }
 
-function JobRowFrame({ job, name, selected = false, onSelect, leading, when, action, middle, kind }: JobRowProps & { middle?: React.ReactNode; kind: 'value' | 'pick' | 'output' | 'step' }) {
+function JobRowFrame({ job, name, selected = false, onSelect, leading, when, action, middle, kind, nameTag }: JobRowProps & { middle?: React.ReactNode; kind: 'value' | 'pick' | 'output' | 'step' }) {
     const nameLine = (
         <>
             {leading}
             <span className={`min-w-0 flex-1 truncate text-xs ${selected ? 'text-blue-300' : 'text-slate-200'}`}>{name || job}</span>
+            {nameTag && <span data-name-tag className="shrink-0 text-[10px] text-slate-600">{nameTag}</span>}
             <span className="hidden min-w-0 shrink truncate font-mono text-[11px] text-slate-500 min-[720px]:inline">{job}</span>
         </>
     );

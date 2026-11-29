@@ -105,6 +105,7 @@ export function JobRows({
                             onSelect: () => onSelect(r.job),
                             leading: risk(r),
                             when: when(r),
+                            nameTag: t.name_tag[r.words],
                         };
                         const go = r.when === 'moving' || r.when === 'parked';
                         if (r.part === 'pick') {

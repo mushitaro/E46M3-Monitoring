@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { DataList, DataRow, Field, Fold, LABEL, MicroLabel, Pill, Provenance, humanName } from '../../components/ui';
 import { useLang } from '../../lib/i18n';
-import { kindsJa } from '../../lib/faultKinds';
+import { kindsIn } from '../../lib/faultKinds';
 import { conditionTitle, faultTitle, recordsAlike, recordsOf, valueText } from '../../lib/faultWords';
 import { loadEcuCatalog, type EcuProfile, type FaultCondition, type FaultEntry } from '@tsunagi/monitoring-engine';
 
@@ -123,7 +123,7 @@ function SixQuestions({ entry: e }: { entry: FaultEntry }) {
     const marks = [
         e.lamp === null ? null : t.fault_lamp(e.lamp),
         e.sporadic === null ? null : t.fault_sporadic(e.sporadic),
-        ...(lang === 'ja' ? kindsJa(e.kinds) : e.kinds),
+        ...kindsIn(e.kinds, lang),
     ].filter((x, i, all): x is string => !!x && all.indexOf(x) === i);
     const unknown = <span className="text-slate-600">{t.fault_unknown}</span>;
     return (

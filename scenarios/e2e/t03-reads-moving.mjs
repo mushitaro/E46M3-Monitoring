@@ -1,4 +1,4 @@
-import { connectPractice, tool } from './_lib.mjs';
+import { connectPractice, logText, tool } from './_lib.mjs';
 
 /**
  * T3 読むジョブ（運営者の計画 2026-11-29、PR 2）。読むジョブも、そのモジュール自身の SGBD のコードが組み、
@@ -35,9 +35,9 @@ const scenario = {
         { ui: 'click', selector: 'button[title="COMMS LOG"]', settle: 500, means: '人が通信ログ `>_` を開く' },
         {
             check: {
-                desc: '通信ログに、送った電文が b8 29 f1 で始まる KWP の形で残る',
+                desc: '通信ログに、送った電文が b8 29 f1 で始まる KWP の形で残る（バイトは行を開くと出る）',
                 run: async (page) => {
-                    const text = await page.evaluate(() => document.body.innerText);
+                    const text = await logText(page);
                     return /STATUS_RADGESCHWINDIGKEIT[^\n]*b8 29 f1/.test(text) ? true : text.split('\n').filter((l) => /RADGESCHW|b8 29/.test(l)).slice(0, 6).join(' / ') || 'ログに無い';
                 },
             },

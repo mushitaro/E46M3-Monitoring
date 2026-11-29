@@ -60,6 +60,7 @@ export const CHROME = {
     // chrome; a sentence about what it will destroy is safety copy.
     hub_connect: 'Connect',
     hub_connecting: 'Linking',
+    hub_relinking: 'Relinking',
     hub_connected: 'Linked',
     hub_read: 'Read',
     hub_reading: 'Reading',

@@ -13,8 +13,8 @@
  * The returned object is the one the screens always had: the same fields and the same operations.
  */
 
-import { useEffect, useSyncExternalStore } from 'react';
-import { detectTransportKind, type TransportKind } from '@tsunagi/ds2-core';
+import { useCallback, useEffect, useState, useSyncExternalStore } from 'react';
+import { FTDI_VENDOR_ID, detectTransportKind, type TransportKind } from '@tsunagi/ds2-core';
 import type { LinkHandlers, ModuleProtocol } from '@tsunagi/monitoring-engine';
 import { useLinkSession } from '@tsunagi/monitoring-engine/react';
 import { useHiddenWitness } from './useHiddenWitness';
@@ -71,6 +71,48 @@ export function useDs2Link(
     const { session, snapshot } = useLinkSession(options);
     const transportKind = useTransportKind();
     const { state } = snapshot;
+
+    /**
+     * Whether the connect in progress goes to a cable this browser allowed before (canvas N6:
+     * 「つなぎ直し中を、お知らせの一行と輪の文で言う」). The assistant's reconnect and the module switch
+     * always do (`reconnectPermitted`); the screen's CONNECT does over WebUSB when an FTDI cable has
+     * been allowed, because the transport takes it without asking (ds2-core webUsbFtdiTransport). A
+     * chooser that the browser shows is a new choice, not a reconnect, so Web Serial's CONNECT is not.
+     */
+    const [toAllowed, setToAllowed] = useState(false);
+    const reconnectPermitted = useCallback(
+        async (target?: ModuleProtocol) => {
+            setToAllowed(true);
+            try {
+                return await session.reconnectPermitted(target);
+            } finally {
+                setToAllowed(false);
+            }
+        },
+        [session],
+    );
+    const connect = useCallback(
+        async (...args: Parameters<typeof session.connect>) => {
+            const [mode, permittedOnly] = args;
+            let allowed = mode === 'vehicle' && !!permittedOnly;
+            if (mode === 'vehicle' && !allowed && detectTransportKind() === 'web-usb-ftdi') {
+                try {
+                    const usb = (navigator as unknown as { usb?: { getDevices(): Promise<{ vendorId: number }[]> } }).usb;
+                    allowed = !!usb && (await usb.getDevices()).some((d) => d.vendorId === FTDI_VENDOR_ID);
+                } catch {
+                    allowed = false;
+                }
+            }
+            setToAllowed(allowed);
+            try {
+                return await session.connect(...args);
+            } finally {
+                setToAllowed(false);
+            }
+        },
+        [session],
+    );
+    const reconnecting = toAllowed && state === 'connecting';
 
     /**
      * The three things that protect an operation in flight, all derived from one state.
@@ -131,9 +173,11 @@ export function useDs2Link(
         readVehicleState: session.readVehicleState,
         adaptations: snapshot.adaptations,
         transportKind,
-        connect: session.connect,
+        connect,
         disconnect: session.disconnect,
-        reconnectPermitted: session.reconnectPermitted,
+        reconnectPermitted,
+        /** Connecting, to a cable this browser allowed before (canvas N6). */
+        reconnecting,
         readIdent: session.readIdent,
         readFaults: session.readFaults,
         readAdaptations: session.readAdaptations,

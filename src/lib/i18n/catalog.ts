@@ -25,7 +25,6 @@ export interface Localised {
     readFaults: string;
     startLog: string;
     stopLog: string;
-    clearLog: string;
     exportLog: string;
     faults_none: string;
     faults_count: (n: number) => string;
@@ -204,12 +203,10 @@ export interface Localised {
     variant_absent: (hex: string) => string;
     /** The confirmation, in the order it is read: what moves, what it needs, how long, what pressing does. */
     gate_what: string;
-    gate_needs: string;
     gate_stopsAfter: (s: number) => string;
     gate_once: string;
     /** What else the job sends to another module's address (D1): the part, the address, how many frames. */
     gate_alsoTo: (part: string, address: string, frames: number) => string;
-    gate_onPress: (start: boolean) => string;
     /** The credits dialog. Reachable always; never inside the disclaimer. */
     credits_title: string;
     credits_lede: string;
@@ -249,7 +246,6 @@ export interface Localised {
     actuator_armed: string;
     gate_plan: string;
     gate_preconditions: string;
-    gate_preconditions_none: string;
     gate_caution: string;
     /** The acknowledgement beside an irreversible job. Its own checkbox. */
     gate_ack_irreversible: string;
@@ -703,6 +699,26 @@ export interface Localised {
     spec_crossField: (a: string, b: string) => string;
     risk_label: Record<Risk, string>;
     provenance: Record<'sgbd-comment' | 'sgbd-args' | 'name-heuristic' | 'authored' | 'inferred', string>;
+    // --- PR 6: the >_ log, the confirmation, the narrow screen, the reconnect (canvas N1〜N6) ---
+    log_filter: Record<'all' | 'ai' | 'error' | 'comms', string>;
+    log_kind: Record<'tx' | 'rx' | 'info' | 'warn' | 'error' | 'ai', string>;
+    log_bytes: (n: number) => string;
+    log_openBytes: string;
+    log_close: string;
+    log_crashed: string;
+    log_noneFiltered: string;
+    gate_happens: string;
+    gate_others: string;
+    gate_measures: string;
+    gate_measure_speed: string;
+    gate_measure_voltage: string;
+    gate_measure_engine: Record<'off' | 'run' | 'none', string>;
+    gate_measure_none: string;
+    gate_statedOnly: (list: string) => string;
+    gate_stopping: string;
+    gate_oneAtATime: string;
+    gate_bytes: string;
+    link_reconnecting: string;
 }
 
 /** What `t` is: the chrome, plus this language's prose. */

@@ -34,6 +34,8 @@ export type { HubConfig };
 export interface HubStrings {
     hub_connect: string;
     hub_connecting: string;
+    /** Connecting to a cable this browser allowed before (canvas N6). */
+    hub_relinking: string;
     hub_busy: string;
     hub_connected: string;
     mode_practice: string;
@@ -50,6 +52,8 @@ export interface HubState {
     linkState: LinkState;
     /** PRACTICE is checked: CONNECT opens the simulated link, and says so. */
     practiceArmed: boolean;
+    /** The connect in progress goes to a cable allowed before: the ring says so (canvas N6). */
+    reconnecting?: boolean;
     /** What the view would offer if the link let it. `null` = nothing to offer. */
     fromView: HubConfig | null;
     connect: (mode: 'practice' | 'vehicle') => void;
@@ -78,7 +82,7 @@ export function hubConfigFor(s: HubState): HubConfig {
     // to believe the tool is alive.
     if (s.linkState === 'connecting') {
         return {
-            label: s.t.hub_connecting,
+            label: s.reconnecting ? s.t.hub_relinking : s.t.hub_connecting,
             Icon: s.icons.loader,
             tone: 'connecting',
             disabled: true,

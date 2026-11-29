@@ -34,7 +34,7 @@ import { useLang } from '@/lib/i18n';
 const OFF = 'bg-slate-500/10 text-slate-500';
 const TRYING = 'bg-slate-500/10 text-slate-400 animate-pulse';
 const LOOK: Record<BridgeState, string> = {
-    live: 'bg-sky-500/15 text-sky-300',
+    live: 'bg-blue-500/15 text-blue-300',
     connecting: TRYING,
     retrying: TRYING,
     offline: TRYING,

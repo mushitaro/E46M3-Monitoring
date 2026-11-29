@@ -48,6 +48,8 @@ export function useHub(input: {
     scan?: { run: () => void; progress: { done: number; total: number } | null };
     /** PROBE's board: run the session on the screen (views/probe). */
     probeRun?: { runnable: boolean; run: () => void };
+    /** ACTUATOR with a part on: the ring is its STOP (canvas N2). */
+    actuator?: { on: boolean; stop: () => void; line?: string };
 }): { hub: HubConfig; notice: { text?: string; tone: NoticeTone } } {
     const { t } = useLang();
     const { link, datalog, selectedJob, runVerdict } = input;
@@ -55,6 +57,7 @@ export function useHub(input: {
     const hub = useLinkHub({
         linkState: link.state,
         practiceArmed: input.practiceArmed,
+        reconnecting: link.reconnecting,
         connect: (mode) => void link.connect(mode),
         fromView: viewHubFor({
             tab: input.tab,
@@ -77,6 +80,7 @@ export function useHub(input: {
             },
             icons: { read: Zap, record: Radio, stop: Square, idle: CircleDot, run: Play, start: PlayCircle, probe: Radar },
             probeRun: input.probeRun,
+            actuator: input.actuator,
             probe: input.probe
                 ? {
                       line: input.probe.progress.resuming

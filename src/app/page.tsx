@@ -14,6 +14,7 @@ import { BAR, ModuleRow, TabBar, useTabLabels } from '@/components/shell/Chrome'
 import { ControlPanel } from '@/components/shell/ControlPanel';
 import { ModeCorner } from '@/components/shell/ModeCorner';
 import { Overlaid } from '@/components/shell/Overlaid';
+import { ShowDetailProvider } from '@/components/shell/ShowDetail';
 import { LABEL, TextButton } from '@/components/ui';
 import { takeLeftRunning, useActuatorArming, type LeftRunning } from '@/hooks/useActuatorArming';
 import type { Stopped } from '@/lib/arming';
@@ -226,6 +227,11 @@ export default function Home() {
     const wide = useWideLayout();
     // Where the picture is on screen: always from 900; below it, while VISU is up.
     const pictureUp = wide || pane === 'visu';
+    // 「詳細」: a press whose answer is drawn in MULTI turns the narrow cell over to VISU (canvas N1;
+    // components/shell/ShowDetail). From 900 MULTI is already beside the list.
+    const showDetail = useCallback(() => {
+        if (!wide) setPane('visu');
+    }, [wide]);
 
     // What this build may show. Production renders the five instrument tabs and nothing that
     // stores or sends; the preview adds MEMORY (lib/features.ts, and its pinned test).
@@ -901,7 +907,7 @@ export default function Home() {
         procedure: wizardOpen && selectedJob ? selectedJob.id : null,
         armedJob: [...arming.armed.values()][0]?.jobId ?? null,
     });
-    const facade = useMonitoringFacade({ link, ecuId, ecuIndex, catalog, target, ledger, datalog, sessions, probe, probeSessions, mode, tab, changeTab, showPane: setPane, selectJob, arming, startProcedure, workflows, switchModule, startScan, updateWaiting, allModules: scopeAll, syncInvestigations, defaultDevice: t.assistant_defaultDevice, noteSentOnce, pickSet, variantUnconfirmed, recordVariant, leftRunning, lastProcedure, crashes: crash.summary, jobRows: { all: moduleRows, filter: rowFilter, setFilter: setRowFilter, lang: lang === 'en' ? 'en' : 'ja' } });
+    const facade = useMonitoringFacade({ link, ecuId, ecuIndex, catalog, target, ledger, datalog, sessions, probe, probeSessions, mode, tab, changeTab, showPane: setPane, selectJob, arming, startProcedure, workflows, switchModule, startScan, updateWaiting, allModules: scopeAll, syncInvestigations, defaultDevice: t.assistant_defaultDevice, noteSentOnce, pickSet, variantUnconfirmed, recordVariant, leftRunning, lastProcedure, crashes: crash.summary, windowUp: wide ? 'both' : pane, jobRows: { all: moduleRows, filter: rowFilter, setFilter: setRowFilter, lang: lang === 'en' ? 'en' : 'ja' } });
     // The end-to-end scenarios' door to the same tools (lib/e2e): a test build only.
     useE2EDoor(facade);
     const assistant = useAssistantBridge({
@@ -959,6 +965,8 @@ export default function Home() {
         },
         probe: probe.progress ? { progress: probe.progress, stop: probe.stop, moduleName: (id) => moduleName(ecuIndex, id) ?? id } : undefined,
         scan: scopeAll ? { run: () => void startScan(), progress: link.scanProgress } : undefined,
+        // ACTUATOR with a part on: the ring is its STOP; what and how long are the notice line's (onLine).
+        actuator: tab === 'actuator' ? { on: arming.anyArmed, stop: () => void stopAll('stop') } : undefined,
         probeRun:
             tab === 'probe' && probeSessions.current
                 ? { runnable: probeSessions.runnable, run: () => void probe.start(probeSessions.current ?? undefined) }
@@ -1003,6 +1011,8 @@ export default function Home() {
     const leftLine = leftRunning.length ? t.actuation_leftRunning(partJa(leftRunning[0].moduleId ?? undefined, leftRunning[0].jobId, leftRunning[0].args ?? undefined), leftRunning[0].timeoutS ?? 10) : null;
     const shownNotice = screenNotice
         ? { text: screenNotice, tone: 'warn' as const }
+        : link.reconnecting
+          ? { text: t.link_reconnecting, tone: 'info' as const }
         : link.lineLost
           ? { text: t.link_lost, tone: 'error' as const }
           : link.notSent
@@ -1067,7 +1077,10 @@ export default function Home() {
                   selectedId: selectedJob?.id ?? null,
                   onSelect: (id: string) => {
                       const job = catalog.jobs.find((j) => j.id === id);
-                      if (job) selectJob(job);
+                      if (!job) return;
+                      selectJob(job);
+                      // SERVICE draws the chosen job in MULTI (its frame, its verdict, its steps).
+                      if (rowTab === 'service') showDetail();
                   },
                   onRun: runRow,
                   busy: link.state !== 'connected',
@@ -1108,7 +1121,10 @@ export default function Home() {
                 workflows={workflows}
                 hydraulics={hydraulics}
                 selectedId={selectedJob?.id ?? null}
-                onSelect={selectJob}
+                onSelect={(job) => {
+                    selectJob(job);
+                    showDetail();
+                }}
                 jobRows={rowProps('service')}
             />
         ) : (
@@ -1185,6 +1201,7 @@ export default function Home() {
     };
 
     return (
+        <ShowDetailProvider value={showDetail}>
         <div className="flex h-dvh flex-col overflow-hidden bg-slate-950">
             <AppHeader
                 ident={link.ident}
@@ -1224,7 +1241,6 @@ export default function Home() {
                         <LogPopover
                             pinned={crashPinned}
                             log={link.log}
-                            onClear={link.clearLog}
                             onExport={() => exportCommsLog(link.log)}
                         />
                     </TabBar>
@@ -1439,7 +1455,7 @@ export default function Home() {
                 (tsunagi-m-mobile §16.5). */}
             <DiagnosticFooter pane={pane} setPane={setPane} listId="narrow-list" visuId="narrow-visu"
                 menuOpen={menuOpen} openMenu={from => { setMenuOpen(true); setMenuDrag(from); }}
-                log={link.log} pinned={crashPinned} onClear={link.clearLog} onExport={() => exportCommsLog(link.log)} />
+                log={link.log} pinned={crashPinned} onExport={() => exportCommsLog(link.log)} />
 
             {menuOpen && (
                 <MobileMenu
@@ -1603,6 +1619,7 @@ export default function Home() {
                 />
             )}
         </div>
+        </ShowDetailProvider>
     );
 }
 

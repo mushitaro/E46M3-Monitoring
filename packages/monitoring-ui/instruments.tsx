@@ -61,6 +61,7 @@ const shopChrome = {
     tab_actuator: '作動テスト',
     hub_connect: '接続',
     hub_connecting: '接続中',
+    hub_relinking: 'つなぎ直し中',
     hub_connected: '接続済み',
     hub_read: '読む',
     hub_reading: '読み取り中',

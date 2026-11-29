@@ -1,5 +1,9 @@
 /**
- * What the operator has to tick before RUN becomes pressable.
+ * What the operator has to tick before RUN becomes pressable: what cannot be measured.
+ *
+ * The SGBD's preconditions are not ticked any more (canvas N3, PR 6): the link measures the speed,
+ * the battery and the engine as the press goes, and the dialog says so. What is left is what no
+ * measurement can say — that a job cannot be undone, and that it has no release.
  *
  * A list of keys, computed from the job, so the rule "RUN is locked until every
  * box is ticked" can be asserted without rendering anything — and so the set of
@@ -12,16 +16,12 @@
  * consent nobody read.
  */
 import { execStyleOf } from './execStyle';
-import type { CatalogJob } from '@tsunagi/monitoring-engine';
 import type { JobOperation } from '@tsunagi/monitoring-engine';
 
-export type GateCheckKey = `pre:${string}` | 'ack:irreversible' | 'ack:unreleasable';
+export type GateCheckKey = 'ack:irreversible' | 'ack:unreleasable';
 
-export function requiredChecks(
-    job: Pick<CatalogJob, 'preconditions'>,
-    op: Pick<JobOperation, 'termination' | 'irreversible'>,
-): GateCheckKey[] {
-    const keys: GateCheckKey[] = job.preconditions.map((p) => `pre:${p}` as const);
+export function requiredChecks(op: Pick<JobOperation, 'termination' | 'irreversible'>): GateCheckKey[] {
+    const keys: GateCheckKey[] = [];
     // Irreversible and unreleasable are DIFFERENT claims and get different boxes.
     // "This cannot be undone" is about the state afterwards; "there is no release
     // job" is about whether the app can even try. A job can be both.

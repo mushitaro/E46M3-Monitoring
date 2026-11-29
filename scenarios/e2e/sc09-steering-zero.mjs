@@ -1,4 +1,5 @@
 import { always, bodyText, confirmRun, tool, until } from './_owner.mjs';
+import { logText } from './_lib.mjs';
 
 /**
  * SC09（docs/VIRTUAL-CAR-TESTS.md M1）：調整（画面）— 舵角のゼロ点。
@@ -84,9 +85,9 @@ const scenario = {
         { ui: 'click', selector: 'button[title="COMMS LOG"]', settle: 500, means: '>_ を開く' },
         {
             check: {
-                desc: '>_ に、0x57 への IDENT、舵角センサ（lws5、0x57）へ送った電文と答え、DSC への 6 通目までが残る',
+                desc: '>_ に、0x57 への IDENT、舵角センサ（lws5、0x57）へ送った電文と答え、DSC への 6 通目までが残る（バイトは行を開くと出る）',
                 run: async (page) => {
-                    const text = await bodyText(page);
+                    const text = await logText(page);
                     if (!/IDENT 57 04 00 53/.test(text)) return '0x57 への IDENT が >_ に無い';
                     if (!/to lws5 at 0x57\)\s*\n?[^\n]*bytes \(lws5\)/.test(text)) return '舵角センサへの電文と答えが >_ に無い';
                     return /\[6\/6\][^\n]*\n?[^\n]*bytes/.test(text) ? true : 'DSC への 6 通目の答えが >_ に無い';

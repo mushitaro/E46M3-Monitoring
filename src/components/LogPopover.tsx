@@ -1,11 +1,13 @@
 'use client';
 
-import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { createPortal } from 'react-dom';
-import { Download, Terminal, Trash2, X } from 'lucide-react';
-import { LABEL } from './ui';
+import { Download, Terminal, X } from 'lucide-react';
+import { Chip, LABEL } from './ui';
 import type { CommsLogLine } from '../hooks/useDs2Link';
 import { useLang } from '../lib/i18n';
+import { useAiLog } from '../lib/aiLog';
+import { LOG_FILTERS, filterCounts, filterLog, foldHex, mergeLog, type LogFilter, type LogKind, type LogLine } from '../lib/logView';
 
 /**
  * The comms log as an on-demand popover, not a tab.
@@ -41,30 +43,39 @@ import { useLang } from '../lib/i18n';
 export function LogPopover({
     log,
     pinned = null,
-    onClear,
     onExport,
     openUp = false,
 }: {
     log: CommsLogLine[];
     /**
      * A line held above the log, the first row: a page before this one died without closing (落ちた
-     * 記録, lib/crashRecord). It is not a line of this page's comms, so it is not counted or cleared with them.
+     * 記録, lib/crashRecord). It is not a line of this page's comms, so it is not counted with them.
      */
     pinned?: string | null;
-    onClear: () => void;
     onExport: () => void;
+    /**
+     * Not used: the log has no clear any more (audit U6, canvas N4). Kept in the props for a host
+     * (packages/monitoring-ui) that still passes it, so its build does not break on the change.
+     */
+    onClear?: () => void;
     /** The footer's instance below 900px. */
     openUp?: boolean;
 }) {
     const { t } = useLang();
     const [open, setOpen] = useState(false);
+    const [filter, setFilter] = useState<LogFilter>('all');
     const bodyRef = useRef<HTMLDivElement>(null);
+    const ai = useAiLog();
+    // The link's lines and the assistant's, one column by time (lib/logView; canvas N4).
+    const all = useMemo(() => mergeLog(log, ai), [log, ai]);
+    const shown = useMemo(() => filterLog(all, filter), [all, filter]);
+    const counts = useMemo(() => filterCounts(all), [all]);
 
     // Follow the tail while open. A log you have to scroll to see the newest
     // line of is a log you stop reading.
     useEffect(() => {
         if (open && bodyRef.current) bodyRef.current.scrollTop = bodyRef.current.scrollHeight;
-    }, [open, log.length]);
+    }, [open, shown.length, filter]);
 
     useEffect(() => {
         if (!open) return;
@@ -77,65 +88,55 @@ export function LogPopover({
 
     const errors = log.filter((l) => l.kind === 'error').length;
 
+    // No clear: the log is the evidence of what was sent and what failed, and the last one before a
+    // page died is what #17 is read from (audit U6, canvas N4). It ends with the page, as it always did.
     const panel = (place: string) => (
-        <div className={`${place} z-50 flex flex-col rounded-lg border border-slate-700 bg-slate-900 shadow-xl duration-200 animate-in fade-in zoom-in-95`}>
+        <div data-log-panel className={`${place} z-50 flex flex-col rounded-lg border border-slate-700 bg-slate-900 shadow-xl duration-200 animate-in fade-in zoom-in-95`}>
             <div className="flex h-[44px] shrink-0 items-center gap-3 border-b border-slate-800 px-4">
-                <span className={`${LABEL} text-slate-400`}>
-                    {t.tab_log}
-                </span>
-                <span className="font-mono text-[10px] text-slate-600">{log.length}</span>
+                <span className={`${LABEL} text-slate-400`}>{t.tab_log}</span>
+                <span className="font-mono text-[10px] text-slate-600">{all.length}</span>
                 <span className="ml-auto flex items-center gap-4">
                     <button
                         type="button"
                         onClick={onExport}
                         disabled={log.length === 0}
                         title={t.exportLog}
+                        aria-label={t.exportLog}
                         className="text-slate-500 transition-colors hover:text-blue-400 disabled:cursor-not-allowed disabled:opacity-30 disabled:hover:text-slate-500"
                     >
                         <Download className="size-3.5" />
                     </button>
                     <button
                         type="button"
-                        onClick={onClear}
-                        disabled={log.length === 0}
-                        title={t.clearLog}
-                        // Muted below its harmless neighbour: danger
-                        // shouldn't shout until you reach for it, and
-                        // at the same brightness nothing separates
-                        // "save this" from "destroy this".
-                        className="text-slate-600 transition-colors hover:text-red-400 disabled:cursor-not-allowed disabled:opacity-30 disabled:hover:text-slate-600"
-                    >
-                        <Trash2 className="size-3.5" />
-                    </button>
-                    <button
-                        type="button"
                         onClick={() => setOpen(false)}
+                        title={t.log_close}
+                        aria-label={t.log_close}
                         className="text-slate-500 transition-colors hover:text-slate-300"
                     >
                         <X className="size-3.5" />
                     </button>
                 </span>
             </div>
+            {/* すべて・AI・エラー・送受, each with how many lines it would show. */}
+            <div className="flex shrink-0 items-center gap-1 overflow-x-auto border-b border-slate-800 px-3 py-1.5" role="group" aria-label={t.tab_log}>
+                {LOG_FILTERS.map((f) => (
+                    <Chip key={f} active={filter === f} count={counts[f]} onClick={() => setFilter(f)}>
+                        {t.log_filter[f]}
+                    </Chip>
+                ))}
+            </div>
 
-            <div ref={bodyRef} className="min-h-0 flex-1 overflow-auto px-4 py-3">
+            <div ref={bodyRef} className="min-h-0 flex-1 overflow-auto px-4 py-3 font-mono text-[11px] leading-relaxed">
                 {pinned && (
-                    <p data-crash-record className="mb-1 whitespace-pre-wrap font-mono text-[11px] leading-relaxed text-amber-400">
-                        {pinned}
+                    <p data-crash-record className="mb-1 flex gap-2 whitespace-pre-wrap text-amber-400">
+                        <span className={`w-12 shrink-0 ${LABEL}`}>{t.log_crashed}</span>
+                        <span className="min-w-0">{pinned}</span>
                     </p>
                 )}
-                {log.length === 0 ? (
-                    <p className="text-[11px] text-slate-600">—</p>
+                {shown.length === 0 ? (
+                    <p className="text-slate-600">{all.length === 0 ? '—' : t.log_noneFiltered}</p>
                 ) : (
-                    <pre className="whitespace-pre-wrap font-mono text-[11px] leading-relaxed">
-                        {log.map((l, i) => (
-                            <div key={i} className={LINE[l.kind]}>
-                                <span className="text-slate-600">
-                                    {new Date(l.t).toLocaleTimeString(undefined, { hour12: false })}{' '}
-                                </span>
-                                {l.text}
-                            </div>
-                        ))}
-                    </pre>
+                    shown.map((l, i) => <Line key={`${l.t}:${i}`} line={l} />)
                 )}
             </div>
         </div>
@@ -147,15 +148,16 @@ export function LogPopover({
                 type="button"
                 onClick={() => setOpen(!open)}
                 title={t.tab_log}
+                aria-label={t.tab_log}
                 aria-expanded={open}
                 className={`relative rounded p-2 text-slate-400 transition-colors hover:text-blue-400 ${
                     open ? 'bg-slate-800 text-blue-400' : 'hover:bg-slate-800'
                 }`}
             >
                 <Terminal className="size-4" />
-                {/* A count, not a dot: "3 errors" is actionable, a dot is not. */}
+                {/* A count, not a dot: "3 errors" is actionable, a dot is not. A ///M badge: square-ish, not a pill. */}
                 {errors > 0 && (
-                    <span className="absolute right-0 top-0 min-w-3 rounded-full bg-red-500 px-1 text-center font-mono text-[10px] leading-3 text-red-100">
+                    <span className="absolute right-0 top-0 min-w-3 rounded-sm bg-red-500 px-1 text-center font-mono text-[10px] leading-3 text-red-100">
                         {errors}
                     </span>
                 )}
@@ -176,6 +178,37 @@ export function LogPopover({
                     </>
                 ))}
         </div>
+    );
+}
+
+/**
+ * One line: its time, what kind it is in the reader's words, and what it says with the bytes folded
+ * (lib/logView `foldHex`). A line that carried bytes opens to show them as the link wrote them.
+ */
+function Line({ line }: { line: LogLine }) {
+    const { t } = useLang();
+    const { text, raw } = foldHex(line.text, t.log_bytes);
+    const head = (
+        <>
+            <span className="shrink-0 text-slate-600">{new Date(line.t).toLocaleTimeString(undefined, { hour12: false })}</span>
+            <span className={`w-12 shrink-0 ${LABEL} ${TAG[line.kind]}`}>{t.log_kind[line.kind]}</span>
+            <span className={`min-w-0 whitespace-pre-wrap break-words ${LINE[line.kind]}`}>{text}</span>
+        </>
+    );
+    if (!raw) {
+        return (
+            <div data-log-kind={line.kind} className="flex gap-2">
+                {head}
+            </div>
+        );
+    }
+    return (
+        <details data-log-kind={line.kind} className="group">
+            <summary className="flex cursor-pointer list-none gap-2 hover:bg-slate-800/40" title={t.log_openBytes}>
+                {head}
+            </summary>
+            <div className="whitespace-pre-wrap break-all pl-[7.5rem] text-slate-500">{raw}</div>
+        </details>
     );
 }
 
@@ -206,10 +239,22 @@ function Portal({ children }: { children: React.ReactNode }) {
     return createPortal(children, document.body);
 }
 
-const LINE: Record<CommsLogLine['kind'], string> = {
+/** The words of a line, by kind: the tricolour's meanings only (red fails, violet cautions, blue sends). */
+const LINE: Record<LogKind, string> = {
     error: 'text-red-400',
     warn: 'text-amber-400',
     tx: 'text-blue-400',
     rx: 'text-slate-300',
     info: 'text-slate-500',
+    ai: 'text-indigo-300',
+};
+
+/** Its kind's tag, a step quieter than its words. */
+const TAG: Record<LogKind, string> = {
+    error: 'text-red-400',
+    warn: 'text-amber-500',
+    tx: 'text-blue-500',
+    rx: 'text-slate-400',
+    info: 'text-slate-600',
+    ai: 'text-indigo-400',
 };

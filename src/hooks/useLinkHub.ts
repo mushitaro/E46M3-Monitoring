@@ -12,6 +12,7 @@ export function useLinkHub(input: Omit<HubState, 'icons' | 't'>) {
         t: {
             hub_connect: t.hub_connect,
             hub_connecting: t.hub_connecting,
+            hub_relinking: t.hub_relinking,
             hub_busy: t.hub_reading,
             hub_connected: t.hub_connected,
             mode_practice: t.mode_practice,

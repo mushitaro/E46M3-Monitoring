@@ -19,6 +19,7 @@
  * sends reads through runGate. What the assistant can do is `monitoring_capabilities` (capabilities.ts),
  * built from the code — say that, not this comment.
  */
+import { loggedHandlers } from '../aiLog';
 import { boardLine, place, setShow, type Board } from '@tsunagi/monitoring-engine';
 import { compareRuns, trend } from '@tsunagi/monitoring-engine';
 import type { ProbeExchange, ProbeSample } from '@tsunagi/monitoring-engine';
@@ -264,7 +265,16 @@ function thin<T>(xs: readonly T[], max: number): T[] {
     return out;
 }
 
+/**
+ * The handlers, each leaving one line in the >_ log as it is called (lib/aiLog; canvas N4): which tool,
+ * what it named, and whether it was not started and why. The relay and the test build's door both come
+ * through here, so the log says the same for either.
+ */
 export function bridgeHandlers(f: TabFacade): Record<MonitoringToolName, Handler> {
+    return loggedHandlers(handlersOf(f));
+}
+
+function handlersOf(f: TabFacade): Record<MonitoringToolName, Handler> {
     const write = async (record: string, by: NotebookAuthor, body: NotebookBody) => {
         const entry: NotebookEntry = { id: f.newId(), sessionId: record, at: f.now(), by, body };
         await f.add([entry]);

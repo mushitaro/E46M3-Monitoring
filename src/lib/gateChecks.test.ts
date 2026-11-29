@@ -14,12 +14,10 @@ const mss54 = read<EcuProfile>('mss54.jobs.json');
 const job = (id: string) => mss54.jobs.find((j) => j.id === id)!;
 
 describe('the boxes a job requires', () => {
-    it('is one per precondition, in the job’s own order', () => {
+    it('asks nothing for what the press measures: the SGBD’s preconditions are said, not ticked (canvas N3)', () => {
         const j = job('IO_STATUS_VORGEBEN');
         expect(j.preconditions).toEqual(['voltage_ok', 'stationary']);
-        expect(requiredChecks(j, operationFor(j))).toEqual([
-            'pre:voltage_ok',
-            'pre:stationary',
+        expect(requiredChecks(operationFor(j))).toEqual([
             'ack:irreversible', // irr_pin
         ]);
     });
@@ -31,7 +29,7 @@ describe('the boxes a job requires', () => {
         // standing in for two facts.
         const dsc = read<EcuProfile>('dsc_e46.jobs.json');
         const sim = dsc.jobs.find((j) => j.id.startsWith('DSC_SIM_'))!;
-        const keys = requiredChecks(sim, operationFor(sim));
+        const keys = requiredChecks(operationFor(sim));
         expect(keys).toContain('ack:irreversible');
         expect(keys).toContain('ack:unreleasable');
     });
@@ -43,15 +41,15 @@ describe('the boxes a job requires', () => {
                 !operationFor(j).irreversible &&
                 execStyleOf(operationFor(j)) !== 'pulse-unreleasable',
         )!;
-        expect(requiredChecks(plain, operationFor(plain))).toEqual([]);
+        expect(requiredChecks(operationFor(plain))).toEqual([]);
     });
 });
 
 describe('RUN is locked until every box is ticked', () => {
     it('stays locked while one is clear, and unlocks on the last one', () => {
         const j = job('IO_STATUS_VORGEBEN');
-        const keys = requiredChecks(j, operationFor(j));
-        expect(keys.length).toBe(3);
+        const keys = requiredChecks(operationFor(j));
+        expect(keys.length).toBe(1);
 
         const ticked = new Set<string>();
         for (const k of keys) {
@@ -67,8 +65,8 @@ describe('RUN is locked until every box is ticked', () => {
 
     it('ignores ticks for boxes the job does not have', () => {
         // A stale tick from a previously-opened job must not unlock this one.
-        const keys = requiredChecks(job('IO_STATUS_VORGEBEN'), operationFor(job('IO_STATUS_VORGEBEN')));
-        expect(allChecked(keys, new Set(['pre:engine_off', 'ack:unreleasable']))).toBe(false);
+        const keys = requiredChecks(operationFor(job('IO_STATUS_VORGEBEN')));
+        expect(allChecked(keys, new Set(['ack:unreleasable']))).toBe(false);
     });
 });
 
@@ -78,7 +76,7 @@ describe('across everything that ships', () => {
         for (const [id, p] of profiles) {
             for (const j of p.jobs) {
                 const op = operationFor(j);
-                if (op.irreversible && !requiredChecks(j, op).includes('ack:irreversible')) {
+                if (op.irreversible && !requiredChecks(op).includes('ack:irreversible')) {
                     missing.push(`${id}.${j.id}`);
                 }
             }
@@ -94,7 +92,7 @@ describe('across everything that ships', () => {
                 const op = operationFor(j);
                 if (execStyleOf(op) !== 'pulse-unreleasable') continue;
                 seen++;
-                if (!requiredChecks(j, op).includes('ack:unreleasable')) missing.push(`${id}.${j.id}`);
+                if (!requiredChecks(op).includes('ack:unreleasable')) missing.push(`${id}.${j.id}`);
             }
         }
         expect(missing).toEqual([]);

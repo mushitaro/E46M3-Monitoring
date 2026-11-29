@@ -13,6 +13,7 @@ const VIEW_ICON = 'VIEW' as unknown as LucideIcon;
 const T = {
     hub_connect: 'CONNECT',
     hub_connecting: 'OPENING',
+    hub_relinking: 'REOPENING',
     hub_busy: 'BUSY',
     hub_connected: 'LINKED',
     mode_practice: 'PRACTICE',
@@ -65,6 +66,13 @@ describe('tier 1 — the link answers before any view does', () => {
         expect(c.Icon).toBe(LOADER);
         expect(c.spin).toBe(true);
         expect(c.disabled).toBe(true);
+    });
+
+    it('says when the connect goes to a cable allowed before (canvas N6)', () => {
+        expect(hubConfigFor(state({ linkState: 'connecting', reconnecting: true })).label).toBe('REOPENING');
+        expect(hubConfigFor(state({ linkState: 'connecting' })).label).toBe('OPENING');
+        // Only while connecting: an open link says what the view offers.
+        expect(hubConfigFor(state({ linkState: 'connected', reconnecting: true, fromView: viewCfg }))).toBe(viewCfg);
     });
 });
 

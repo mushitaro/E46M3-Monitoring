@@ -1,6 +1,6 @@
 'use client';
 
-import { AlertTriangle, Play } from 'lucide-react';
+import { AlertTriangle, ChevronRight, Play } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { DialogFrame } from '../DialogFrame';
 import { DialogButton, LABEL, MicroLabel, Pill, Well, emphasise } from '../ui';
@@ -31,13 +31,20 @@ import type { ActuationMode } from '@tsunagi/monitoring-engine';
  * would be two frames — the one disclosed and the one sent — and the disclosure
  * would be describing its own guess.
  *
- * ## RUN is locked until every box is ticked
+ * ## What the press measures is said, not ticked (canvas N3, PR 6)
  *
- * Preconditions, plus an acknowledgement for irreversibility and another for a
- * job with no release. Each is a separate box because they are separate
- * statements; one combined "I understand" is a single click that means nothing.
- * The button's disabled state is derived from the boxes on every render, never
- * stored — there is no way for it to be enabled while a box is clear.
+ * The SGBD's preconditions used to be boxes ("前提（すべて確認）"). They are not the person's to
+ * vouch for: the link measures the speed, the battery and the engine just before the bytes go
+ * (session.ts `preflight`, `preflightRun`), and a measurement that fails is a frame not sent. So the
+ * dialog lists what the press will measure, in the order it does, and a precondition the press does
+ * not measure is said as the SGBD's, shown only (NO-STOP §2: no gate is added for it).
+ *
+ * ## START is locked until each acknowledgement is ticked
+ *
+ * What is left to tick is what cannot be measured: that it cannot be undone, and that there is no
+ * job to release it. Each is a separate box because they are separate statements; one combined
+ * "I understand" is a single click that means nothing. The button's disabled state is derived from
+ * the boxes on every render, never stored.
  */
 export function GateDialog({
     job,
@@ -75,7 +82,7 @@ export function GateDialog({
     // One box per statement, from `lib/gateChecks` — the same function the test
     // asserts against, so the boxes rendered and the readiness test cannot be
     // two different ideas of one list.
-    const boxes = useMemo(() => requiredChecks(job, op), [job, op]);
+    const boxes = useMemo(() => requiredChecks(op), [op]);
 
     const [ticked, setTicked] = useState<ReadonlySet<string>>(new Set());
     const ready = allChecked(boxes, ticked);
@@ -92,6 +99,22 @@ export function GateDialog({
     const where = [sgbd, `0x${address.toString(16).toUpperCase().padStart(2, '0')}`]
         .filter(Boolean)
         .join(' · ');
+
+    const others = verdict.actuation?.others ?? [];
+    // What the link measures as the press goes (session.ts `preflight`, `preflightRun`): the speed for
+    // anything that goes parked only; the battery and the engine for anything that drives a part.
+    const engine = verdict.actuation?.engine ?? null;
+    const measures = [
+        ...(verdict.requires === 'parked' || verdict.actuation ? [t.gate_measure_speed] : []),
+        ...(verdict.actuation ? [t.gate_measure_voltage, t.gate_measure_engine[engine ?? 'none']] : []),
+    ];
+    // What the SGBD states first and the press does not measure here: said, not asked (M6's 「表示だけ」).
+    const measured = new Set([
+        ...(verdict.requires === 'parked' || verdict.actuation ? ['stationary'] : []),
+        ...(verdict.actuation ? ['voltage_ok'] : []),
+        ...(engine === 'off' ? ['engine_off'] : []),
+    ]);
+    const statedOnly = job.preconditions.filter((p) => !measured.has(p)).map((p) => t[`precond_${p}` as 'precond_voltage_ok'] ?? p);
 
     return (
         <DialogFrame
@@ -126,39 +149,47 @@ export function GateDialog({
                 <span className="font-mono text-[11px] text-slate-500">{job.id}</span>
             </div>
 
-            {/* --- what moves: read first (D3-3) ------------------------- */}
-            <MicroLabel className="mt-4">{t.gate_what}</MicroLabel>
+            {/* --- what happens: read first (D3-3), in the owner's words ---- */}
+            <MicroLabel className="mt-4">{t.gate_happens}</MicroLabel>
             <p className="mt-1 text-sm text-slate-100">{part ? `${part} · ${job.ja}` : job.ja}</p>
 
-            {/* --- preconditions ---------------------------------------- */}
-            <MicroLabel className="mt-4">{t.gate_needs}</MicroLabel>
-            {job.preconditions.length === 0 ? (
-                <p className="mt-1 text-[11px] leading-relaxed text-slate-500">
-                    {t.gate_preconditions_none}
-                </p>
-            ) : (
-                <div className="mt-1 flex flex-col gap-1.5">
-                    {job.preconditions.map((p) => (
-                        <Check
-                            key={p}
-                            label={t[`precond_${p}` as 'precond_voltage_ok']}
-                            checked={ticked.has(`pre:${p}`)}
-                            onToggle={() => toggle(`pre:${p}`)}
-                        />
+            {/* --- what it does at other modules, from its own frames (D1, audit M1) --- */}
+            {others.length > 0 && (
+                <>
+                    <MicroLabel className="mt-4">{t.gate_others}</MicroLabel>
+                    {others.map((o) => (
+                        <p key={o.address} className="mt-1 text-xs leading-relaxed text-slate-300">
+                            {t.gate_alsoTo(lang === 'ja' ? o.part.ja : o.part.en, `0x${o.address.toString(16).toUpperCase().padStart(2, '0')}`, o.frames.length)}
+                        </p>
                     ))}
-                </div>
+                </>
             )}
 
-            {/* --- how long, and what pressing does --------------------- */}
-            <p className="mt-4 text-xs leading-relaxed text-slate-300">
+            {/* --- what the press measures, the link's own preflight (session.ts) ---
+                Not boxes to tick: the link measures these just before the bytes go, and a measurement
+                that fails is a frame not sent, said on the notice line (NO-STOP §2, canvas N3). */}
+            <MicroLabel className="mt-4">{t.gate_measures}</MicroLabel>
+            <ul className="mt-1 flex flex-col gap-1" data-gate-measures>
+                {measures.length === 0 ? (
+                    <li className="text-xs text-slate-500">{t.gate_measure_none}</li>
+                ) : (
+                    measures.map((m) => (
+                        <li key={m} className="flex items-baseline gap-2 text-xs text-slate-300">
+                            <span className="size-1.5 shrink-0 translate-y-[-1px] rounded-full bg-slate-500" aria-hidden="true" />
+                            {m}
+                        </li>
+                    ))
+                )}
+            </ul>
+            {statedOnly.length > 0 && <p className="mt-1 text-[11px] leading-relaxed text-slate-500">{t.gate_statedOnly(statedOnly.join('・'))}</p>}
+
+            {/* --- how it stops -------------------------------------------- */}
+            <MicroLabel className="mt-4">{t.gate_stopping}</MicroLabel>
+            <p className="mt-1 text-xs leading-relaxed text-slate-300">
                 {phase === 'start' && style === 'hold' && verdict.actuation ? t.gate_stopsAfter(verdict.actuation.timeoutS) : t.gate_once}
+                {lang === 'ja' ? '' : ' '}
+                {t.gate_oneAtATime}
             </p>
-            <p className="mt-1 text-[11px] leading-relaxed text-slate-500">{t.gate_onPress(phase === 'start')}</p>
-            {verdict.actuation?.others?.map((o) => (
-                <p key={o.address} className="mt-1 text-xs leading-relaxed text-slate-300">
-                    {t.gate_alsoTo(lang === 'ja' ? o.part.ja : o.part.en, `0x${o.address.toString(16).toUpperCase().padStart(2, '0')}`, o.frames.length)}
-                </p>
-            ))}
 
             {/* --- the sentence this job carries ------------------------- */}
             {caution && (
@@ -187,24 +218,27 @@ export function GateDialog({
                 />
             )}
 
-            {/* --- what is about to go out ------------------------------- */}
-            <MicroLabel className="mt-4">{t.gate_plan}</MicroLabel>
-            <Well className="mt-1">
-                {lines.map((l) => (
-                    <div key={l} className="font-mono text-[11px] break-words text-blue-400">
-                        {l}
-                    </div>
-                ))}
-                <div className="mt-1 font-mono text-[11px] text-slate-500">{where}</div>
-                <div className="mt-1 font-mono text-[11px] break-words text-slate-500">
-                    {verdict.telegram.hex}
-                </div>
-            </Well>
-            {/* How much the frame is to be trusted, in words, every time. A grade
-                shown only when it is bad teaches nobody what the good one means. */}
-            <p className="mt-1 text-[11px] leading-relaxed text-slate-500">
-                {emphasise(t.gate_telegram[verdict.telegram.confidence])}
-            </p>
+            {/* --- what is about to go out: folded (audit U10, K4) ---------
+                The bytes are the verdict's own, the frame its code and EdiabasLib build alike; the
+                record and the ledger keep them whatever this shows. */}
+            <details className="group mt-4" data-gate-bytes>
+                <summary className={`flex cursor-pointer list-none items-center gap-1.5 ${LABEL} text-slate-500 hover:text-slate-300`}>
+                    <ChevronRight className="size-3 transition-transform group-open:rotate-90" aria-hidden="true" />
+                    {t.gate_bytes}
+                </summary>
+                <Well className="mt-1">
+                    {lines.map((l) => (
+                        <div key={l} className="font-mono text-[11px] break-words text-blue-400">
+                            {l}
+                        </div>
+                    ))}
+                    <div className="mt-1 font-mono text-[11px] text-slate-500">{where}</div>
+                    <div className="mt-1 font-mono text-[11px] break-words text-slate-500">{verdict.telegram.hex}</div>
+                </Well>
+                {/* How much the frame is to be trusted, in words, every time. A grade
+                    shown only when it is bad teaches nobody what the good one means. */}
+                <p className="mt-1 text-[11px] leading-relaxed text-slate-500">{emphasise(t.gate_telegram[verdict.telegram.confidence])}</p>
+            </details>
 
             <p className="mt-4 text-[11px] leading-relaxed text-slate-500">{t.gate_postNote}</p>
         </DialogFrame>

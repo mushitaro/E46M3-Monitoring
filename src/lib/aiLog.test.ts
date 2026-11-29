@@ -5,7 +5,8 @@ describe('the assistant’s lines in >_ (canvas N4)', () => {
     beforeEach(() => resetAiLog());
 
     it('leaves one line per call: the tool, what it named, and a refusal’s stop and sentence — never the answer', async () => {
-        const h = loggedHandlers({
+        type Handler = (args: Record<string, unknown>) => Promise<unknown>;
+        const h = loggedHandlers<Record<'monitoring_faults' | 'monitoring_actuate' | 'monitoring_module', Handler>>({
             monitoring_faults: async () => ({ faults: [{ code: '0xB2', vin: 'WBS0000000000000' }] }),
             monitoring_actuate: async () => ({ started: false, reason: 'The car is moving.', stop: 'S1' }),
             monitoring_module: async () => {
@@ -35,7 +36,7 @@ describe('the assistant’s lines in >_ (canvas N4)', () => {
     });
 
     it('keeps no argument that is not a short name', async () => {
-        const h = loggedHandlers({ monitoring_note: async () => ({ ok: true }) });
+        const h = loggedHandlers<Record<'monitoring_note', (args: Record<string, unknown>) => Promise<unknown>>>({ monitoring_note: async () => ({ ok: true }) });
         await h.monitoring_note({ text: 'the owner said something long and personal', module: 'a b c' });
         expect(aiLines()[0].text).toBe('monitoring_note');
     });

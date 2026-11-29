@@ -79,7 +79,7 @@ MSS54 の表と解読は `packages/ds2-mss54`。エンジンはこの二つに�
 | React（`/react`） | `useLinkSession({ target, onFailure?, onObserved?, onRead? })` → `{ session, snapshot }` |
 | 非公開データ | `configureEcuData`、`readEcuData`、`fetchEcuDataFromPage`、型 `EcuDataLoader`・`EcuDataResponse` |
 | カタログ | `loadEcuIndex`、`loadEcuCatalog`、`label`・`text`・`description`、`jobIndex`、`jobRiskOf`、`verdictFor`、`facetCounts`、`humanName` |
-| 電文 | `loadTelegrams`、`loadProtocolTelegrams`、`bestTelegram`、`moduleProtocol`、`protocolJobs`、`noProtocol`、`hasIdent`、`hasFaultRead`、`mayTryFaultRead`、`kwpFrameOf`、`kwpExchange`、`parseDtcsByStatus` |
+| 電文 | `loadTelegrams`、`loadProtocolTelegrams`、`bestTelegram`、`moduleProtocol`、`noProtocol`、`hasIdent`、`hasFaultRead`、`mayTryFaultRead`、`kwpFrameOf`、`kwpExchange`、`parseDtcsByStatus` |
 | 送るかの判断 | `mayRun`、`mayRunProtocolRead`、`mayJobSend`、`telegramBytes`、`clearFaultsCommand`、`READ_ONLY_CONTROLS`、`isReadOnlyControl`、`ownReadControls`、`learnReadControls`、`frameReadsInJob`、`mayActuate`、`whyNotSendable`、`permitFor`、`stopPermit`、`permitCovers`、`actuationTerms` |
 | 運営者の決定 | `OWNER_DECISION`、`OWNER_RULES`、`natureOf`、`decisionFor`、`isReadNature`、`NATURES`、`MIN_RUN_VOLTAGE`、`DEFAULT_RUN_TIMEOUT_S` |
 | 能力の答えと断り（2026-11-27、GREN BLUE の頼み 2-1・2-2） | `moduleRoster`・型 `ModuleCapability`（`chosenBy`：`ident`・`profile-default`・`owner`・`ident-only`）、`ownerRules({ stopTool, wordsArg })`、`assistantMay`・`assistantLine`・`assistantLineJa`・`ownerTable(toolsFor)`、`stopList`・`refusalKinds`、`refusal`・型 `Refusal`・`RefusalKind`。道具の名前は持たず、使う側が渡す（WORKS は `monitoring_*`、SUITE は `maintenance_*`）。WORKS の `monitoring_capabilities` と `docs/CAPABILITIES.md` はこれで組む |
@@ -117,10 +117,11 @@ MSS54 の表と解読は `packages/ds2-mss54`。エンジンはこの二つに�
   電文でしか送らない（書き込みの前に読むもの）なら、そのモジュールでは読み（`ownReadControls`。0x0E・0x1B・0x08 など）。
   消去・書き込み・作動・手順のバイト（`NON_READ_CONTROLS`）と、診断の開始・終了のバイト（`SESSION_CONTROLS`）は覚えない。
   電文の表を読むとき（`withAgreedFrames` にジョブの一覧を渡す。`loadTelegrams` が渡す）に覚え、門もリンクも同じものを見る。
-- **モジュールの決まった電文（IDENT・故障読取・消去・ハートビート・メーターの AIF）は、合意した電文があればそれ、無ければ
-  そのモジュールの表の電文を完全一致で取る**（`moduleProtocol`。表の写しは `TelegramTable.scraped`）。MSS54 の FS_LESEN は
-  合意した電文が無く、専用の解読器で 04 00 と 04 01 を読む。全モジュールの決まった電文が要るところ（識別・全モジュールの読取）は
-  `loadProtocolTelegrams` で、決まった電文のジョブだけを合意する（全ジョブを組み直すと SMG II だけで数秒かかり、つなぐのが待たされる）。
+- **モジュールの決まった電文（IDENT・故障読取・消去・ハートビート・メーターの AIF）は、そのモジュールの表の電文を完全一致で取り、
+  表に無いときだけ合意した電文を使う**（`moduleProtocol`。表の写しは `TelegramTable.scraped`）。MSS54 の FS_LESEN は
+  合意した電文が無く、専用の解読器で 04 00 と 04 01 を読む。ジョブの電文は、初めて訊かれたときに合意する（`withAgreedFrames`。
+  全ジョブを一度に組み直すと SMG II だけで数秒かかり、つなぐのとページの最初の数秒が待たされる）。全モジュールの決まった電文が
+  要るところ（識別・全モジュールの読取）は `loadProtocolTelegrams` で、全モジュールのジョブの一覧までは読まない。
 - **名前は読むのに、電文が読む形でないもの（仮の置き場）は、動かすジョブと同じ道を通る**（運営者の計画 2026-11-29）。
   分類が仮なので、表で一番慎重な行に置く：停車中に、何を送るかを読み返し、画面の確認か「いいよ」のあとで、`permitFor` の
   許可をつけて送る。走行中は出ない。`mayRun` は `mayDrive` に回し、`actuation.provisional` が付く。AI は `monitoring_actuate` で始める。

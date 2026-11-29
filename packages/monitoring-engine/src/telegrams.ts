@@ -34,7 +34,6 @@
  */
 
 import { loadEcuCatalog } from './ecuCatalog.ts';
-import { protocolJobs } from './moduleProtocol.ts';
 import { readEcuData } from './ecuData.ts';
 import { loadJobFramesOracle, withAgreedFrames } from './sgbd/agreedFrame.ts';
 import { loadSgbdResults } from './sgbd/results.ts';
@@ -131,11 +130,10 @@ const loadRaw = (moduleId: string): Promise<TelegramTable | null> => {
 const protocolCache = new Map<string, TelegramTable | null>();
 
 /**
- * The table with only the module's own protocol jobs agreed (moduleProtocol `protocolJobs`: IDENT,
- * FS_LESEN, FS_LOESCHEN, the heartbeat, the cluster's AIF), for what needs every module's protocol frames
- * at once (identity, the all-module scan). Agreeing every job of every module runs each job's own code
- * (SMG II alone takes seconds), which a connect must not wait for; the jobs are agreed when their module
- * is opened (`loadTelegrams`). The full table where it is already loaded.
+ * The table for what needs every module's protocol frames at once (identity, the all-module scan):
+ * agreed as `loadTelegrams` agrees it (each job when first asked for), without loading every module's
+ * catalogue to learn its read bytes, which `loadTelegrams` does when the module is opened. The full table
+ * where it is already loaded.
  */
 export async function loadProtocolTelegrams(moduleId: string): Promise<TelegramTable | null> {
     const full = cache.get(moduleId);
@@ -145,7 +143,7 @@ export async function loadProtocolTelegrams(moduleId: string): Promise<TelegramT
     try {
         const raw = await loadRaw(moduleId);
         const [oracle, results] = raw ? await Promise.all([loadJobFramesOracle(), loadSgbdResults(moduleId)]) : [null, null];
-        const table = raw ? withAgreedFrames(raw, oracle, results, undefined, new Set(protocolJobs(moduleId))) : null;
+        const table = raw ? withAgreedFrames(raw, oracle, results) : null;
         protocolCache.set(moduleId, table);
         return table;
     } catch {

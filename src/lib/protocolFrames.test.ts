@@ -21,7 +21,7 @@ const opt = <T,>(f: string): T | null => (existsSync(path.join(DATA, f)) ? read<
  * The module's own protocol frames (IDENT, FS_LESEN, FS_LOESCHEN, the heartbeat) survive the agreed
  * frames (PR 2 lost them: the MSS54's FS_LESEN has no agreed frame, so the table the link loads held none,
  * and the engine's and the other DMEs' fault reads were never sent — the WORKS demo test caught it).
- * Where a job has agreed frames they are the ones; otherwise the table's own, by exact bytes, as before.
+ * The table's own frames, by exact bytes, as before; the agreed ones only where the table holds none.
  */
 describe('the protocol frames, after the agreed frames', () => {
     const index = read<EcuIndex>('index.json');
@@ -47,5 +47,15 @@ describe('the protocol frames, after the agreed frames', () => {
         const raw = read<TelegramTable>('mss54.telegrams.json');
         const p = moduleProtocol('mss54', 0x12, withAgreedFrames(raw, oracle, opt<SgbdResultsTable>('mss54.results.json'), read<EcuProfile>('mss54.jobs.json').jobs));
         expect(p.faults.map((f) => f.hex)).toEqual(['12 05 04 00 13', '12 05 04 01 12']);
+    });
+});
+
+describe('the protocol frames, cheaply', () => {
+    it('come without agreeing a job: SMG II takes seconds to agree its FS_LESEN, which a connect must not wait for', () => {
+        const oracle = read<JobFramesOracle>('job-frames.oracle.json');
+        const t0 = performance.now();
+        const p = moduleProtocol('smg2', 0x32, withAgreedFrames(read<TelegramTable>('smg2.telegrams.json'), oracle, opt<SgbdResultsTable>('smg2.results.json')));
+        expect(p.faults.length).toBeGreaterThan(0);
+        expect(performance.now() - t0).toBeLessThan(500);
     });
 });

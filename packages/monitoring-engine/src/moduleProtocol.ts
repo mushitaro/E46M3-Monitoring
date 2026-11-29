@@ -22,7 +22,7 @@ import { CLUSTER_VIN_BLOCK, CLUSTER_VIN_CONTROL, CLUSTER_VIN_JOBS } from './clus
 import { CLUSTER_ODOMETER_BLOCK, CLUSTER_ODOMETER_CONTROL, CLUSTER_ODOMETER_JOBS } from './clusterOdometer.ts';
 import { kwpFrameOf, type KwpFrame } from './kwpOnDs2.ts';
 import { telegramBytes } from './runGate.ts';
-import type { TelegramTable } from './telegrams.ts';
+import type { Telegram, TelegramTable } from './telegrams.ts';
 
 /** One frame the app may send to this module, with where it came from. */
 export interface ProtocolFrame {
@@ -62,17 +62,6 @@ export interface ModuleProtocol {
     kwp: { ident: KwpFrame | null; faults: KwpFrame[] } | null;
 }
 
-/** The jobs whose frames moduleProtocol takes: what `loadProtocolTelegrams` agrees, and nothing else. */
-export const protocolJobs = (moduleId: string): string[] => [
-    'IDENT',
-    'FS_LESEN',
-    'FS_LOESCHEN',
-    'DIAGNOSE_AUFRECHT',
-    'DIAGNOSE_ENDE',
-    ...(CLUSTER_VIN_JOBS[moduleId] ?? []),
-    ...(CLUSTER_ODOMETER_JOBS[moduleId] ?? []),
-];
-
 const C = { IDENT: 0x00, READ_FAULTS: 0x04, CLEAR_FAULTS: 0x05, KEEP_ALIVE: 0x9e, END_SESSION: 0x9f } as const;
 
 /**
@@ -94,25 +83,32 @@ export function moduleProtocol(moduleId: string, address: number, table: Telegra
     const find = (jobNames: readonly string[], control: number, maxPayload: number): ProtocolFrame[] => {
         const out: ProtocolFrame[] = [];
         const seen = new Set<string>();
-        for (const job of jobNames) {
+        const take = (job: string, held: readonly Telegram[]): boolean => {
+            let took = false;
             // Each frame the job sends, not only its first: a job that sends two (MRS's IDENT opens with
             // its own 0x90 frame, then the common IDENT) still holds the exact frame asked for.
-            // The agreed frames where the job has them; otherwise the module's own frames as its table
-            // holds them (the MSS54's FS_LESEN has none agreed: its quick test and entries go by its own decoder).
-            const held = jobs[job]?.length ? jobs[job] : (scraped[job] ?? []);
             for (const hex of held.flatMap((t) => t.sequence ?? [t.hex])) {
-                const t = { hex };
-                const bytes = telegramBytes(t.hex);
+                const bytes = telegramBytes(hex);
                 if (!bytes) continue;
                 // The module's own address, its own control byte, and nothing longer than the
                 // command needs. A long frame filed under FS_LESEN is a different protocol (EWS's
                 // 0x1a strings) or an ASCII artefact, not this read.
                 if (bytes[0] !== address || bytes[2] !== control) continue;
                 const payload = bytes.slice(3, bytes.length - 1);
-                if (payload.length > maxPayload || seen.has(t.hex)) continue;
-                seen.add(t.hex);
-                out.push({ hex: t.hex, control, payload, source: `${job} (SGBD telegram)` });
+                if (payload.length > maxPayload || seen.has(hex)) continue;
+                seen.add(hex);
+                out.push({ hex, control, payload, source: `${job} (SGBD telegram)` });
+                took = true;
             }
+            return took;
+        };
+        for (const job of jobNames) {
+            // The module's own frames as its table holds them, by exact bytes, as before the agreed frames
+            // (the MSS54's FS_LESEN has none agreed: its quick test and entries go by its own decoder); the
+            // agreed ones only where the table holds none that fits (EWS 3's IDENT, whose table holds only
+            // ASCII artefacts). Not the other way round: agreeing SMG II's FS_LESEN runs its code through
+            // 16 answers, seconds a connect must not wait (the job itself is run by the link's fault read).
+            if (!take(job, scraped[job] ?? [])) take(job, jobs[job] ?? []);
         }
         return out;
     };

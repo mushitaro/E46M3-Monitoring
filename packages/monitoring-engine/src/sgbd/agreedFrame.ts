@@ -317,27 +317,37 @@ export function withAgreedFrames(
     oracle: JobFramesOracle | null,
     results: SgbdResultsTable | null,
     catalog?: readonly Pick<CatalogJob, 'id' | 'class'>[],
-    /** Agree only these jobs (telegrams `loadProtocolTelegrams`); the others stay as the table has them. */
-    only?: ReadonlySet<string>,
 ): TelegramTable {
     // What this module's own SGBD reads with (runGate.ownReadControls), learned before any of its jobs is
     // gated: from every frame its jobs send, by the nature of each job. Without the jobs nothing is learned
     // and only the common read bytes read.
     if (catalog) learnReadControls(table.module, ownReadControls(table.module, catalog, undefined, framesOfModule(table.module, table.jobs, oracle)));
     if (!oracle) return table;
-    const jobs = { ...table.jobs };
+    const jobs: Record<string, Telegram[]> = { ...table.jobs };
     const prefix = `${table.module}:`;
     for (const [k, entry] of Object.entries(oracle.jobs)) {
         if (!k.startsWith(prefix) || entry.values.length !== 0) continue;
         const jobId = k.slice(prefix.length);
-        if (only && !only.has(jobId)) continue;
         const c = entry.cases.find((x) => x.args.length === 0);
         if (!c) continue;
-        const r = exactAgreement(entry, results, table.module, table.address, jobId, c, oracle);
         // Where EdiabasLib was run with the job and the two do not agree (or it sends nothing, or its
         // frame carries the clock), the scraped frame is not what the job sends either: none is kept.
         // A job that sends nothing on either side and ends without an error is the app's to answer.
-        jobs[jobId] = r.ok ? [telegramOfAgreed(r.frame)] : answersLocally(oracle, results, table.module, jobId, c) ? [LOCAL] : [];
+        // Agreed when first asked for: each runs the job's own code, and a module's every job at once
+        // (SMG II's take seconds) would hold up a connect and the page's first seconds.
+        const agree = (): Telegram[] => {
+            const r = exactAgreement(entry, results, table.module, table.address, jobId, c, oracle);
+            return r.ok ? [telegramOfAgreed(r.frame)] : answersLocally(oracle, results, table.module, jobId, c) ? [LOCAL] : [];
+        };
+        let held: Telegram[] | null = null;
+        Object.defineProperty(jobs, jobId, {
+            enumerable: true,
+            configurable: true,
+            get: () => (held ??= agree()),
+            set: (v: Telegram[]) => {
+                held = v;
+            },
+        });
     }
     return { ...table, jobs, scraped: table.scraped ?? table.jobs };
 }

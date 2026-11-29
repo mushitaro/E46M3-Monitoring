@@ -26,6 +26,8 @@
  *   { screen: { has, hasNot } }   what the screen must and must not say
  *   { shot }                      a screenshot into the report
  *   { reload: true }              the page reloaded, as a head unit does on a key cycle
+ *   { crash: true }               the page dies without closing (from then on it writes nothing to the
+ *                                 device and asks nothing as it goes), then is opened again, as after a killed tab
  *   { check: { desc, run } }      run(page, door) inside the page context returns true or why not
  */
 import { createServer } from 'node:http';
@@ -166,6 +168,21 @@ for (const file of files) {
                 await page.waitForFunction(() => !!window.__monitoringE2E, null, { timeout: 15000 });
                 await page.waitForTimeout(800);
                 record({ who: '画面', what: '読み込み直し', expect: step.means ?? '', got: '', ok: null });
+            } else if (step.crash) {
+                // As a tab killed, or a head unit's browser that falls over: from this moment the page
+                // writes nothing to the device and asks nothing as it goes (its pagehide and
+                // visibilitychange handlers still fire in a reload, so what they would write is dropped,
+                // and no beforeunload prompt holds it), and what it wrote before stays. CDP's Page.crash
+                // would kill the renderer itself, but a headless Chromium goes down whole with it.
+                await page.evaluate(() => {
+                    for (const name of ['setItem', 'removeItem', 'clear']) Storage.prototype[name] = () => {};
+                    window.addEventListener('beforeunload', (e) => e.stopImmediatePropagation(), { capture: true });
+                    window.onbeforeunload = null;
+                });
+                await page.reload();
+                await page.waitForFunction(() => !!window.__monitoringE2E, null, { timeout: 15000 });
+                await page.waitForTimeout(step.settle ?? 1500);
+                record({ who: '画面', what: 'ページが落ちて、開き直す', expect: step.means ?? '', got: '', ok: null });
             } else if (step.check) {
                 const verdict = await step.check.run(page, scenario.state ??= {});
                 record({ who: '確認', what: step.check.desc, expect: step.means ?? '', got: verdict === true ? 'そのとおり' : '', ok: verdict === true, why: verdict === true ? '' : String(verdict) });

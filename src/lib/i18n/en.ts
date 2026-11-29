@@ -893,4 +893,24 @@ export const en: Localised = {
     compare_runs: (a, b) => `${a} → ${b}`,
     compare_common: (n) => `${n} item${n === 1 ? '' : 's'} measured in both`,
     probe_notRunnable: 'No plan of this session may run now.',
+    crash_title: 'Crash records',
+    crash_info:
+        'When the page goes without closing (the tab killed, the head unit browser crashed, out of memory), the next open finds it and keeps it here. While it is open the page writes only what it is doing to this device, every few seconds. It never writes the car bytes or the VIN. The newest 20 are kept.',
+    crash_empty: 'No crash records.',
+    crash_activity: (kind) =>
+        ({
+            actuator: 'Actuator test',
+            procedure: 'Procedure',
+            probe: 'PROBE run',
+            scan: 'READ (all modules)',
+            datalog: 'DATALOG recording',
+            read: 'Reading',
+            connected: 'Connected, nothing running',
+            idle: 'Not connected',
+        })[kind],
+    crash_notice: (when, doing) => `Last time the page went down (${when}, ${doing}). It is kept in MEMORY under Crash records.`,
+    crash_logLine: (when, what) => `Crash record ${when} ${what}`,
+    crash_detail: (running, open, gap, down) => `ran ${running} · open ${open} · last footprint gap ${gap} · reopened after ${down}`,
+    crash_weight: (task, heap) => `longest task ${task} · JS heap ${heap}`,
+    crash_duration: (s) => (s < 60 ? `${s} s` : s < 3600 ? `${Math.floor(s / 60)} min ${s % 60} s` : `${Math.floor(s / 3600)} h ${Math.floor((s % 3600) / 60)} min`),
 };

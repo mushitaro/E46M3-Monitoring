@@ -49,6 +49,7 @@ import type { LeftRunning } from '@/hooks/useActuatorArming';
 import { partName, partTable } from '@/lib/partName';
 import { notSentSentence } from '@/lib/notSentText';
 import { isOn } from '@/lib/jobSurface';
+import type { CrashSummary } from '@/lib/crashRecord';
 import type { ProcedureEnd } from '@/lib/procedureEnd';
 import { procedureAsJob } from '@/views/service/ServiceView';
 import type { Smg2Workflows } from '@/lib/smg2Workflows';
@@ -228,6 +229,8 @@ export function useMonitoringFacade(input: {
     leftRunning: readonly LeftRunning[];
     /** How the last procedure ended (views/service/WizardDialog), or null. */
     lastProcedure: ProcedureEnd | null;
+    /** 落ちた記録 (lib/crashRecord): the pages before this one that died without closing, and this page's weight. */
+    crashes?: () => CrashSummary;
 }): TabFacade {
     const { link, ecuId, ecuIndex, catalog, target, ledger, datalog, sessions, probe, tab } = input;
     const moduleName = (id: string) => ecuIndex?.modules.find((m) => m.id === id)?.name_en ?? id;
@@ -533,6 +536,9 @@ export function useMonitoringFacade(input: {
                   }
                 : {}),
             lastProcedure: input.lastProcedure ?? null,
+            // Pages of this app that died without closing (the tab killed, the browser crashed, out of
+            // memory), found as the next one opened: what was running, by kind and job name. No bytes.
+            crashes: input.crashes ? input.crashes() : null,
             scan: link.scanProgress
                 ? { running: true, ...link.scanProgress }
                 : link.scan

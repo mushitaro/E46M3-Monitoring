@@ -100,7 +100,14 @@ export function ownFrames(oracle: JobFramesOracle | null, moduleId: string, jobI
 
 /** The case EdiabasLib was run with for exactly these values, agreed or not. */
 function exactAgreement(entry: OracleEntry, table: SgbdResultsTable | null, moduleId: string, address: number, jobId: string, whole: OracleCase, oracle: JobFramesOracle | null = null): AgreedResult {
-    const c = ownFrames(oracle, moduleId, jobId, whole);
+    let c = ownFrames(oracle, moduleId, jobId, whole);
+    // A job whose one frame is the same as INITIALISIERUNG's (MFL's, PDC's and the BMBT's IDENT, whose
+    // INITIALISIERUNG also sends the IDENT): EdiabasLib's trace holds that frame once. It is the job's
+    // own when the job's own code builds exactly it.
+    if (c.sends.length === 0 && whole.sends.length === 1) {
+        const own = jobFrameFrom(table, address, jobId, whole.args);
+        if (own.ok && !own.usedClock && own.hex === whole.sends[0]) c = whole;
+    }
     if (c.sends.length === 0) return { ok: false, why: `EdiabasLib sends nothing for ${jobId}(${c.args.join(';')})${c.jobStatus ? ` — ${c.jobStatus}` : ''}` };
     if (c.sends.length === 1) {
         const built = jobFrameFrom(table, address, jobId, c.args);
@@ -261,8 +268,34 @@ export function telegramOfAgreed(frame: AgreedFrame): Telegram {
         cmdName: 'built by its own code, as EdiabasLib builds it',
         occurrences: 1,
         confidence: 'single',
+        basis: 'agreed',
         ...(frame.sequence ? { sequence: [...frame.sequence] } : {}),
     };
+}
+
+/** The telegram of a job the app answers itself: nothing is sent. */
+const LOCAL: Telegram = { hex: '', cmd: -1, cmdName: 'nothing sent: the app runs its code', occurrences: 0, confidence: 'single', basis: 'agreed', local: true };
+
+/**
+ * Whether the job sends nothing, as EdiabasLib ran it and as its own code runs here, and ends without an
+ * error: INFO and its kind, which answer from the SGBD file's own tables. INITIALISIERUNG is not one:
+ * what it sets up is the line, and the link does that itself.
+ */
+export function answersLocally(oracle: JobFramesOracle | null, results: SgbdResultsTable | null, moduleId: string, jobId: string, whole: OracleCase): boolean {
+    if (jobId === 'INITIALISIERUNG') return false;
+    const c = ownFrames(oracle, moduleId, jobId, whole);
+    if (c.sends.length > 0 || (c.jobStatus && c.jobStatus !== 'OKAY')) return false;
+    const code = results?.jobs[jobId];
+    if (!results || !code) return false;
+    try {
+        const traced = traceSgbdJob(
+            { code: fromBase64(code.code), base: code.base },
+            { args: [], tables: results.tables as SgbdTables, shm: initialShm(results), padAnswers: true, maxSends: 1, reply: () => null },
+        );
+        return traced.requests.length === 0 && !traced.run.stopped && !traced.run.usedClock;
+    } catch {
+        return false;
+    }
 }
 
 /**
@@ -282,7 +315,8 @@ export function withAgreedFrames(table: TelegramTable, oracle: JobFramesOracle |
         const r = exactAgreement(entry, results, table.module, table.address, jobId, c, oracle);
         // Where EdiabasLib was run with the job and the two do not agree (or it sends nothing, or its
         // frame carries the clock), the scraped frame is not what the job sends either: none is kept.
-        jobs[jobId] = r.ok ? [telegramOfAgreed(r.frame)] : [];
+        // A job that sends nothing on either side and ends without an error is the app's to answer.
+        jobs[jobId] = r.ok ? [telegramOfAgreed(r.frame)] : answersLocally(oracle, results, table.module, jobId, c) ? [LOCAL] : [];
     }
     return { ...table, jobs };
 }

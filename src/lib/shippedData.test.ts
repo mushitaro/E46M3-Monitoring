@@ -1,9 +1,9 @@
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { assertLoadableProfile, type EcuIndex, type EcuProfile } from '@tsunagi/monitoring-engine';
 import { STRINGS } from './i18n';
-import { isReadNature, isReadOnlyControl, mayRun, natureOf } from '@tsunagi/monitoring-engine';
+import { bestTelegram, isReadNature, isReadOnlyControl, mayRun, natureOf, withAgreedFrames, type JobFramesOracle, type SgbdResultsTable, type TelegramTable as EngineTable } from '@tsunagi/monitoring-engine';
 import { EMPTY_LEDGER } from '@tsunagi/monitoring-engine';
 
 /**
@@ -41,6 +41,17 @@ type TelegramTable = {
 };
 const telegrams = new Map(
     modules.map((id) => [id, read<TelegramTable>(`${id}.telegrams.json`)] as const),
+);
+/**
+ * Each module's table as the app loads it (telegrams.ts `loadTelegrams`): only the frames the job's own
+ * code builds and EdiabasLib builds alike are sent, reads as well as drives (owner's plan, 2026-11-29).
+ */
+const oracle = read<JobFramesOracle>('job-frames.oracle.json');
+const agreed = new Map(
+    modules.map((id) => {
+        const results = existsSync(path.join(DATA, `${id}.results.json`)) ? read<SgbdResultsTable>(`${id}.results.json`) : null;
+        return [id, withAgreedFrames(read<EngineTable>(`${id}.telegrams.json`), oracle, results)] as const;
+    }),
 );
 
 describe('the shipped catalogue', () => {
@@ -200,21 +211,20 @@ describe('what drives the car goes parked, with its terms, as the owner’s tabl
     it('every one the gate opens from the empty ledger: parked, with terms, without arguments, and never moving', () => {
         const ran: string[] = [];
         for (const [id, p] of profiles) {
-            const table = telegrams.get(id)!;
+            const table = agreed.get(id)!;
             const group = index.modules.find((m) => m.id === id)?.group;
             for (const j of p.jobs) {
-                if (isReadNature(natureOf(id, j, group))) continue;
-                const entries = table.jobs[j.id] ?? [];
-                if (entries.length !== 1 || entries[0].confidence !== 'single') continue;
-                const tel = { hex: entries[0].hex, confidence: 'single' as const };
-                const v = mayRun(j, tel as never, EMPTY_LEDGER, { moduleId: id, motion: 'parked', group });
+                if (isReadNature(natureOf(id, j, group)) || j.args.length) continue;
+                const tel = bestTelegram(table, j.id);
+                if (!tel || tel.local) continue;
+                const v = mayRun(j, tel, EMPTY_LEDGER, { moduleId: id, motion: 'parked', group });
                 if (!v.allowed) continue;
                 ran.push(`${id}.${j.id}`);
                 expect(v.requires).toBe('parked');
                 expect(v.actuation, `${id}.${j.id}`).toBeDefined();
                 expect(['a_safety', 'w']).not.toContain(v.actuation!.nature);
                 expect(j.args).toEqual([]);
-                expect(mayRun(j, tel as never, EMPTY_LEDGER, { moduleId: id, motion: 'moving', group }).allowed).toBe(false);
+                expect(mayRun(j, tel, EMPTY_LEDGER, { moduleId: id, motion: 'moving', group }).allowed).toBe(false);
             }
         }
         expect(ran.length).toBeGreaterThan(0);
@@ -283,20 +293,21 @@ describe('what a real car is sent as a read today', () => {
     // reasoning as tools/ecu_data_counts.json.
     const allowed: string[] = [];
     for (const [id, p] of profiles) {
-        const table = telegrams.get(id)!;
+        const table = agreed.get(id)!;
         for (const j of p.jobs) {
-            const entries = table.jobs[j.id] ?? [];
-            if (entries.length !== 1 || entries[0].confidence !== 'single') continue;
-            const tel = { hex: entries[0].hex, confidence: 'single' as const };
+            if (j.args.length) continue;
+            const tel = bestTelegram(table, j.id);
+            if (!tel) continue;
             // As a read: what drives something goes with its terms and the screen's confirmation (above).
-            const v = mayRun(j, tel as never, EMPTY_LEDGER, { moduleId: id, motion: 'parked' });
-            if (v.allowed && !v.actuation) {
+            // A job the app answers itself (INFO) sends nothing, so it is not counted.
+            const v = mayRun(j, tel, EMPTY_LEDGER, { moduleId: id, motion: 'parked' });
+            if (v.allowed && !v.actuation && !v.local) {
                 allowed.push(`${id}.${j.id}`);
             }
         }
     }
 
-    it('is 135 jobs across 45 modules, sent as reads', () => {
+    it('is 798 jobs across 61 modules, sent as reads', () => {
         // 103 across 36 until 2026-11-11's non-M3 DMEs and GS20 arrived (six modules, 23 jobs): their own
         // read-only reads (control bytes already in `READ_ONLY_CONTROLS`). The policy did not move, and an
         // M3 is sent none of them — which module is at an address is its IDENT's to say (lib/variants).
@@ -322,8 +333,13 @@ describe('what a real car is sent as a read today', () => {
         // BM46WIDE's CHECKSUMME_ABFRAGEN, filed `unclassified`, is a read whose frame carries 0x0a
         // (QUERY_ENCODING_CHECKSUM, a read). Its control byte still had to pass, as every read's must.
         // Three optional DS2 modules add three identity reads and five measured status jobs.
-        expect(allowed.length).toBe(135);
-        expect(new Set(allowed.map((a) => a.split('.')[0])).size).toBe(45);
+        //
+        // Then 135 -> 798 across 61 modules (owner's plan, 2026-11-29): a read goes only as the frames its own
+        // code builds and EdiabasLib builds alike, every frame of it when it sends several, and its code reads
+        // the answer. The scrape no longer opens a read on its own; the job's own code and EdiabasLib open
+        // every read they agree on.
+        expect(allowed.length).toBe(798);
+        expect(new Set(allowed.map((a) => a.split('.')[0])).size).toBe(61);
     });
 
     it('and every one of them is a read and takes no arguments', () => {
@@ -402,18 +418,21 @@ describe('reads whose control byte we cannot vouch for', () => {
         expect([...found.values()].reduce((n, a) => n + a.length, 0)).toBe(64);
     });
 
-    it('refuses all of them, rather than trusting the name', () => {
+    it('sends none of them as a read, rather than trusting the name', () => {
         // `_LESEN` is German for read. It does not mean the byte on the wire is
-        // a read, and this is the assertion that keeps those two apart.
+        // a read, and this is the assertion that keeps those two apart. Since the owner's plan of
+        // 2026-11-29 (仮の置き場) such a job goes, if at all, as a drive goes: parked, read back, with its
+        // terms and permit, and never on a moving car.
         const byId = new Map(profiles.map(([id, p]) => [id, new Map(p.jobs.map((j) => [j.id, j]))]));
         for (const [, list] of found) {
             for (const ref of list) {
                 const mid = ref.slice(0, ref.indexOf('.'));
                 const jid = ref.slice(ref.indexOf('.') + 1);
-                const table = telegrams.get(mid)!;
-                const tel = { hex: table.jobs[jid][0].hex, confidence: 'single' as const };
-                const v = mayRun(byId.get(mid)!.get(jid)!, tel as never, EMPTY_LEDGER, { moduleId: mid, motion: 'parked' });
-                expect(v.allowed, ref).toBe(false);
+                const job = byId.get(mid)!.get(jid)!;
+                const tel = bestTelegram(agreed.get(mid)!, jid);
+                const v = mayRun(job, tel, EMPTY_LEDGER, { moduleId: mid, motion: 'parked' });
+                if (v.allowed && !v.local) expect(v, ref).toMatchObject({ requires: 'parked', actuation: { provisional: true } });
+                expect(mayRun(job, tel, EMPTY_LEDGER, { moduleId: mid, motion: 'moving' }).allowed && !isReadOnlyControl(v.allowed ? v.control : -1, mid), ref).toBe(false);
             }
         }
     });

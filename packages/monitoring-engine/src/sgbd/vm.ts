@@ -32,7 +32,7 @@
  */
 
 export type ResultValue =
-    | { kind: 'int' | 'word' | 'byte' | 'dword' | 'long'; value: number }
+    | { kind: 'int' | 'word' | 'byte' | 'dword' | 'long' | 'char'; value: number }
     | { kind: 'real'; value: number }
     | { kind: 'text'; value: string }
     | { kind: 'bytes'; value: Uint8Array };
@@ -69,7 +69,9 @@ export interface SgbdRun {
 
 export type SgbdTables = Readonly<Record<string, readonly (readonly string[])[]>>;
 
-const MAX_STEPS = 200_000;
+// A bound on a runaway job, not on a long one: SMG II's FS_SHADOW_LESEN reads sixteen entries and looks each
+// up in its text tables, some millions of steps, and ends as EdiabasLib's run of it does.
+const MAX_STEPS = 10_000_000;
 /**
  * The largest index a string register can be read at. EdiabasLib sizes its string registers from the
  * job file (`ArrayMaxBufSize`, 1024 in the SGBDs it reads) and refuses a read past one less than that
@@ -83,10 +85,10 @@ const OP = {
     serase: 0x25, xsend: 0x2a, ergb: 0x34, ergw: 0x35, ergd: 0x36, ergi: 0x37, ergr: 0x38, ergs: 0x39, a2flt: 0x3a,
     fadd: 0x3b, fsub: 0x3c, fmul: 0x3d, fdiv: 0x3e, ergy: 0x3f, enewset: 0x40, etag: 0x41, atsp: 0x50, jg: 0x5a, jge: 0x5b, jl: 0x5c,
     jle: 0x5d, ja: 0x5e, jbe: 0x5f, parb: 0x55, parw: 0x56, parl: 0x57, pars: 0x58, a2fix: 0x67, fix2flt: 0x68, fix2hex: 0x79, fix2dez: 0x7a, tabset: 0x7b,
-    tabseek: 0x7c, tabget: 0x7d, strcat: 0x7e, ergl: 0x82, strcmp: 0x8f,
+    tabseek: 0x7c, tabget: 0x7d, strcat: 0x7e, ergc: 0x81, ergl: 0x82, strcmp: 0x8f,
     // The arguments' count, a real, the binary argument, hex text to bytes, a string's length
     // (EdiabasLib's numbering, as the rest; the jobs that take values use them).
-    parr: 0x69, pary: 0x7f, parn: 0x80, hex2y: 0x8e, strlen: 0x90, y2hex: 0x92,
+    parr: 0x69, pary: 0x7f, parn: 0x80, hex2y: 0x8e, strlen: 0x90, y2bcd: 0x91, y2hex: 0x92, spaste: 0x24, scut: 0x22,
     xprog: 0x74,
     test: 0x6a, xconnect: 0x26, xawlen: 0x29, xstopf: 0x2d, xreps: 0x42, date: 0x6c, ticks: 0xad, shmset: 0x93, shmget: 0x94, flt2a: 0x87,
     scmp: 0x20, gettmr: 0x43, settmr: 0x44, clrt: 0x46, jt: 0x47, wait: 0x6b,
@@ -711,6 +713,14 @@ function* jobSteps(job: SgbdJobCode, opts: SgbdRunOptions): Generator<Uint8Array
                     strings[(a as { r: { n: number } }).r.n] = fromLatin1([...readStr(b)].map((x) => x.toString(16).toUpperCase().padStart(2, '0')).join(''));
                     break;
                 }
+                case OP.y2bcd: {
+                    // Bytes to their BCD digits, two a byte, a nibble over 9 as `*` (EdiabasLib's OpY2Bcd; MRS's
+                    // HERSTELLERDATEN_LESEN reads its dates this way).
+                    if (a.m !== 'reg' || a.r.t !== 'str') fail('y2bcd into a non-string');
+                    const digit = (n: number) => (n > 9 ? '*' : n.toString(16).toUpperCase());
+                    strings[(a as { r: { n: number } }).r.n] = fromLatin1([...readStr(b)].map((x) => digit(x >> 4) + digit(x & 0x0f)).join(''));
+                    break;
+                }
                 case OP.test: {
                     // An `and` that keeps only the flags (MS43's STEUERN_LL_MANIPULATION).
                     const w = widthOf(a) ?? widthOf(b) ?? 1;
@@ -832,11 +842,13 @@ function* jobSteps(job: SgbdJobCode, opts: SgbdRunOptions): Generator<Uint8Array
                 case OP.ergw:
                 case OP.ergd:
                 case OP.ergi:
+                case OP.ergc:
                 case OP.ergl: {
-                    const kind = ({ [OP.ergb]: 'byte', [OP.ergw]: 'word', [OP.ergd]: 'dword', [OP.ergi]: 'int', [OP.ergl]: 'long' } as const)[op];
-                    const width = { byte: 1, word: 2, dword: 4, int: 2, long: 4 }[kind];
+                    // ergc: a signed char (EdiabasLib's OpErgc reads one byte as SByte).
+                    const kind = ({ [OP.ergb]: 'byte', [OP.ergw]: 'word', [OP.ergd]: 'dword', [OP.ergi]: 'int', [OP.ergc]: 'char', [OP.ergl]: 'long' } as const)[op];
+                    const width = { byte: 1, word: 2, dword: 4, int: 2, char: 1, long: 4 }[kind];
                     const raw = readNum(b, widthOf(b) ?? width);
-                    const value = kind === 'int' || kind === 'long' ? signed(raw, width) : u(raw, width);
+                    const value = kind === 'int' || kind === 'long' || kind === 'char' ? signed(raw, width) : u(raw, width);
                     results.push({ name: resultName(a), value: { kind, value }, set });
                     break;
                 }
@@ -906,6 +918,25 @@ function* jobSteps(job: SgbdJobCode, opts: SgbdRunOptions): Generator<Uint8Array
                     out.set(strings[n]);
                     out.set(add, strings[n].length);
                     strings[n] = out;
+                    break;
+                }
+                case OP.scut: {
+                    // The last n bytes cut off the string (EdiabasLib's OpScut); n past its length leaves it empty.
+                    // The cluster's ZEITINSPEKTION_VORZIEHEN trims what it read before writing it back.
+                    if (a.m !== 'reg' || a.r.t !== 'str') fail('scut of a non-string');
+                    const n = (a as { r: { n: number } }).r.n;
+                    const len = u(readNum(b, widthOf(b) ?? 4), 4);
+                    strings[n] = len > strings[n].length ? new Uint8Array(0) : strings[n].slice(0, strings[n].length - len);
+                    break;
+                }
+                case OP.spaste: {
+                    // The second string inserted at S[i] (EdiabasLib's OpSpaste, `datainsert`): nothing when
+                    // i is at or past the end. The DDE's and MS45's engine-speed reads build their frame this way.
+                    if (a.m !== 'idx') fail('spaste of a non-index');
+                    const o = a as Extract<Operand, { m: 'idx' }>;
+                    const i = o.index();
+                    const s = strings[o.s];
+                    if (i < s.length) strings[o.s] = Uint8Array.from([...s.slice(0, i), ...readStr(b), ...s.slice(i)]);
                     break;
                 }
                 case OP.serase: {

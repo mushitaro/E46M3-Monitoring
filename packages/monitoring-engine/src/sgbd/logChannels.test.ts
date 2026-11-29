@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { jobIndex, type EcuProfile } from '../ecuCatalog.ts';
 import { EMPTY_LEDGER, type Ledger } from '../ledger.ts';
 import { bestTelegram, type TelegramTable } from '../telegrams.ts';
-import { HAVE_SHIPPED_DATA, readShipped } from '../testing/shipped.ts';
+import { HAVE_SHIPPED_DATA, readShipped, readShippedTable } from '../testing/shipped.ts';
 import { isModuleChannel, moduleChannels, moduleLogGate, moduleLogValues, type ModuleLogRead } from './logChannels.ts';
 import type { SgbdResultsTable } from './results.ts';
 
@@ -16,7 +16,7 @@ describe('module channel names', () => {
 
 describe.skipIf(!HAVE_SHIPPED_DATA)('SMG II as DATALOG channels', () => {
     const profile = HAVE_SHIPPED_DATA ? readShipped<EcuProfile>('smg2.jobs.json') : null;
-    const telegrams = HAVE_SHIPPED_DATA ? readShipped<TelegramTable>('smg2.telegrams.json') : null;
+    const telegrams = HAVE_SHIPPED_DATA ? readShippedTable('smg2') : null;
     const results = HAVE_SHIPPED_DATA ? readShipped<SgbdResultsTable>('smg2.results.json') : null;
     const d = () => ({ address: 0x32, profile: profile!, jobs: jobIndex(profile!), telegrams: telegrams!, results: results! });
 

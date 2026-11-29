@@ -86,7 +86,7 @@ async function harness(opts: Parameters<typeof car>[0], stopAfterCycles = 6, led
             id === 'dsc_e46'
                 ? { protocol: moduleProtocol('dsc_e46', 0x56, DSC_TABLE), job: () => null }
                 : id === 'mss54'
-                  ? { protocol: moduleProtocol('mss54', 0x12, null), job: (j) => (j === 'STATUS_DIGITAL' ? { job: STATUS_DIGITAL, telegram: { hex: '12 05 0b 04 18', cmd: 0x0b, cmdName: '', occurrences: 1, confidence: 'single' } } : null) }
+                  ? { protocol: moduleProtocol('mss54', 0x12, null), job: (j) => (j === 'STATUS_DIGITAL' ? { job: STATUS_DIGITAL, telegram: { hex: '12 05 0b 04 18', cmd: 0x0b, cmdName: '', occurrences: 1, confidence: 'single', basis: 'agreed' } } : null) }
                   : null,
         ledger: () => ledger,
         now: () => (clock += 200),

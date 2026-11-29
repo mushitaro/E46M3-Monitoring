@@ -6,7 +6,7 @@ import { EMPTY_LEDGER, type Ledger } from '../ledger.ts';
 import { moduleProtocol } from '../moduleProtocol.ts';
 import type { SgbdResultsTable } from '../sgbd/results.ts';
 import { bestTelegram, type TelegramTable } from '../telegrams.ts';
-import { HAVE_SHIPPED_DATA, readShipped } from '../testing/shipped.ts';
+import { HAVE_SHIPPED_DATA, readShipped, readShippedTable } from '../testing/shipped.ts';
 import { runProbe, type ProbeDeps, type ProbeModule, type ProbePlan } from './executor.ts';
 import type { ProbeStep } from './plan.ts';
 
@@ -60,7 +60,7 @@ function bus(speed: () => number) {
 }
 
 function smg2Module(): ProbeModule {
-    const table = readShipped<TelegramTable>('smg2.telegrams.json');
+    const table = readShippedTable('smg2');
     const jobs = jobIndex(readShipped<EcuProfile>('smg2.jobs.json'));
     return {
         protocol: moduleProtocol('smg2', 0x32, table),

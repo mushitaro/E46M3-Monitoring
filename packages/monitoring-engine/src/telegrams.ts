@@ -54,6 +54,18 @@ export interface Telegram {
      * and EdiabasLib send for it (sgbd/agreedFrame.ts). Absent: the job sends one frame.
      */
     sequence?: string[];
+    /**
+     * `agreed`: built by the job's own code, and EdiabasLib builds the same (sgbd/agreedFrame.ts
+     * `telegramOfAgreed`). Only such a frame is sent (2026-11-29). Absent: the offline scrape's reading of
+     * the bytecode, kept to show and never to send.
+     */
+    basis?: 'agreed';
+    /**
+     * The job's own code and EdiabasLib both send nothing for it, and it ends without an error (INFO,
+     * which says what the SGBD file is, and reads that answer from the file's own tables). The app runs
+     * its code and answers it; nothing goes to the car (owner's plan, 2026-11-29). `hex` is empty.
+     */
+    local?: true;
 }
 
 export interface TelegramTable {
@@ -105,9 +117,11 @@ export function bestTelegram(table: TelegramTable | null, jobId: string): Telegr
 /**
  * Is this job's request known well enough to send?
  *
- * Only `single`. This is the gate's input, and it is deliberately strict — the
- * cost of being wrong is a neighbouring job's command reaching a car.
+ * Only a frame the job's own code builds and EdiabasLib builds alike (`basis: 'agreed'`), reads as well
+ * as drives (owner's plan, 2026-11-29). The offline scrape's `single` used to open a read on its own: a
+ * reading of the bytecode, never compared with what BMW's runner sends, and it carried whatever values
+ * the bytecode held. It is shown, and no longer sent.
  */
 export function telegramIsCertain(t: Telegram | null): t is Telegram {
-    return !!t && t.confidence === 'single';
+    return !!t && t.basis === 'agreed';
 }

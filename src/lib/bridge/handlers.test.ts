@@ -49,6 +49,7 @@ function tab(over: Partial<TabFacade> = {}) {
         }),
         pane: vi.fn(),
         stage: async () => ({}),
+        read: async () => ({}),
         actuate: vi.fn(async (q) => ({ started: true, ...q })),
         procedure: vi.fn(async (q) => ({ started: true, ...q })),
         variant: vi.fn(() => ({ recorded: true })),

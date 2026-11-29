@@ -12,7 +12,8 @@ describe.skipIf(!HAVE_SHIPPED_DATA)('DATALOG channels across the modules', () =>
     const index = HAVE_SHIPPED_DATA ? (JSON.parse(readFileSync(path.join(SHIPPED_DATA, 'index.json'), 'utf-8')) as { modules: { id: string; address: number }[] }) : null;
     const shipped = HAVE_SHIPPED_DATA ? new Set(readdirSync(SHIPPED_DATA).filter((f) => f.endsWith('.results.json')).map((f) => f.slice(0, -'.results.json'.length))) : new Set<string>();
 
-    it('offers values from many modules besides SMG II, and never a fault-read job', async () => {
+    // Every module's table is checked against EdiabasLib's frames as it loads: past vitest's 5 s.
+    it('offers values from many modules besides SMG II, and never a fault-read job', { timeout: 120_000 }, async () => {
         const g = globalThis as { fetch?: typeof fetch };
         const real = g.fetch;
         g.fetch = (async (u: string) => {

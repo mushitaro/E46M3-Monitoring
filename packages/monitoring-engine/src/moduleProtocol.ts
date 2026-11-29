@@ -83,7 +83,10 @@ export function moduleProtocol(moduleId: string, address: number, table: Telegra
         const out: ProtocolFrame[] = [];
         const seen = new Set<string>();
         for (const job of jobNames) {
-            for (const t of jobs[job] ?? []) {
+            // Each frame the job sends, not only its first: a job that sends two (MRS's IDENT opens with
+            // its own 0x90 frame, then the common IDENT) still holds the exact frame asked for.
+            for (const hex of (jobs[job] ?? []).flatMap((t) => t.sequence ?? [t.hex])) {
+                const t = { hex };
                 const bytes = telegramBytes(t.hex);
                 if (!bytes) continue;
                 // The module's own address, its own control byte, and nothing longer than the

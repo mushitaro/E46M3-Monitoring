@@ -92,6 +92,8 @@ export interface TabFacade {
     display(tab: Tab): void;
     /** LIST or VISU, the window that shares the screen with HUB below 900. */
     pane(pane: 'list' | 'visu'): void;
+    /** Read one job of the module on the screen through the gate: its values as its own SGBD reads them, no bytes. */
+    read(q: { module: string; job: string; values?: string[] }): Promise<unknown>;
     stage(module: string, job: string): Promise<unknown>;
     /**
      * Start a job the owner's table opens to the assistant (policy `who: 'ai'`), after the owner's OK:
@@ -534,6 +536,13 @@ export function bridgeHandlers(f: TabFacade): Record<MonitoringToolName, Handler
             }
             return out;
         },
+
+        monitoring_read: async (args) =>
+            f.read({
+                module: text(args.module, 'module'),
+                job: text(args.job, 'job'),
+                values: Array.isArray(args.values) ? args.values.map((v) => String(v)) : undefined,
+            }),
 
         monitoring_stage: async (args) => f.stage(text(args.module, 'module'), text(args.job, 'job')),
 

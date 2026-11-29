@@ -348,10 +348,12 @@ export function practiceEcu(learned?: SgbdResultsTable['practiceLearned'], fleet
                             const payload = practiceRpmPayload(model, engine().rpm);
                             if (payload) return { payload: battery ? withPracticeBattery(battery, payload, engine().battV) : payload };
                         }
-                        return { status: Ds2Status.PARAMETER_ERROR };
+                        // Any other status read of that DME's own SGBD: as EdiabasLib's simulation answered it.
+                        return practiceAnswerFor(request.address, request.controlOrStatus, request.payload) ?? { status: Ds2Status.PARAMETER_ERROR };
                     }
                     const ident = practiceCar.idents[0x12];
-                    if (!ident || !('hw' in ident) || ident.hw.toUpperCase() !== '1B') return { status: Ds2Status.PARAMETER_ERROR };
+                    if (!ident || !('hw' in ident) || ident.hw.toUpperCase() !== '1B')
+                        return practiceAnswerFor(request.address, request.controlOrStatus, request.payload) ?? { status: Ds2Status.PARAMETER_ERROR };
                     const block = blockBySelection(arg);
                     if (block) return { payload: blockPayload(block) };
 
@@ -519,7 +521,14 @@ export function setPracticeAnswers(oracle: JobFramesOracle | null): void {
         for (const c of entry.cases) {
             c.sends.forEach((send, i) => {
                 const a = c.answers?.[i];
-                if (a) map.set(send, Uint8Array.from(a.split(' '), (h) => parseInt(h, 16)));
+                if (!a) return;
+                // The same frame is sent by several jobs, and EdiabasLib's run of each was answered as that
+                // job needed (bare, or longer where a bare one ended the job early). The longest positive
+                // one is kept: a job that reads less of it reads the same bytes.
+                const bytes = Uint8Array.from(a.split(' '), (h) => parseInt(h, 16));
+                const had = map.get(send);
+                const positive = (b: Uint8Array) => b[2] === 0xa0;
+                if (!had || (positive(bytes) && (!positive(had) || bytes.length > had.length))) map.set(send, bytes);
             });
         }
     }

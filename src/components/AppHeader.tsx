@@ -6,7 +6,7 @@ import { AiSwitch } from './AiSwitch';
 import type { AssistantBridge } from '@/hooks/useAssistantBridge';
 import { MMark } from './MMark';
 import { StatusLed } from './StatusLed';
-import { APP_VERSION } from '@/lib/version';
+import { VERSION_LABEL } from '@/lib/version';
 import { useBuildLabel, useBuildVariant } from '@/lib/build-variant';
 import { useLang } from '@/lib/i18n';
 import { PRIVACY_PREVIEW, REPOSITORY } from '@/lib/links';
@@ -158,8 +158,15 @@ export function AppHeader({
                 )}
                 {assistant && <AiSwitch assistant={assistant} />}
 
-                <span className="hidden shrink-0 whitespace-nowrap font-mono text-[10px] text-slate-500 min-[900px]:inline">
-                    {APP_VERSION}
+                {/* As TUNER writes and places it (owner, 2026-11-29): at every width, `ml-auto` below 900px so
+                    it sits in the corner rather than after the badges, and standing down there for UPDATE,
+                    which takes the same corner — one thing at a time. The desk shows both. */}
+                <span
+                    className={`ml-auto shrink-0 whitespace-nowrap font-mono text-[10px] text-slate-500 min-[900px]:ml-0 ${
+                        updateWaiting ? 'hidden min-[900px]:inline' : ''
+                    }`}
+                >
+                    {VERSION_LABEL}
                 </span>
 
                 {/* Identity readouts, fenced off with a rule. Mono, because this

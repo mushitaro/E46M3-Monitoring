@@ -28,6 +28,7 @@ if [ -d "$DATA/ecu-data" ]; then
   cp -r "$DATA/ecu-data/." public/ecu-data/
   cp -r "$DATA/terms/." tools/terms/
   if [ -d "$DATA/labels" ]; then cp -r "$DATA/labels/." tools/labels/; fi
+  if [ -f "$DATA/labels/review.html" ]; then mkdir -p public/review && cp "$DATA/labels/review.html" public/review/names.html; fi
   cp -r "$DATA/recordings/." recordings/
   if [ -n "${CLAUDE_ENV_FILE:-}" ]; then
     echo "export SGBD_DUMP_DIR=\"$(cd "$DATA/sgbd-dumps" && pwd)\"" >> "$CLAUDE_ENV_FILE"

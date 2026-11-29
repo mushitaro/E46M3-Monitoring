@@ -6,12 +6,11 @@ import { Field, LABEL } from './ui';
 import type { LinkMode, LinkState } from '@tsunagi/monitoring-engine';
 import type { InstallState } from '../hooks/useInstallPrompt';
 import { useShortLandscape } from '../hooks/useWideLayout';
-import { useBuildId } from '../lib/build-variant';
 import { useLang } from '../lib/i18n';
 import { REPOSITORY } from '../lib/links';
 import { SAVE_TONE, SYNC_TONE, type StatusLook } from '../lib/sync/status';
 import type { Tab } from '../lib/tabs';
-import { APP_VERSION } from '../lib/version';
+import { VERSION_LABEL } from '../lib/version';
 
 /**
  * The M menu: what this app keeps behind the footer's M button below 900px.
@@ -175,7 +174,6 @@ export function MobileMenu({
     onSync,
 }: Props) {
     const { t } = useLang();
-    const buildId = useBuildId();
     /**
      * Side by side rather than stacked — a head unit, or a phone on its side. Only the ARRANGEMENT
      * changes: the two readout bands become one row and VIEW's list becomes a board. Read through a
@@ -297,7 +295,7 @@ export function MobileMenu({
                             <div className="flex items-center justify-end gap-1">
                                 {wings && (
                                     <span className="mr-auto min-w-0 truncate font-mono text-[10px] text-slate-600">
-                                        {buildStamp(buildId)}
+                                        {VERSION_LABEL}
                                     </span>
                                 )}
                                 {privacyUrl && (
@@ -370,7 +368,7 @@ export function MobileMenu({
                             to say it. Beside the strip instead on a short landscape screen. */}
                         {!wings && (
                             <p className="break-all pb-1 text-center font-mono text-[10px] leading-none text-slate-600">
-                                {buildStamp(buildId)}
+                                {VERSION_LABEL}
                             </p>
                         )}
                     </div>
@@ -543,7 +541,3 @@ function SessionCell({
     );
 }
 
-/** The version, and the build stamp when there is one — a dev server is never stamped. */
-function buildStamp(buildId: string): string {
-    return buildId ? `${APP_VERSION} · ${buildId}` : APP_VERSION;
-}

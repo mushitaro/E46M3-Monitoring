@@ -356,6 +356,10 @@ self.addEventListener('fetch', (event) => {
     // calls, so nothing there needed widening.
     if (url.pathname.startsWith('/_gate/') || url.pathname.startsWith('/api/')) return;
 
+    // The owner's review pages (/review/…, the J5 names page): their own documents, not this app.
+    // The navigate branch below would answer them with the app shell, so they go to the network.
+    if (url.pathname.startsWith('/review/')) return;
+
     // CHANGE 3 of 3: this app exports more than one route.
     //
     // The tuner answers EVERY navigation from /index.html, and says so — it has one route, so the

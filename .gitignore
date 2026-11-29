@@ -34,6 +34,8 @@ __pycache__/
 # (1) BMW SGBD derivative — THIRD-PARTY-NOTICES.md §3.1. Generated from
 #     C:\EDIABAS\ECU\*.prg, which is not ours to relicense. tools/terms/ is here
 #     too: its dictionary KEYS are verbatim German SGBD strings. tools/labels/
+# The J5 names page from the data repo's labels/review.html (SGBD text), served behind the gate.
+public/review/
 #     (the job and result names, J4) is keyed by SGBD job and result names.
 #     Regenerate locally: tools/dump_modules.py, then tools/gen_ecu_data.py.
 public/ecu-data/

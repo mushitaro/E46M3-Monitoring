@@ -29,7 +29,9 @@ if (!existsSync(OUT)) {
 
 const files = walk(OUT);
 const urls = files.map((p) => '/' + relative(OUT, p).split(sep).join('/'));
-const documents = urls.filter((u) => u.endsWith('.html'));
+// /review/ holds the owner's review pages (J5), which are not this app's documents: the worker
+// neither caches nor resolves them, and they carry no build-id or CREDITS of their own.
+const documents = urls.filter((u) => u.endsWith('.html') && !u.startsWith('/review/'));
 
 // ---- 1. the service worker exists and is fully substituted --------------------------------
 const swPath = join(OUT, 'sw.js');

@@ -6,7 +6,7 @@ import { DialogFrame } from './DialogFrame';
 import { MicroLabel, emphasise } from './ui';
 import { useBuildLabel } from '../lib/build-variant';
 import { useLang } from '../lib/i18n';
-import { APP_VERSION } from '../lib/version';
+import { VERSION_LABEL } from '../lib/version';
 import { MESH } from '../lib/links';
 import { readSupporters } from '../lib/supporters';
 
@@ -100,7 +100,7 @@ export function CreditsDialog({ onClose }: { onClose: () => void }) {
                 on a phone it is the only place it is. Under the notices' rule
                 rather than a second one: two rules on one edge draw a box. */}
             <p className="mt-2 font-mono text-[10px] text-slate-600">
-                {APP_VERSION}
+                {VERSION_LABEL}
                 {buildLabel && ` · ${buildLabel}`}
             </p>
 

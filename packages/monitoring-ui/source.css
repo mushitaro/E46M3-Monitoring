@@ -21,7 +21,7 @@
 @source "../../src/views/diagnosis/ScanView.tsx";
 @source "../../src/views/shared/Awaiting.tsx";
 @source "../../src/views/shared/CountReadout.tsx";
-@source "../../src/views/shared/FreezeFrame.tsx";
+@source "../../src/views/shared/FaultEntries.tsx";
 @source "../../src/components/MobileMenu.tsx";
 @source "../../src/components/CreditsDialog.tsx";
 @source "../../src/components/DialogFrame.tsx";

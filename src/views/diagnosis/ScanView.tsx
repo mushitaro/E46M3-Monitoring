@@ -2,18 +2,16 @@
 
 import { memo, useEffect, useMemo, useState } from 'react';
 import { ScanLine } from 'lucide-react';
-import { formatErrorCode, type ErrorMemoryEntry } from '@tsunagi/ds2-mss54';
+import type { ErrorMemoryEntry } from '@tsunagi/ds2-mss54';
 import { DataList, DataRow, LABEL, Section, humanName } from '../../components/ui';
-import { codeText, faultName } from '../../lib/faultText';
-import { isUnnamedLocation, kindsJa } from '../../lib/faultKinds';
 import { useLang } from '../../lib/i18n';
-import { loadEcuCatalog, mss54Present, presentFromKinds, readCutShort, scanSummary, type EcuIndex, type EcuProfile } from '@tsunagi/monitoring-engine';
+import { faultEntries, faultSourceOfScan, isCommonIdent, loadEcuCatalog, readCutShort, scanSummary, telegramBytes, type EcuIndex, type EcuProfile } from '@tsunagi/monitoring-engine';
 import type { ScanResult, ScanRun } from '@tsunagi/monitoring-engine';
 import type { SgbdFault } from '@tsunagi/monitoring-engine';
 import type { RunBlockKey } from '@tsunagi/monitoring-engine';
 import { Awaiting } from '../shared/Awaiting';
 import { CountReadout } from '../shared/CountReadout';
-import { FreezeFrame } from '../shared/FreezeFrame';
+import { FaultEntries } from '../shared/FaultEntries';
 
 /** What DIAGNOSIS shows with ALL MODULES chosen: the last scan, and how far one in progress has got. */
 export interface ScanShown {
@@ -116,7 +114,7 @@ function useProfiles(run: ScanRun | null, mss54: EcuProfile | null): ReadonlyMap
     const ids = useMemo(() => {
         const out = new Set<string>();
         for (const r of run?.results ?? []) {
-            const id = r.decoded && (r.variant?.moduleId === 'mss54' || r.modules.length === 1 && r.modules[0] === 'mss54') ? 'mss54' : r.sgbdFaults?.module ?? (r.faults ? (r.variant?.moduleId ?? (r.modules.length === 1 ? r.modules[0] : null)) : null);
+            const id = r.decoded && (r.variant?.moduleId === 'mss54' || r.modules.length === 1 && r.modules[0] === 'mss54') ? 'mss54' : r.sgbdFaults?.module ?? (r.faults || r.kwpDtcs ? (r.variant?.moduleId ?? r.modules[0] ?? null) : null);
             if (id) out.add(id);
         }
         return [...out].sort().join(',');
@@ -227,7 +225,7 @@ export const ScanList = memo(function ScanList({ run, progress, index, mss54, se
                                 selected={isOpen}
                                 onSelect={() => toggle(r.address)}
                                 trailing={<span className={`shrink-0 ${LABEL} ${s.tone}`}>{s.word}</span>}
-                                detail={isOpen ? <Opened r={r} entries={s.entries} sgbd={s.sgbd} profiles={profiles} lang={lang} /> : undefined}
+                                below={isOpen ? <Opened r={r} profiles={profiles} lang={lang} /> : undefined}
                             />
                         );
                     })}
@@ -237,98 +235,37 @@ export const ScanList = memo(function ScanList({ run, progress, index, mss54, se
     );
 });
 
-/** What one address said, opened under its row. */
-function Opened({
-    r,
-    entries,
-    sgbd,
-    profiles,
-    lang,
-}: {
-    r: ScanResult;
-    entries: ErrorMemoryEntry[] | null;
-    sgbd: SgbdFault[] | null;
-    profiles: ReadonlyMap<string, EcuProfile>;
-    lang: 'ja' | 'en';
-}) {
+/**
+ * What one address said, opened under its row: its faults in the one part every screen draws
+ * (views/shared/FaultEntries — the six questions under each, the bytes folded at the foot), or why it was
+ * not read.
+ */
+function Opened({ r, profiles, lang }: { r: ScanResult; profiles: ReadonlyMap<string, EcuProfile>; lang: 'ja' | 'en' }) {
     const { t } = useLang();
-    const mss54 = profiles.get('mss54') ?? null;
-    const sgbdProfile = (r.sgbdFaults && profiles.get(r.sgbdFaults.module)) || null;
-    const layoutProfile = r.faults ? (profiles.get(r.variant?.moduleId ?? r.modules[0]) ?? null) : null;
+    const source = faultSourceOfScan(r);
+    const profileId = source?.via === 'mss54-decoder' ? 'mss54' : (r.sgbdFaults?.module ?? r.variant?.moduleId ?? r.modules[0]);
+    const entries = source ? faultEntries(source, profiles.get(profileId) ?? null) : null;
+    // The fault read's bytes, not the common IDENT the module was chosen by.
+    const bytes = r.exchanges.filter((x) => !isCommonIdent(telegramBytes(x.request) ?? new Uint8Array(0)));
     const reason = reasonText(r, t, lang);
     const cutShort = readCutShort(r);
     return (
-        <>
-            {entries?.map((f) => {
-                const code = formatErrorCode(f.errorCode);
-                const name = faultName(mss54, code, lang);
-                return (
-                    <div key={`${f.number}-${f.errorCode}`} className="space-y-0.5">
-                        {/* The row's own columns: the code under the address, the name under the name. */}
-                        <p className="flex items-baseline gap-x-3 text-[11px]">
-                            <span className="w-10 shrink-0 text-right font-mono tabular-nums text-red-400">{code}</span>
-                            <span className="min-w-0 flex-1 truncate text-slate-300">{name?.text || t.fault_unnamed}</span>
-                            <span className="shrink-0 text-slate-400">{mss54Present(f.errorType) ? t.fault_present_now : t.fault_stored}</span>
-                            <span className="shrink-0 font-mono text-slate-600">×{f.frequencyCounter}</span>
-                        </p>
-                        <div className="space-y-0.5 pl-[52px]">
-                            {name?.original && name.original !== name.text && <p className="font-mono text-[10px] text-slate-500">{name.original}</p>}
-                            {f.environmentSets.map((s, i) => (
-                                <FreezeFrame
-                                    key={i}
-                                    index={i}
-                                    code={code}
-                                    bytes={[s.condition1, s.condition2, s.condition3, s.condition4]}
-                                    counter={s.counter}
-                                    profile={mss54}
-                                    lang={lang}
-                                />
-                            ))}
-                        </div>
-                    </div>
-                );
-            })}
-            {sgbd?.map((f, i) => {
-                // The location's number in the module's own table, its name from that table in the reader's
-                // language, and the SGBD's own German beside it (with what kind of fault it says it is).
-                const name = faultName(sgbdProfile, f.code, lang);
-                const present = presentFromKinds(f.kinds);
-                return (
-                    <div key={`${i}-${f.code}`} className="space-y-0.5">
-                        <p className="flex items-baseline gap-x-3 text-[11px]">
-                            <span className="w-10 shrink-0 text-right font-mono tabular-nums text-red-400">{codeText(sgbdProfile, f.code)}</span>
-                            <span className="min-w-0 flex-1 truncate text-slate-300">{name?.text || (isUnnamedLocation(f.text) ? t.fault_unnamed : f.text)}</span>
-                            {present !== null && <span className="shrink-0 text-slate-400">{present ? t.fault_present_now : t.fault_stored}</span>}
-                        </p>
-                        {f.kinds.length > 0 && lang === 'ja' && <p className="truncate pl-[52px] text-[10px] text-slate-400">{kindsJa(f.kinds).join(' · ')}</p>}
-                        <p className="truncate pl-[52px] font-mono text-[10px] text-slate-500">{[f.text, ...f.kinds].filter(Boolean).join(' · ')}</p>
-                    </div>
-                );
-            })}
-            {r.faults?.map((f, i) => {
-                const name = faultName(layoutProfile, f.code, lang);
-                return (
-                    <p key={`l-${i}-${f.code}`} className="flex items-baseline gap-x-3 text-[11px]">
-                        <span className="w-10 shrink-0 text-right font-mono tabular-nums text-red-400">{f.code}</span>
-                        <span className="min-w-0 flex-1 truncate text-slate-300">{name?.text || t.fault_unnamed}</span>
-                        {f.present !== null && <span className="shrink-0 text-slate-400">{f.present ? t.fault_present_now : t.fault_stored}</span>}
-                    </p>
-                );
-            })}
-            {cutShort && <p className="pl-[52px] text-[11px] text-amber-400">{t.scan_partial}</p>}
-            {r.sgbdFaults && <p className="pl-[52px] text-[11px] text-slate-500">{t.scan_sgbdRead(r.sgbdFaults.module, sgbd !== null)}</p>}
-            {!entries &&
-                r.exchanges
-                    .filter((x) => x.response !== null)
-                    .map((x) => (
-                        <p key={x.request} className="break-all pl-[52px] font-mono text-[11px] text-slate-400">
-                            {x.request} → {x.response || '—'}
-                        </p>
-                    ))}
-            {r.variant && r.variant.basis !== 'm3-fitment' && <p className="pl-[52px] font-mono text-[11px] text-slate-400">{t.scan_variant(r.variant.sgbd, r.variant.moduleId !== null)}</p>}
-            {reason && <p className="pl-[52px] text-[11px] text-slate-500">{reason}</p>}
-            {r.modules.length > 1 && !(r.variant?.moduleId && r.variant.basis !== 'm3-fitment') && <p className="pl-[52px] text-[11px] text-slate-500">{t.scan_shared}</p>}
-        </>
+        <div className="space-y-1 pl-[52px]">
+            {entries ? (
+                <FaultEntries
+                    entries={entries}
+                    bytes={bytes}
+                    unverified={source?.via === 'fault-layout' ? t.faults_layout_unverified : source?.via === 'kwp-iso14230' ? t.faults_kwp_estimated : undefined}
+                />
+            ) : (
+                bytes.some((x) => x.response !== null) && <FaultEntries entries={[]} bytes={bytes} />
+            )}
+            {cutShort && <p className="text-[11px] text-amber-400">{t.scan_partial}</p>}
+            {r.sgbdFaults && <p className="text-[11px] text-slate-500">{t.scan_sgbdRead(r.sgbdFaults.module, sgbdFaultsOf(r) !== null)}</p>}
+            {r.variant && r.variant.basis !== 'm3-fitment' && <p className="font-mono text-[11px] text-slate-400">{t.scan_variant(r.variant.sgbd, r.variant.moduleId !== null)}</p>}
+            {reason && <p className="text-[11px] text-slate-500">{reason}</p>}
+            {r.modules.length > 1 && !(r.variant?.moduleId && r.variant.basis !== 'm3-fitment') && <p className="text-[11px] text-slate-500">{t.scan_shared}</p>}
+        </div>
     );
 }
 

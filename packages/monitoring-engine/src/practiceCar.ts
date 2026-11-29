@@ -411,6 +411,23 @@ export const PRACTICE_FITTED: readonly number[] = [
     0x3b, // the navigation's display unit, which its SGBD sends some jobs to (otherAddress)
 ];
 
+/**
+ * SMG II's fault read (`32 05 04 01`) holding the one entry it held on the owner's drive of 2026-11-28
+ * (要望 #14): 0xB2 "Sicherheitskonzept Ebene 3", stored at 173,480 km, 17 °C, 11.35 V, MU fault code 5,
+ * MU reset counter 1. Laid out where SMG II's own FS_LESEN reads it (found by running that job on chosen
+ * bytes; practiceSmg2Fault in faultEntry.test.ts holds it to the job): the count, the location, the kind
+ * bits (0x80 sporadic; the present-now bit 0x40 is left clear, as that read did not say), a byte the job
+ * reads the frequency from, then three records of conditions of 20 bytes each — the odometer word
+ * (×10 km), a spare byte, the ambient temperature (−48 °C offset), the supply voltage word (×0.025 V),
+ * then MU code, MC code, MC reset, MU reset on every second byte, two status bytes and the raw engine
+ * speed word. All three records hold the same values: what the car's two later records held is not
+ * known, and a record of zeros would read as −48 °C. Set it as `moduleFaults[0x32]` (SC14, e2e 32).
+ */
+export const PRACTICE_SMG2_SAFETY_LEVEL3: readonly number[] = (() => {
+    const record = [0x43, 0xc4, 0x00, 0x41, 0x01, 0xc6, 0x00, 0x05, 0x00, 0x00, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00];
+    return [0x01, 0xb2, 0x80, 0x00, ...record, ...record, ...record, 0x00, 0x00];
+})();
+
 /** "No fault stored": a count byte of zero, the shape most DS2 bodies answer with. */
 export const CLEAN = [0x00];
 

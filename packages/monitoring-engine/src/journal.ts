@@ -26,6 +26,7 @@
 import type { ErrorMemoryEntry } from '@tsunagi/ds2-mss54';
 import { PLAUSIBLE_FROM } from './clock.ts';
 import type { SavedScan } from './faultState.ts';
+import type { RawFaultRead } from './link/types.ts';
 import { sessionLabel, type FailureNote, type SavedSession } from './sync/session.ts';
 
 /** Nothing recorded for this long ends an episode. */
@@ -53,7 +54,7 @@ export type JournalEvent = (
     | { t: number; kind: 'ident'; ident: { hex: string; length: number } }
     | { t: number; kind: 'faults'; faults: ErrorMemoryEntry[] }
     /** A module with no decoder: the frames its own SGBD sends and the bytes that came back. */
-    | { t: number; kind: 'rawFaults'; reads: Array<{ request: string; response: string; source: string }> }
+    | { t: number; kind: 'rawFaults'; reads: RawFaultRead[] }
     /** Every module's fault read (DIAGNOSIS's ALL MODULES, monitoring_scan): the codes, not the bytes. */
     | { t: number; kind: 'scan'; scan: SavedScan }
     | { t: number; kind: 'datalog'; datalog: Datalog }
@@ -194,7 +195,7 @@ export function toSession(
     appBuild: string | null,
 ): SavedSession & {
     datalogs: Datalog[];
-    rawFaults: Array<{ request: string; response: string; source: string }> | null;
+    rawFaults: RawFaultRead[] | null;
     scan: SavedScan | null;
     adaptations: unknown[];
     runs: Array<{ job: string; result: unknown }>;

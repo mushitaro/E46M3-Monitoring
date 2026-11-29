@@ -63,7 +63,21 @@ const scenario = {
                 return bySgbd(f) && /b8 29 f1 04 18 02 ff ff 7e/.test(s) ? true : s.slice(0, 400);
             },
         },
-        { screen: { desc: '画面：コード 0x5D90 と SGBD の説明文、送った電文。推定の注記は出ない', has: ['0x5D90', 'b8 29 f1 04 18 02 ff ff 7e'], hasNot: ['MK60 の実車ではまだ確かめていません'] } },
+        { screen: { desc: '画面：コード 0x5D90 と SGBD の説明文。推定の注記は出ない', has: ['0x5D90'], hasNot: ['MK60 の実車ではまだ確かめていません'] } },
+        {
+            check: {
+                desc: '畳んだバイト（バイトを見る）を開くと、送った電文が出る',
+                run: async (page) => {
+                    const fold = page.locator('[data-fault-list] summary:has-text("バイトを見る")').first();
+                    if ((await fold.count()) === 0) return '「バイトを見る」の畳みが無い';
+                    await fold.click();
+                    await page.waitForTimeout(300);
+                    const t = (await page.evaluate(() => document.body.innerText)).toLowerCase();
+                    await fold.click();
+                    return t.includes('b8 29 f1 04 18 02 ff ff 7e') ? true : '開いても電文が無い';
+                },
+            },
+        },
         { shot: 'faults' },
         { car: { speedKmh: 30 }, means: '走り出す' },
         {

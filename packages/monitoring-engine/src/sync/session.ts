@@ -17,7 +17,7 @@
  *     are what an error record carries too.
  */
 import type { ErrorMemoryEntry } from '@tsunagi/ds2-mss54';
-import type { CommsLogLine } from '../link/types.ts';
+import type { CommsLogLine, RawFaultRead } from '../link/types.ts';
 import { savedScanFaults, type SavedScan } from '../faultState.ts';
 import { logLine } from '../logText.ts';
 
@@ -58,6 +58,12 @@ export interface SavedSession {
      * and how each read went, no bytes. Absent or null: no scan in the session.
      */
     scan?: SavedScan | null;
+    /**
+     * The module's own fault read on DIAGNOSIS, for a module the MSS54's decoder does not read: the frames
+     * and the bytes, each with what read them (its own FS_LESEN, its layout, the `$58` estimate). Kept by an
+     * episode (journal `toSession`); absent on sessions saved by SAVE alone and before it was kept.
+     */
+    rawFaults?: RawFaultRead[] | null;
     /**
      * `part`: which ten-minute part of one recording this is (a recording is cut every ten minutes,
      * journal.ts). `segments`: where its channels changed while it ran, and the rate each stretch got.

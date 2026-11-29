@@ -19,6 +19,7 @@ export * from './vin.ts';
 export * from './otherAddress.ts';
 export * from './faultLayouts.ts';
 export * from './faultState.ts';
+export * from './faultEntry.ts';
 export * from './speedSources.ts';
 export * from './variants.ts';
 export * from './identity.ts';

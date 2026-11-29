@@ -2,32 +2,23 @@
 
 import { memo, useMemo, useState } from 'react';
 import { ScanLine } from 'lucide-react';
-import { formatErrorCode } from '@tsunagi/ds2-mss54';
 import {
     DataList,
     DataRow,
-    Field,
+    Fold,
     LABEL,
     ListControls,
-    MicroLabel,
     Pane,
-    Provenance,
     Section,
-    Well,
-    humanName,
 } from '../../components/ui';
 import type { ErrorMemoryEntry } from '@tsunagi/ds2-mss54';
 import type { RawFaultRead } from '@tsunagi/monitoring-engine';
-import { normCode } from '../../lib/faultCode';
 import { useLang } from '../../lib/i18n';
 import { JobRows, type JobRowsProps } from '../../components/JobRows';
-import { text as resolveText, type EcuProfile } from '@tsunagi/monitoring-engine';
+import { faultEntries, faultSourceOfRaw, text as resolveText, type EcuProfile } from '@tsunagi/monitoring-engine';
 import { Awaiting } from '../shared/Awaiting';
 import { CountReadout } from '../shared/CountReadout';
-import { FreezeFrame } from '../shared/FreezeFrame';
-import { codeText, faultName } from '../../lib/faultText';
-import { isUnnamedLocation, kindsJa } from '../../lib/faultKinds';
-import { mss54Present, presentFromKinds } from '@tsunagi/monitoring-engine';
+import { FaultEntries } from '../shared/FaultEntries';
 
 /**
  * What the link read, and nothing else about the link.
@@ -71,13 +62,12 @@ export const DiagnosisView = memo(function DiagnosisView({
     const forced = (!!jobRows?.selectedId && jobRows.rows.some((r) => r.job === jobRows.selectedId)) || !!jobRows?.filter.trim();
     const folded = !(foldOpen || (forced && shutFor !== foldKey));
 
-    // Code-keyed now. The old table was an unindexed bag of strings scraped by
-    // XOR-ing the .prg and truncated at exactly 250, so a fault could be looked
-    // up only by reading German. FORTTEXTE is the SGBD's real mapping.
-    const faultByCode = useMemo(
-        () => new Map((catalog?.faultText ?? []).map((f) => [normCode(f.code), f])),
-        [catalog],
+    // The fault read in the one shape every screen draws (engine faultEntry), named from this module's catalogue.
+    const source = useMemo(
+        () => (faults ? ({ via: 'mss54-decoder', entries: faults } as const) : rawFaults ? faultSourceOfRaw(rawFaults) : null),
+        [faults, rawFaults],
     );
+    const entries = useMemo(() => (source ? faultEntries(source, catalog) : null), [source, catalog]);
 
     // No slice, and no empty-on-empty-query. Returning [] with no query made the
     // counter read `0 / 226`, which is what "no matches" looks like — on a list
@@ -98,9 +88,10 @@ export const DiagnosisView = memo(function DiagnosisView({
         <Pane>
             {ident && (
                 <Section title="IDENT" note={t.ident_note(ident.length)}>
-                    <Well className="max-w-[60ch]">
-                        <p className="break-all font-mono text-xs text-slate-300">{ident.hex}</p>
-                    </Well>
+                    {/* The identity's bytes, folded: off the main screen, one press away (audit U10). */}
+                    <Fold label={t.fault_bytes}>
+                        <p className="max-w-[60ch] break-all font-mono text-xs text-slate-300">{ident.hex}</p>
+                    </Fold>
                 </Section>
             )}
 
@@ -132,160 +123,26 @@ export const DiagnosisView = memo(function DiagnosisView({
 
             <Section
                 title={t.faults_read}
-                count={faults?.length}
-                note={rawFaults ? t.faults_raw_note(rawFaults.length) : undefined}
+                count={entries?.length ?? faults?.length}
+                note={rawFaults && !source ? t.faults_raw_note(rawFaults.length) : undefined}
             >
-            {rawFaults ? (
-                // No decoder for this module: what went out and what came back, nothing read into it.
-                <div className="flex flex-col gap-2">
-                    {rawFaults.map((r) => (
-                        <Well key={r.request} className="max-w-[60ch]">
-                            <p className="break-all font-mono text-xs text-slate-300">
-                                {r.request} → {r.response || '—'}
-                            </p>
-                            <p className="font-mono text-[10px] text-slate-600">{r.source}</p>
-                        </Well>
-                    ))}
-                    {/* The module's own FS_LESEN, run here (lib/sgbd/faultRead): its entries with its own text,
-                        or the catalogue's translation of the same code where there is one. */}
-                    {rawFaults.some((r) => r.jobFaults) ? (
-                        <>
-                            <DataList>
-                                {rawFaults.flatMap((r) =>
-                                    (r.jobFaults?.faults ?? []).map((d, i) => {
-                                        const meaning = faultName(catalog, d.code, lang);
-                                        const present = presentFromKinds(d.kinds);
-                                        return (
-                                            <DataRow
-                                                key={`${r.request}-${d.code ?? i}`}
-                                                code={codeText(catalog, d.code)}
-                                                codeTone="danger"
-                                                name={meaning?.text ?? humanName(isUnnamedLocation(d.text) ? t.fault_unnamed : (d.text ?? ''))}
-                                                trailing={
-                                                    present === null ? undefined : (
-                                                        <span className="shrink-0 font-mono text-[10px] text-slate-600">{present ? t.fault_present_now : t.fault_stored}</span>
-                                                    )
-                                                }
-                                                detail={
-                                                    <>
-                                                        {d.kinds.length > 0 && lang === 'ja' && <p className="text-[10px] text-slate-400">{kindsJa(d.kinds).join(' · ')}</p>}
-                                                        <p className="font-mono text-[10px] text-slate-500">{[d.text, ...d.kinds].filter(Boolean).join(' · ')}</p>
-                                                    </>
-                                                }
-                                            />
-                                        );
-                                    }),
-                                )}
-                            </DataList>
-                            {rawFaults.some((r) => r.jobFaults?.status === 'OKAY') && rawFaults.every((r) => !r.jobFaults || (r.jobFaults.status === 'OKAY' && r.jobFaults.stopped === null && r.jobFaults.faults.length === 0)) ? <p className="py-2 text-xs text-emerald-400">{t.faults_none}</p> : null}
-                            <Provenance>{t.faults_jobRead}</Provenance>
-                        </>
-                    ) : null}
-                    {/* DSC MK60 (lib/kwpOnDs2): the codes, read as ISO 14230 lays a $58 answer out —
-                        not yet confirmed on a MK60, and said so; the bytes above stay the answer. */}
-                    {/* Another module's codes, read where its own SGBD reads them (engine faultLayouts) —
-                        checked against EDIABAS in simulation, not yet on a car, and said so. */}
-                    {rawFaults.some((r) => r.decoded) ? (
-                        <>
-                            <DataList>
-                                {rawFaults.flatMap((r) =>
-                                    (r.decoded ?? []).map((d, i) => {
-                                        const known = faultByCode.get(normCode(d.code));
-                                        const meaning = known && catalog ? resolveText(catalog, known.text, lang) : null;
-                                        const state = d.present === true ? t.fault_present_now : d.present === false ? t.fault_stored : null;
-                                        return (
-                                            <DataRow
-                                                key={`${r.request}-${d.code}-${i}`}
-                                                code={d.code}
-                                                codeTone="danger"
-                                                name={meaning?.text ?? humanName('')}
-                                                trailing={
-                                                    <span className="shrink-0 font-mono text-[10px] text-slate-600">
-                                                        {[state, d.count === null ? null : `×${d.count}`].filter(Boolean).join(' ')}
-                                                    </span>
-                                                }
-                                            />
-                                        );
-                                    }),
-                                )}
-                            </DataList>
-                            {rawFaults.every((r) => !r.decoded || r.decoded.length === 0) ? <p className="py-2 text-xs text-emerald-400">{t.faults_none}</p> : null}
-                            <Provenance>{t.faults_layout_unverified}</Provenance>
-                        </>
-                    ) : null}
-                    {rawFaults.some((r) => r.kwpDtcs) ? (
-                        <>
-                            <DataList>
-                                {rawFaults.flatMap((r) =>
-                                    (r.kwpDtcs ?? []).map((d) => {
-                                        const known = faultByCode.get(normCode(d.code));
-                                        const meaning = known && catalog ? resolveText(catalog, known.text, lang) : null;
-                                        return (
-                                            <DataRow
-                                                key={`${r.request}-${d.code}`}
-                                                code={d.code.toUpperCase().replace('0X', '0x')}
-                                                codeTone="danger"
-                                                name={meaning?.text ?? humanName('')}
-                                                trailing={<span className="shrink-0 font-mono text-[10px] text-slate-600">{`0x${d.status.toString(16).padStart(2, '0')}`}</span>}
-                                            />
-                                        );
-                                    }),
-                                )}
-                            </DataList>
-                            {rawFaults.every((r) => r.kwpDtcs?.length === 0) ? <p className="py-2 text-xs text-emerald-400">{t.faults_none}</p> : null}
-                            <Provenance>{t.faults_kwp_estimated}</Provenance>
-                        </>
-                    ) : null}
-                </div>
-            ) : faults === null ? (
-                <p className="py-2 font-mono text-xs uppercase text-slate-600">{t.awaiting_read}</p>
-            ) : faults.length === 0 ? (
-                <p className="py-2 text-xs text-emerald-400">{t.faults_none}</p>
-            ) : (
-                <DataList>
-                    {faults.map((f) => {
-                        const code = formatErrorCode(f.errorCode);
-                        const known = faultByCode.get(normCode(code));
-                        const meaning = known && catalog ? resolveText(catalog, known.text, lang) : null;
-                        return (
-                            <DataRow
-                                key={`${f.number}-${f.errorCode}`}
-                                code={code}
-                                codeTone="danger"
-                                name={meaning?.text ?? humanName('')}
-                                trailing={
-                                    <span className="shrink-0 font-mono text-[10px] text-slate-600">
-                                        {mss54Present(f.errorType) ? t.fault_present_now : t.fault_stored} {formatErrorCode(f.errorType)}
-                                    </span>
-                                }
-                                detail={
-                                    <>
-                                        {meaning?.original && meaning.original !== meaning.text && (
-                                            <p className="font-mono text-[10px] text-slate-500">{meaning.original}</p>
-                                        )}
-                                        <div className="flex flex-wrap items-baseline gap-x-4 gap-y-1">
-                                            <Field label={t.faults_frequency} value={f.frequencyCounter} />
-                                            <Field label={t.faults_logistics} value={f.logisticsCounter} />
-                                        </div>
-                                        <MicroLabel>{t.faults_freezeFrames}</MicroLabel>
-                                        {f.environmentSets.map((s, i) => (
-                                            <FreezeFrame
-                                                key={i}
-                                                index={i}
-                                                code={code}
-                                                bytes={[s.condition1, s.condition2, s.condition3, s.condition4]}
-                                                counter={s.counter}
-                                                profile={catalog}
-                                                lang={lang}
-                                            />
-                                        ))}
-                                    </>
-                                }
-                            />
-                        );
-                    })}
-                </DataList>
-            )}
+                {/* One part for every reading (views/shared/FaultEntries): the MSS54's decoder, the module's own
+                    FS_LESEN run here (lib/sgbd/faultRead), where its SGBD reads the records (faultLayouts, not
+                    yet confirmed on a car), the MK60's $58 estimate. The six questions under each row; the bytes
+                    folded at the foot, the answer still (audit K4, U10). */}
+                {entries ? (
+                    <FaultEntries
+                        entries={entries}
+                        bytes={rawFaults ?? undefined}
+                        unverified={source?.via === 'fault-layout' ? t.faults_layout_unverified : source?.via === 'kwp-iso14230' ? t.faults_kwp_estimated : undefined}
+                        emptyText={t.faults_none}
+                    />
+                ) : rawFaults ? (
+                    // Nothing reads this answer: its bytes are all there is, one press away.
+                    <FaultEntries entries={[]} bytes={rawFaults} />
+                ) : (
+                    <p className="py-2 font-mono text-xs uppercase text-slate-600">{t.awaiting_read}</p>
+                )}
             </Section>
 
             {catalog && (

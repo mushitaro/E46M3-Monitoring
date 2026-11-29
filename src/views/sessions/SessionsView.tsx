@@ -1,17 +1,16 @@
 'use client';
 
-import { memo, useState } from 'react';
+import { memo, useMemo, useState } from 'react';
 import { ArrowLeft, CloudUpload, Database, Eye, Link2, Trash2 } from 'lucide-react';
-import { formatErrorCode } from '@tsunagi/ds2-mss54';
 import { ConfirmDialog } from '../../components/ConfirmDialog';
 import { DataList, DataRow, Field, Pane, Pill, Section, TextButton, Well, humanName } from '../../components/ui';
-import { normCode } from '../../lib/faultCode';
 import { useLang } from '../../lib/i18n';
-import { text as resolveText, type EcuProfile } from '@tsunagi/monitoring-engine';
+import { faultEntries, faultSourceOfRaw, type EcuProfile } from '@tsunagi/monitoring-engine';
 import { KEEP_MS, expiresAt, type Episode, type JournalEvent } from '@tsunagi/monitoring-engine';
-import { mss54Present, needsSync, parseCsv, savedScanFaults, sessionFaultCount, sessionLabel, summarise, type SavedSession } from '@tsunagi/monitoring-engine';
+import { needsSync, parseCsv, savedScanFaults, sessionFaultCount, sessionLabel, summarise, type SavedSession } from '@tsunagi/monitoring-engine';
 import { SAVE_TONE, SYNC_TONE } from '../../lib/sync/status';
 import { CountReadout } from '../shared/CountReadout';
+import { FaultEntries, useCatalogs } from '../shared/FaultEntries';
 import { StatusButton } from './StatusButton';
 import type { StatusLook } from '../../lib/sync/status';
 
@@ -327,8 +326,20 @@ function SessionViewer({
     catalog: EcuProfile | null;
     onBack: () => void;
 }) {
-    const { lang, t } = useLang();
-    const faultText = new Map((catalog?.faultText ?? []).map((f) => [normCode(f.code), f]));
+    const { t } = useLang();
+    // The catalogue of every module a kept fault is in, for its names (the session's own module given).
+    const known = useMemo(() => new Map(catalog ? [[catalog.id, catalog] as const] : []), [catalog]);
+    const ids = useMemo(
+        () => [
+            ...(session.faults ? ['mss54'] : []),
+            ...(session.rawFaults ? [session.ecu] : []),
+            ...(session.scan?.modules ?? []).flatMap((m) => (m.source ? [m.source.via === 'mss54-decoder' ? 'mss54' : (m.module ?? '')] : [])).filter(Boolean),
+        ],
+        [session],
+    );
+    const catalogs = useCatalogs(ids, known);
+    const rawSource = session.rawFaults ? faultSourceOfRaw(session.rawFaults) : null;
+    const rawEntries = rawSource ? faultEntries(rawSource, catalogs.get(session.ecu) ?? null) : null;
     const csv = session.datalog ? parseCsv(session.datalog.csv) : null;
 
     return (
@@ -356,7 +367,9 @@ function SessionViewer({
                 </Section>
             )}
 
-            {/* Every module's faults as the session's scan read them (SC02: kept before a clear). */}
+            {/* Every module's faults as the session's scan read them (SC02: kept before a clear), drawn by the
+                same part as DIAGNOSIS draws a fresh read (views/shared/FaultEntries): the six questions under
+                each, the kept bytes folded. A scan kept before its readings were (PR 5) shows its codes. */}
             {session.scan && (
                 <Section title={t.scan_title} count={savedScanFaults(session.scan)}>
                     <DataList>
@@ -370,13 +383,20 @@ function SessionViewer({
                                     name={humanName('')}
                                     ident={m.module ?? '?'}
                                     trailing={<span className="shrink-0 font-mono text-[10px] text-slate-500">{t.scan_outcome.faults(m.faults?.length ?? 0)}</span>}
-                                    detail={
-                                        <p className="font-mono text-[11px] text-slate-400">
-                                            {(m.faults ?? [])
-                                                .map((f) => `${f.code}${f.present === null ? '' : ` ${f.present ? t.fault_present_now : t.fault_stored}`}`)
-                                                .join(' · ')}
-                                            {m.cutShort ? ` · ${t.scan_partial}` : ''}
-                                        </p>
+                                    below={
+                                        <div className="space-y-1 pl-[52px]">
+                                            {m.source ? (
+                                                <FaultEntries
+                                                    entries={faultEntries(m.source, catalogs.get(m.source.via === 'mss54-decoder' ? 'mss54' : (m.module ?? '')) ?? null)}
+                                                    bytes={m.reads}
+                                                />
+                                            ) : (
+                                                <p className="font-mono text-[11px] text-slate-400">
+                                                    {(m.faults ?? []).map((f) => `${f.code}${f.present === null ? '' : ` ${f.present ? t.fault_present_now : t.fault_stored}`}`).join(' · ')}
+                                                </p>
+                                            )}
+                                            {m.cutShort && <p className="text-[11px] text-amber-400">{t.scan_partial}</p>}
+                                        </div>
                                     }
                                 />
                             ))}
@@ -384,38 +404,13 @@ function SessionViewer({
                 </Section>
             )}
 
-            <Section title={t.viewer_faults} count={session.faults?.length}>
-                {session.faults === null ? (
-                    <p className="py-2 text-xs text-slate-500">{t.viewer_noFaultsRead}</p>
-                ) : session.faults.length === 0 ? (
-                    <p className="py-2 text-xs text-emerald-400">{t.faults_none}</p>
+            <Section title={t.viewer_faults} count={session.faults?.length ?? (rawEntries ? rawEntries.length : undefined)}>
+                {session.faults ? (
+                    <FaultEntries entries={faultEntries({ via: 'mss54-decoder', entries: session.faults }, catalogs.get('mss54') ?? null)} emptyText={t.faults_none} />
+                ) : rawEntries && session.rawFaults ? (
+                    <FaultEntries entries={rawEntries} bytes={session.rawFaults} emptyText={t.faults_none} />
                 ) : (
-                    <DataList>
-                        {session.faults.map((f) => {
-                            const code = formatErrorCode(f.errorCode);
-                            const known = faultText.get(normCode(code));
-                            const meaning = known && catalog ? resolveText(catalog, known.text, lang) : null;
-                            return (
-                                <DataRow
-                                    key={`${f.number}-${f.errorCode}`}
-                                    code={code}
-                                    codeTone="danger"
-                                    name={meaning?.text ?? humanName('')}
-                                    trailing={
-                                        <span className="shrink-0 font-mono text-[10px] text-slate-600">
-                                            {mss54Present(f.errorType) ? t.fault_present_now : t.fault_stored} {formatErrorCode(f.errorType)}
-                                        </span>
-                                    }
-                                    detail={
-                                        <div className="flex flex-wrap items-baseline gap-x-4 gap-y-1">
-                                            <Field label={t.faults_frequency} value={f.frequencyCounter} />
-                                            <Field label={t.faults_logistics} value={f.logisticsCounter} />
-                                        </div>
-                                    }
-                                />
-                            );
-                        })}
-                    </DataList>
+                    <p className="py-2 text-xs text-slate-500">{t.viewer_noFaultsRead}</p>
                 )}
             </Section>
 

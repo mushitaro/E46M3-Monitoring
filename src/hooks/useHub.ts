@@ -10,7 +10,7 @@ import { useLinkHub } from './useLinkHub';
 import { variantRefusalLine } from '@/lib/notSentText';
 import { jobRiskOf, type CatalogJob } from '@tsunagi/monitoring-engine';
 import { useLang } from '@/lib/i18n';
-import { operationFor } from '@tsunagi/monitoring-engine';
+import { operationFor, readFramesOf } from '@tsunagi/monitoring-engine';
 import type { RunVerdict } from '@tsunagi/monitoring-engine';
 import type { Tab } from '@/lib/tabs';
 import { viewHubFor } from '@/lib/viewHub';
@@ -126,7 +126,7 @@ export function useHub(input: {
                     // this once, and the hub and the panel read the same object.
                     if (runVerdict?.allowed === true && selectedJob) {
                         if (runVerdict.actuation) input.confirmRun?.();
-                        else void link.runRead(selectedJob.id, runVerdict.telegram.hex, runVerdict.requires);
+                        else void link.runRead(selectedJob.id, runVerdict.telegram.hex, runVerdict.requires, undefined, readFramesOf(runVerdict));
                     }
                 },
             },

@@ -56,7 +56,7 @@ import { GateDialog } from '@/components/gate/GateDialog';
 import { PRIVACY_PREVIEW } from '@/lib/links';
 import { loadDscHydraulics, type DscHydraulics } from '@/lib/dscHydraulics';
 import { enabledTabs, featureEnabled } from '@/lib/features';
-import { EMPTY_LEDGER, applyKillList, fetchKillList, grantMovingOk, permitFor, recordClear, recordParkedObservation, recordPracticeRun, recordVehicleRun, type KillList, type Ledger } from '@tsunagi/monitoring-engine';
+import { EMPTY_LEDGER, applyKillList, fetchKillList, grantMovingOk, permitFor, readFramesOf, recordClear, recordParkedObservation, recordPracticeRun, recordVehicleRun, type KillList, type Ledger } from '@tsunagi/monitoring-engine';
 import { mayActuate, mayRun, practiceCar, type RunVerdict } from '@tsunagi/monitoring-engine';
 import { loadSmg2Workflows, type Smg2Workflows } from '@/lib/smg2Workflows';
 import { MODE_HOME, TAB_MODE, TAB_ORDER, type Mode, type Tab } from '@/lib/tabs';
@@ -1460,7 +1460,7 @@ export default function Home() {
                     onRun={() => {
                         const g = serviceGate;
                         setServiceGate(null);
-                        void link.runRead(g.job.id, g.verdict.telegram.hex, g.verdict.requires, permitFor(g.verdict, ecuId, g.job.id, Date.now()) ?? undefined);
+                        void link.runRead(g.job.id, g.verdict.telegram.hex, g.verdict.requires, permitFor(g.verdict, ecuId, g.job.id, Date.now()) ?? undefined, readFramesOf(g.verdict));
                     }}
                     onCancel={() => setServiceGate(null)}
                 />

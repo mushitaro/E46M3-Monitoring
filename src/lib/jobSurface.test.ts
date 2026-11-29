@@ -5,15 +5,21 @@ import type { EcuIndex, EcuProfile } from '@tsunagi/monitoring-engine';
 import { isOn, surfaceOf } from './jobSurface';
 import { EMPTY_LEDGER } from '@tsunagi/monitoring-engine';
 import { isReadNature, mayRun, natureOf } from '@tsunagi/monitoring-engine';
-import { bestTelegram, type TelegramTable } from '@tsunagi/monitoring-engine';
+import { bestTelegram, withAgreedFrames, type JobFramesOracle, type SgbdResultsTable, type TelegramTable } from '@tsunagi/monitoring-engine';
 
 const DATA = path.resolve(import.meta.dirname, '..', '..', 'public', 'ecu-data');
 const read = <T,>(f: string) => JSON.parse(readFileSync(path.join(DATA, f), 'utf-8')) as T;
 const index = read<EcuIndex>('index.json');
+const oracle = read<JobFramesOracle>('job-frames.oracle.json');
+// The table as the app loads it: only the frames the job's own code and EdiabasLib build alike go (2026-11-29).
 const modules = index.modules.map((m) => ({
     id: m.id,
     profile: read<EcuProfile>(`${m.id}.jobs.json`),
-    telegrams: read<TelegramTable>(`${m.id}.telegrams.json`),
+    telegrams: withAgreedFrames(
+        read<TelegramTable>(`${m.id}.telegrams.json`),
+        oracle,
+        existsSync(path.join(DATA, `${m.id}.results.json`)) ? read<SgbdResultsTable>(`${m.id}.results.json`) : null,
+    ),
 }));
 
 describe('every job belongs to exactly one tab', () => {
@@ -43,7 +49,7 @@ describe('every job belongs to exactly one tab', () => {
         expect(diesel.profile.jobs.filter(j => !j.catalogOnly).map(j => j.id).sort()).toEqual(
             ['IDENT', 'STATUS_GESCHWINDIGKEIT', 'STATUS_MOTORDREHZAHL'],
         );
-        expect(Object.keys(diesel.telegrams.jobs).sort()).toEqual(diesel.profile.jobs.filter(j => !j.catalogOnly).map(j => j.id).sort());
+        expect(Object.keys(read<TelegramTable>('dde30ds0.telegrams.json').jobs).sort()).toEqual(diesel.profile.jobs.filter(j => !j.catalogOnly).map(j => j.id).sort());
     });
 
     it('puts the actuators on ACTUATOR and nothing else there', () => {
@@ -75,7 +81,7 @@ describe('SERVICE carries the whole of what a real car will accept', () => {
             for (const job of profile.jobs) {
                 // As a read: what drives something goes from SERVICE too, with its terms (shippedData.test.ts).
                 const v = mayRun(job, bestTelegram(telegrams, job.id), EMPTY_LEDGER, { moduleId: id, motion: 'parked' });
-                if (v.allowed && !v.actuation) {
+                if (v.allowed && !v.actuation && !v.local) {
                     runnable.push(`${id}.${job.id}`);
                     expect(surfaceOf(job), `${id}.${job.id}`).toBe('service');
                     expect(isReadNature(natureOf(id, job)), `${id}.${job.id}`).toBe(true);
@@ -100,6 +106,8 @@ describe('SERVICE carries the whole of what a real car will accept', () => {
         const optional = runnable.filter(key => /^(dws|ekp_ds2|gr2)\./.test(key));
         expect(optional.sort()).toEqual(['dws.IDENT', 'dws.STATUS_IO', 'ekp_ds2.IDENT',
             'ekp_ds2.STATUS_EINREGELZEIT', 'ekp_ds2.STATUS_MESSWERTE', 'ekp_ds2.STATUS_REGELUNGSWERTE', 'gr2.IDENT', 'gr2.STATUS_INKREMENTE']);
-        expect(runnable.length - optional.length).toBe(127);
+        //
+        // 127 -> 790 (owner's plan, 2026-11-29): reads go by the frames their own code and EdiabasLib build alike.
+        expect(runnable.length - optional.length).toBe(790);
     });
 });

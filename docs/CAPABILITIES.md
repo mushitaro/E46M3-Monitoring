@@ -107,6 +107,7 @@
 | `monitoring_display` | control | Change what the screen shows: |
 | `monitoring_session` | control | PROBE sessions on STARTUP — the screen's NEW SESSION and NEXT. |
 | `monitoring_show` | control | Place parts on a session's PROBE board (default: |
+| `monitoring_read` | read | Read one job of the module on the screen and return what its own SGBD job says the answer means: |
 | `monitoring_stage` | control | Put a job on the screen — SERVICE, with the job selected, its preconditions, and the gate's answer — for a person to run there, parked. |
 | `monitoring_actuate` | control | Start one job that makes the car do something — only those the owner's table opens to the assistant (the rest: |
 | `monitoring_procedure` | control | Start one of SMG II's guided procedures (its test programs: |

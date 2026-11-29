@@ -12,6 +12,9 @@
 
 import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
+import type { SgbdResultsTable } from '../sgbd/results.ts';
+import { withAgreedFrames, type JobFramesOracle } from '../sgbd/agreedFrame.ts';
+import type { TelegramTable } from '../telegrams.ts';
 
 export const SHIPPED_DATA = path.resolve(import.meta.dirname, '..', '..', '..', '..', 'public', 'ecu-data');
 
@@ -21,3 +24,14 @@ export const HAVE_SHIPPED_DATA = existsSync(path.join(SHIPPED_DATA, 'index.json'
 export function readShipped<T>(file: string): T {
     return JSON.parse(readFileSync(path.join(SHIPPED_DATA, file), 'utf-8')) as T;
 }
+
+/**
+ * A module's telegram table as the app loads it (telegrams.ts `loadTelegrams`): the frames its own code
+ * builds and EdiabasLib builds alike. Only those are sent, reads as well as drives (2026-11-29).
+ */
+export function readShippedTable(moduleId: string): TelegramTable {
+    const results = existsSync(path.join(SHIPPED_DATA, `${moduleId}.results.json`)) ? readShipped<SgbdResultsTable>(`${moduleId}.results.json`) : null;
+    oracle ??= readShipped<JobFramesOracle>('job-frames.oracle.json');
+    return withAgreedFrames(readShipped<TelegramTable>(`${moduleId}.telegrams.json`), oracle, results);
+}
+let oracle: JobFramesOracle | null = null;

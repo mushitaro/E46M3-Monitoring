@@ -276,6 +276,24 @@ export const MONITORING_TOOLS = {
             },
         }),
     },
+    monitoring_read: {
+        scope: 'read',
+        description:
+            "Read one job of the module on the screen and return what its own SGBD job says the answer means: its values with units, and its status. Sends only a read: every frame is the one the job's own code builds and EdiabasLib builds alike (one frame, several in order, or a KWP-shaped frame on the DSC MK60), and each is checked to read before it goes. While the car moves it goes where the owner's table lets that read go while moving; otherwise the car is measured stationary just before it is sent. A read that takes values runs with one whole set the answer lists: call without values to get the sets. No bytes come back, and values that carry the VIN are left out. A job that drives something is monitoring_actuate's.",
+        inputSchema: obj(
+            {
+                module: MODULE,
+                job: str('The job id from monitoring_catalog.'),
+                values: {
+                    type: 'array',
+                    items: { type: 'string' },
+                    maxItems: 16,
+                    description: 'For a read that takes values: one whole set, in the job\'s order, from the sets the answer lists.',
+                },
+            },
+            ['module', 'job'],
+        ),
+    },
     monitoring_stage: {
         scope: 'control',
         description:

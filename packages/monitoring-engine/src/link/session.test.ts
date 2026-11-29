@@ -84,7 +84,9 @@ describe.skipIf(!HAVE_SHIPPED_DATA)('a LinkSession on the practice car', () => {
             ] },
                 { module: m => modules.get(m) ?? null, ledger: () => EMPTY_LEDGER, onSample: () => { if (++count === 4) s.stopLog(); } });
             expect(run?.judges, s.lastError() ?? '').toMatchObject([{ pass: true, n: 4 }, { pass: true, n: 4 }]);
-        }
+        },
+        // The first loads the module tables, each checked against EdiabasLib's frames as it loads.
+        30_000,
     );
 
     it('identifies the practice SSG with its own gearbox target and records voltage and gear', async () => {

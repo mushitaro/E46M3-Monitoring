@@ -154,9 +154,12 @@ def build(mid, sgbd, names, optional=()):
         last, tables = reach(dec, start, end)
         # A drive job whose tables the dump lacks is left out (it stays shown, not run), rather than
         # failing the module's reads with it.
-        if name in optional and any(t.upper() not in all_tables for t in tables):
+        # A read whose code names a table its SGBD does not have (DSC MK60's FS_LESEN_DETAIL: PCodeTexte) is
+        # carried: the app's run of it stops where EDIABAS's would, at that table, and only frames it built
+        # alike with EdiabasLib are sent.
+        if name in optional and name not in READS.get(mid, ()) and any(t.upper() not in all_tables for t in tables):
             continue
-        used |= {t.upper() for t in tables}
+        used |= {t.upper() for t in tables if t.upper() in all_tables or name not in READS.get(mid, ())}
         out_jobs[name] = {"base": start, "bytes": last - start,
                           "code": base64.b64encode(dec[start:last]).decode("ascii"),
                           "tables": sorted(t.upper() for t in tables)}
@@ -261,6 +264,32 @@ def all_jobs():
         sg, names = out.get(mid, (tel["sgbd"], []))
         out[mid] = (sg, names + [n for n in drive if n not in names])
         DRIVE[mid] = set(drive) - set(names)
+    # Every job that reads (運営者の計画 2026-11-29、PR 2): a read goes only as the frame its own code builds
+    # and EdiabasLib builds alike (packages/monitoring-engine/src/runGate.ts), and its answer is read by the
+    # job itself, so its code is carried. The same reads as policy.ts natureOf: a read-class job whose name
+    # does not write, and a read filed under coding, identity or programming whose name reads. The fault read
+    # of the MSS54 and of the modules of a car that is not an M3 stays as it is (their own decoder and the
+    # layouts EDIABAS checked).
+    for f in sorted(os.listdir(OUT)):
+        if not f.endswith(".jobs.json"):
+            continue
+        mid = f[: -len(".jobs.json")]
+        tel_path = os.path.join(OUT, f"{mid}.telegrams.json")
+        if not os.path.exists(tel_path):
+            continue
+        tel = json.load(open(tel_path, encoding="utf-8"))
+        cat = json.load(open(os.path.join(OUT, f), encoding="utf-8"))
+        reads = [
+            j["id"] for j in cat["jobs"]
+            if is_read(j) and not (j["id"] == FAULT_JOB and mid in skip)
+        ]
+        if not reads:
+            continue
+        sg, names = out.get(mid, (tel["sgbd"], []))
+        added = [n for n in reads if n not in names]
+        out[mid] = (sg, names + added)
+        DRIVE[mid] = DRIVE.get(mid, set()) | set(added)
+        READS[mid] = set(added)
     # Catalog-only operations have no result program in the application data.
     from sgbd.read_stage import REPLAYED_READS
     for mid, reads in REPLAYED_READS.items():
@@ -280,10 +309,23 @@ def all_jobs():
 
 
 DRIVE: dict = {}
+READS: dict = {}
 
 
 # The same rule as packages/monitoring-engine/src/policy.ts: a name that writes is a write, whatever else it says.
 WRITES = re.compile(r"SCHREIBEN|^WRITE_|_WRITE_|CODIER|FLASH|BAUDRATE|PRUEFSTEMPEL|ZIF_BACKUP|SET_EDIC|NAVDVDPIN")
+
+
+READ_WRITES = re.compile(r"SCHREIBEN|^WRITE_|_WRITE_")
+FILED_AWAY = ("coding", "identity", "programming", "unclassified")
+
+
+def is_read(j) -> bool:
+    """A job policy.ts natureOf calls a read, by its class and name."""
+    jid, cls = j["id"], j.get("class")
+    if cls == "read" and not READ_WRITES.search(jid):
+        return True
+    return cls in FILED_AWAY and bool(re.search(r"_LESEN|LESEN_|^STATUS_", jid)) and not WRITES.search(jid)
 
 
 if __name__ == "__main__":

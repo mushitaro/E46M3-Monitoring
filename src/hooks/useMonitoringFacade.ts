@@ -33,7 +33,7 @@ import type { ChannelId } from '@tsunagi/ds2-mss54';
 import { listLocal } from '@/lib/sync/sessionStore';
 import type { Mode, Tab } from '@/lib/tabs';
 import type { ProbeSessions } from '@/views/probe/useProbeSessions';
-import { PROCEDURE_PREFIX, bestTelegram, decisionFor, loadTelegrams, telegramOfAgreed, type CatalogJob } from '@tsunagi/monitoring-engine';
+import { PROCEDURE_PREFIX, agreedCases, agreedFrame, bestTelegram, decisionFor, isReadNature, isVinResult, loadTelegrams, readFramesOf, telegramOfAgreed, type AgreedFrame, type CatalogJob } from '@tsunagi/monitoring-engine';
 import { assistantPick, loadChoices } from '@/lib/agreedChoices';
 import { LAUNCHER_QUERY, deviceLabel, isHeadUnit, type DeviceKind } from '@/hooks/useAssistantBridge';
 import type { Datalog } from '@/views/datalog/useDatalog';
@@ -738,6 +738,71 @@ export function useMonitoringFacade(input: {
             };
         },
 
+        read: async ({ module, job: jobId, values }) => {
+            if (module !== ecuId) {
+                return refusal('route', `The screen is on ${moduleName(ecuId)}. Put ${moduleName(module)} on it first (monitoring_module).`, `monitoring_module ${module}, then ask again.`);
+            }
+            const job = catalog?.jobs.find((j) => j.id === jobId);
+            if (!job || !catalog) return refusal('route', `${jobId} is not a job of ${moduleName(module)}.`, `monitoring_catalog ${module} lists its jobs.`);
+            // A read, by the owner's table's nature of it; a job that drives something is started elsewhere.
+            // A job the app answers itself (INFO: nothing is sent) is read here whatever its nature.
+            const own = job.args.length ? null : bestTelegram(await loadTelegrams(module), job.id);
+            if (!own?.local && !isReadNature(decisionFor(module, job, catalog.group, values).nature))
+                return refusal('route', `${job.id} does not only read: it is started with monitoring_actuate, after the owner's OK.`, 'monitoring_actuate, after reading back what it does.');
+            const unconfirmed = input.variantUnconfirmed(module);
+            if (unconfirmed) return refusal('S5', unconfirmed, VARIANT_NEXT);
+            if (link.lineLost) return refusal('state', 'The line is lost (the module stopped answering): nothing is read until it is back.', 'Wait for the line to come back (monitoring_status), or reconnect with monitoring_connect.');
+            if (link.state !== 'connected') return refusal('state', `The link is ${link.state}; a read goes from connected and idle.`, LINK_NEXT);
+            // A read that takes values runs with one whole set its own code and EdiabasLib build alike.
+            let agreed: AgreedFrame | undefined;
+            if (job.args.length > 0) {
+                const sets = await agreedCases(module, catalog.address, job.id);
+                if (!values?.length)
+                    return {
+                        ...(sets.length
+                            ? refusal('route', `${job.id} takes values: pass one whole set as values.`, 'Pass one of sets as values.')
+                            : refusal('S4', `${job.id} takes values, and no set is built alike by its own code and EdiabasLib.`)),
+                        sets: sets.slice(0, 40).map((c) => c.args),
+                        setsCount: sets.length,
+                    };
+                const r = await agreedFrame(module, catalog.address, job.id, values);
+                if (!r.ok) return { ...refusal('S4', `${job.id} with ${values.join(', ')}: ${r.why}`), sets: sets.slice(0, 40).map((c) => c.args), setsCount: sets.length };
+                agreed = r.frame;
+            }
+            const telegram = agreed ? telegramOfAgreed(agreed) : own;
+            const v = mayRun(job, telegram, ledger, { moduleId: module, motion: link.motion, group: catalog.group, ...(agreed ? { args: values, agreed } : {}) });
+            if (!v.allowed) return { ...gateRefusal(v.reason), refused: v.reason };
+            // Read by its name, but its frame is not a read: its place is provisional, so it goes as a drive
+            // does, parked and read back first (運営者の計画 2026-11-29、仮の置き場).
+            if (v.actuation)
+                return {
+                    ...refusal('route', `${job.id} is read by its name, but its frame does not carry a read control byte: it goes parked, read back first, after the owner's OK.`, 'Read back what it sends, wait for the OK, then monitoring_actuate.'),
+                    readBack: readBackOf(module, job, values),
+                };
+            const r = await link.runRead(job.id, v.telegram.hex, v.requires, undefined, readFramesOf(v));
+            if (!r) {
+                const ns = link.lastNotSent();
+                return ns
+                    ? { ...refusal(NOT_SENT_STOP[ns.reason], notSentSentence(ns)), job: job.id, why: ns.reason, measured: ns.measured }
+                    : { ...refusal('state', link.lastError() ?? 'Not read: the link refused or the module did not answer.', 'monitoring_status says the link’s state; ask again once it answers.'), job: job.id };
+            }
+            const all = r.decoded?.values ?? [];
+            const kept = all.filter((x) => !isVinResult(x.name));
+            return {
+                read: true,
+                job: job.id,
+                name: job.en,
+                ...(agreed ? { values } : {}),
+                mode: link.mode,
+                at: new Date(r.at).toISOString(),
+                status: r.decoded?.status ?? null,
+                results: kept.map((x) => ({ name: x.name, value: x.value, unit: x.unit })),
+                ...(kept.length < all.length ? { withheld: all.filter((x) => isVinResult(x.name)).map((x) => x.name), withheldWhy: 'They carry the VIN, which never leaves the tab.' } : {}),
+                ...(v.local ? { sent: false, sentWhy: 'It sends nothing: its own code answered from the SGBD file.' } : {}),
+                ...(r.decoded ? { provenance: 'sgbd-job' } : { provenance: null, note: 'Its own SGBD code is not carried, so the answer is not read here; the screen shows it.' }),
+            };
+        },
+
         actuate: async ({ module, job: jobId, phase, ownerSaid, values, query }) => {
             if (module !== ecuId) {
                 return refusal('route', `The screen is on ${moduleName(ecuId)}. Put ${moduleName(module)} on it first (monitoring_module).`, `monitoring_module ${module}, then ask again.`);
@@ -749,7 +814,8 @@ export function useMonitoringFacade(input: {
                 return refusal('route', `${job.id} is started as a procedure: monitoring_procedure with its program number (monitoring_catalog lists the procedures).`, 'monitoring_procedure with its program number.');
             // The owner's table first, before any value (IJ F08): a write is refused as a write, an item
             // kept for a person on the screen is put there for them.
-            const table = tableRefusal(module, job, catalog?.group);
+            // A read goes on to the gate: one whose frame is not a read is started here, read back first.
+            const table = tableRefusal(module, job, catalog?.group, undefined, true);
             if (table) {
                 const staged = table.screen ? await stageOnScreen(module, job) : false;
                 return { ...mayRefusal(table), ...(staged ? { staged: true } : {}) };
@@ -768,7 +834,7 @@ export function useMonitoringFacade(input: {
             if (!pick.ok) return { ...(pick.stop === 'S4' ? refusal('S4', pick.reason) : refusal('route', pick.reason, 'Read back the set meant, wait for the OK, and pass it as values.')), ...(pick.sets ? setsAnswer(module, job, pick.sets, query, values) : {}), readBack: readBackOf(module, job) };
             const { runPhase, choice } = pick;
             const args = choice?.start.args;
-            const may = assistantMayStart(module, job, catalog?.group, link.motion, ownerSaid, args);
+            const may = assistantMayStart(module, job, catalog?.group, link.motion, ownerSaid, args, true);
             if (!may.ok) {
                 const staged = may.screen ? await stageOnScreen(module, job) : false;
                 return { ...mayRefusal(may), ...(staged ? { staged: true } : {}), readBack: readBackOf(module, job, args) };
@@ -787,6 +853,7 @@ export function useMonitoringFacade(input: {
                 ...(choice ? { args, agreed: choice.start } : {}),
             });
             if (!v.allowed) return { ...gateRefusal(v.reason), refused: v.reason, readBack: readBackOf(module, job, args) };
+            if (!v.actuation) return refusal('route', `${job.id} reads; it is read with the read tools (monitoring_read and the rest), not started.`, `monitoring_read ${job.id}.`);
             // Everything the app decides has passed: the job's row is put on the screen with its set, so
             // the owner sees it measured and started there — or, if the car refuses at the wire, why.
             input.pickSet(module, job.id, args ?? null);

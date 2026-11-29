@@ -83,11 +83,28 @@ WRITES = re.compile(r"SCHREIBEN|^WRITE_|_WRITE_|CODIER|FLASH|BAUDRATE|PRUEFSTEMP
 DRIVE_CLASSES = ("test", "calibration", "unclassified", "protocol")
 # What a job reads is run too (2026-11-29): the gate opens a read as it opens a drive, by the frame both build.
 READ_CLASSES = ("read", "identity")
+# A read by policy.ts natureOf, whatever its name says beside (STATUS_CODIER_CHECKSUMME, PRUEFSTEMPEL_LESEN read):
+# a read-class job whose name does not write, and a read filed under coding, identity or programming.
+READ_WRITES = re.compile(r"SCHREIBEN|^WRITE_|_WRITE_")
+FILED_AWAY = ("coding", "identity", "programming", "unclassified")
+
+
+def is_read(j) -> bool:
+    jid, cls = j["id"], j.get("class")
+    if cls == "read" and not READ_WRITES.search(jid):
+        return True
+    return cls in FILED_AWAY and bool(re.search(r"_LESEN|LESEN_|^STATUS_", jid)) and not WRITES.search(jid)
+
+
 MAX_CHOICE_COMBOS = 600
-MAX_SENDS = 16
+# A job that reads block after block (a manufacturer data read, a fault list) sends more: JOB_FRAMES_MAX_SENDS raises it.
+MAX_SENDS = int(os.environ.get("JOB_FRAMES_MAX_SENDS", "16"))
 WORKERS = int(os.environ.get("JOB_FRAMES_WORKERS", str(os.cpu_count() or 4)))
 # --changed: only the jobs not run yet, or whose values to try have changed since.
 CHANGED_ONLY = "--changed" in sys.argv
+# A run that stopped part way (the machine went away) starts again from its progress file: the jobs it had
+# written are kept, the rest run again.
+RESUME = "--resume" in sys.argv
 
 # A spread over each numeric type. The ends of the type are in it, so a range the app opens is bounded
 # by values EdiabasLib was run with.
@@ -368,7 +385,7 @@ def jobs_of(mid: str) -> tuple[dict, list[dict]]:
     cat = json.load(open(os.path.join(OUT, f"{mid}.jobs.json"), encoding="utf-8"))
     # Compare native telemetry in the same simulator as the other jobs. A shared
     # scraped telegram cannot identify which MS43 status block to read.
-    jobs = [j for j in cat["jobs"] if not WRITES.search(j["id"]) and j.get("class") in DRIVE_CLASSES + READ_CLASSES]
+    jobs = [j for j in cat["jobs"] if is_read(j) or (not WRITES.search(j["id"]) and j.get("class") in DRIVE_CLASSES + READ_CLASSES)]
     return cat, jobs
 
 
@@ -377,6 +394,10 @@ def main(only: set[str], selected: set[str]) -> None:
     dest = os.path.join(OUT, "job-frames.oracle.json")
     data = json.load(open(dest, encoding="utf-8")) if os.path.exists(dest) else {"schema": 2, "jobs": {}}
     data["schema"] = 2
+    progress = dest + ".progress"
+    kept = set(open(progress, encoding="utf-8").read().split()) if RESUME and os.path.exists(progress) else set()
+    if not RESUME and os.path.exists(progress):
+        os.remove(progress)
     work: list[tuple[str, dict, dict, list[str], list[list[str]], list[list[str]]]] = []
     for m in idx["modules"]:
         mid = m["id"]
@@ -396,6 +417,8 @@ def main(only: set[str], selected: set[str]) -> None:
             values = [v for _, v in tried]
             cases = cases_of(kinds, values)
             key = f"{mid}:{j['id']}"
+            if key in kept and key in data["jobs"]:
+                continue
             if CHANGED_ONLY and key in data["jobs"] and data["jobs"][key].get("values") == values and data["jobs"][key].get("kinds") == kinds:
                 continue
             if cases is None:
@@ -412,20 +435,27 @@ def main(only: set[str], selected: set[str]) -> None:
         for key, m, opt, kinds, values, cases in work:
             job = key.split(":", 1)[1]
             futures[key] = (kinds, values, m, [ex.submit(trace, m["sgbd"], m["address"], opt["kwp"], job, a) for a in cases])
+        written: list[str] = []
         for n, (key, (kinds, values, m, fs)) in enumerate(futures.items(), 1):
             results = [f.result() for f in fs]
             data["jobs"][key] = {"sgbd": m["sgbd"], "kinds": kinds, "values": values, "cases": results}
             done += len(fs)
             print(f"  [{done}/{total}] {key}: {len(results)} cases, {sum(1 for c in results if c['sends'])} with sends", flush=True)
             # A long run keeps what it has: the next one with --changed starts where this one stopped.
-            if n % 200 == 0:
+            written.append(key)
+            if n % 100 == 0:
                 write(dest, data)
+                with open(progress, "a", encoding="utf-8") as fh:
+                    fh.write("\n".join(written) + "\n")
+                written = []
     data["generatedAt"] = _dt.datetime.now(_dt.timezone.utc).isoformat(timespec="seconds")
     data["how"] = ("each job run by EdiabasLib in simulation (SgbdDump --exec) with the values shown; "
                    "IDENT answered as the group file assigns, everything else with a bare positive answer, "
                    "or, where that ended the job early, a fuller one (answerMode: long, ident); "
                    "sends (checksum included) and the answers given, recorded from EdiabasLib's trace, in order")
     write(dest, data)
+    if os.path.exists(progress):
+        os.remove(progress)
     print(f"wrote {dest}: {len(data['jobs'])} jobs")
 
 

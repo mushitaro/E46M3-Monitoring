@@ -10,7 +10,7 @@
   "envField",
   "vocabulary"
  ],
- "total": 11931,
+ "total": 11867,
  "modules": {
   "alc_ds2": {
    "argComment": 1
@@ -51,7 +51,6 @@
    "desc": 66,
    "envField": 6,
    "faultText": 359,
-   "label": 1,
    "resultComment": 158
   },
   "d50m47b1": {
@@ -59,7 +58,6 @@
    "desc": 68,
    "envField": 8,
    "faultText": 498,
-   "label": 1,
    "resultComment": 157
   },
   "d50m57a1": {
@@ -67,7 +65,6 @@
    "desc": 64,
    "envField": 6,
    "faultText": 432,
-   "label": 1,
    "resultComment": 158
   },
   "d50m57e1": {
@@ -75,7 +72,6 @@
    "desc": 68,
    "envField": 8,
    "faultText": 498,
-   "label": 1,
    "resultComment": 158
   },
   "dde30ds0": {
@@ -83,14 +79,13 @@
    "desc": 119,
    "envField": 1,
    "faultText": 37,
-   "label": 5,
    "resultComment": 36
   },
   "dde40kw0": {
    "argComment": 59,
    "desc": 188,
    "faultText": 49,
-   "label": 22,
+   "label": 1,
    "resultComment": 131
   },
   "dde50k47": {
@@ -98,7 +93,6 @@
    "desc": 49,
    "envField": 4,
    "faultText": 337,
-   "label": 2,
    "resultComment": 132
   },
   "dsc_e46": {
@@ -122,7 +116,6 @@
    "desc": 4,
    "envField": 1,
    "faultText": 1,
-   "label": 2,
    "resultComment": 30
   },
   "ews3": {
@@ -138,7 +131,6 @@
    "argComment": 3,
    "desc": 8,
    "faultText": 12,
-   "label": 1,
    "resultComment": 11
   },
   "gs20": {
@@ -189,7 +181,6 @@
    "desc": 124,
    "envField": 19,
    "faultText": 285,
-   "label": 4,
    "resultComment": 508
   },
   "me9k_ng4": {
@@ -197,7 +188,6 @@
    "desc": 117,
    "envField": 19,
    "faultText": 285,
-   "label": 5,
    "resultComment": 511
   },
   "me9n45": {
@@ -205,7 +195,6 @@
    "desc": 185,
    "envField": 28,
    "faultText": 167,
-   "label": 5,
    "resultComment": 752
   },
   "mev9n46": {
@@ -213,7 +202,6 @@
    "desc": 176,
    "envField": 28,
    "faultText": 278,
-   "label": 5,
    "resultComment": 704
   },
   "mev9n46l": {
@@ -221,7 +209,6 @@
    "desc": 186,
    "envField": 36,
    "faultText": 189,
-   "label": 5,
    "resultComment": 752
   },
   "mrs3": {
@@ -232,7 +219,6 @@
   },
   "ms420ds0": {
    "desc": 4,
-   "label": 2,
    "resultComment": 1
   },
   "ms430ds0": {
@@ -250,7 +236,6 @@
    "desc": 1,
    "envField": 8,
    "faultText": 39,
-   "label": 1,
    "resultComment": 1,
    "vocabulary": 20
   },
@@ -318,14 +303,12 @@
   "zke5": {
    "desc": 1,
    "faultText": 23,
-   "label": 1,
    "resultComment": 1
   },
   "zke5_s12": {
    "argComment": 1,
    "desc": 1,
    "faultText": 27,
-   "label": 1,
    "resultComment": 1
   }
  }

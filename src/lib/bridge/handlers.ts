@@ -48,8 +48,18 @@ import { capabilitiesNow } from './capabilities';
  * module's SGBD code ships (lib/sgbd/results). What went on the wire is what the assistant reasons
  * from; a count of outcomes alone could not say which frame a module refused.
  */
+/**
+ * The last `n` exchanges of a run, and the last of every step that is not among them: a step whose read
+ * sends many frames (SMG II's own FS_LESEN sends 16) must not push the other steps' answers out of view.
+ * In the order they happened.
+ */
 function recentExchanges(xs: readonly ProbeExchange[], n = 12) {
-    return xs.slice(-n).map((x) => ({
+    const keep = new Set<number>();
+    for (let i = Math.max(0, xs.length - n); i < xs.length; i++) keep.add(i);
+    const lastOfStep = new Map<number, number>();
+    xs.forEach((x, i) => lastOfStep.set(x.step, i));
+    for (const i of lastOfStep.values()) keep.add(i);
+    return [...keep].sort((a, b) => a - b).map((i) => xs[i]).map((x) => ({
         t: Math.round(x.t * 10) / 10,
         step: x.step,
         module: x.module,
@@ -75,6 +85,14 @@ export interface TabFacade {
     newId(): string;
     /** The tab now, without the CO-WORK line (added here). */
     status(): Record<string, unknown>;
+    /**
+     * The job rows a tab shows (lib/rows), as the screen draws them: the tab on the screen under the
+     * screen's filter, or the tab and filter asked. `unchanged` when nothing differs from the rows this
+     * call returned last (the weight check: what has not changed is not sent again), unless `full`.
+     */
+    rows?(ask: { tab?: string; filter?: string; offset?: number; full?: boolean }): Record<string, unknown> | null;
+    /** Put a filter on the screen's job rows (MAIN's head); '' clears it. */
+    filter?(text: string): void;
     /** The module in session, or — with no module named and a scan kept — every module. `fresh` is
      *  what a refresh just read, which the screen's state may not hold yet. */
     faults(module: string | undefined, fresh?: FreshFaults): unknown;
@@ -92,6 +110,8 @@ export interface TabFacade {
     display(tab: Tab): void;
     /** LIST or VISU, the window that shares the screen with HUB below 900. */
     pane(pane: 'list' | 'visu'): void;
+    /** Read one job of the module on the screen through the gate: its values as its own SGBD reads them, no bytes. */
+    read(q: { module: string; job: string; values?: string[] }): Promise<unknown>;
     stage(module: string, job: string): Promise<unknown>;
     /**
      * Start a job the owner's table opens to the assistant (policy `who: 'ai'`), after the owner's OK:
@@ -283,7 +303,7 @@ export function bridgeHandlers(f: TabFacade): Record<MonitoringToolName, Handler
     };
 
     return {
-        monitoring_status: async () => {
+        monitoring_status: async (args = {}) => {
             let cowork: string | null = null;
             let session: string | null = null;
             try {
@@ -294,9 +314,15 @@ export function bridgeHandlers(f: TabFacade): Record<MonitoringToolName, Handler
                 /* no record yet */
             }
             const board = session ? boardLine(await f.board(session).catch(() => ({ record: session!, parts: [], seq: 0 }))) : [];
-            // What the board's picture shows, as drawn: the screen's own choice, numbers and all.
+            const ask = {
+                tab: optText(args.tab),
+                filter: typeof args.filter === 'string' ? args.filter : undefined,
+                offset: typeof args.offset === 'number' ? Math.max(0, Math.round(args.offset)) : undefined,
+                full: args.full === true,
+            };
+            // What the board's picture shows, as drawn: the screen's own choice, numbers and all (#16).
             const shown = f.picture?.() ?? null;
-            return { ...f.status(), mode: f.mode(), cowork, session, board, ...(shown ? { shown } : {}) };
+            return { ...f.status(), mode: f.mode(), cowork, session, board, ...(shown ? { shown } : {}), rows: f.rows ? f.rows(ask) : null };
         },
 
         monitoring_faults: async (args) => {
@@ -545,8 +571,12 @@ export function bridgeHandlers(f: TabFacade): Record<MonitoringToolName, Handler
         monitoring_display: async (args) => {
             const pane = args.pane;
             if (pane !== undefined && pane !== 'list' && pane !== 'visu') throw new Error('pane must be list or visu');
-            if (args.show === undefined && pane === undefined) throw new Error(`say show (${TABS.join(', ')}), pane (list, visu), or both`);
-            const out: { shown?: Tab; pane?: 'list' | 'visu' } = {};
+            if (args.show === undefined && pane === undefined && typeof args.filter !== 'string') throw new Error(`say show (${TABS.join(', ')}), pane (list, visu), filter, or more than one`);
+            const out: { shown?: Tab; pane?: 'list' | 'visu'; filter?: string } = {};
+            if (typeof args.filter === 'string' && f.filter) {
+                f.filter(args.filter.slice(0, 80));
+                out.filter = args.filter.slice(0, 80);
+            }
             if (args.show !== undefined) {
                 const tab = args.show as Tab;
                 if (!TABS.includes(tab)) throw new Error(`show must be one of ${TABS.join(', ')}`);
@@ -559,6 +589,13 @@ export function bridgeHandlers(f: TabFacade): Record<MonitoringToolName, Handler
             }
             return out;
         },
+
+        monitoring_read: async (args) =>
+            f.read({
+                module: text(args.module, 'module'),
+                job: text(args.job, 'job'),
+                values: Array.isArray(args.values) ? args.values.map((v) => String(v)) : undefined,
+            }),
 
         monitoring_stage: async (args) => f.stage(text(args.module, 'module'), text(args.job, 'job')),
 

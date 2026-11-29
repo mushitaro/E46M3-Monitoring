@@ -9,10 +9,13 @@ import {
     bestTelegram,
     configureEcuData,
     fetchEcuDataFromPage,
+    isVinResult,
+    jobReturnsVin,
     kombiIdentData,
     mayActuate,
     moduleProtocol,
     practiceCar,
+    readFramesOf,
     resetPracticeCar,
     setPracticeAnswers,
     telegramOfAgreed,
@@ -74,6 +77,8 @@ describe.skipIf(!HAVE)('the build practises every item the owner’s table runs'
 
         const failed: string[] = [];
         let practised = 0;
+        let reads = 0;
+        let vinReads = 0;
         const byModule = Map.groupBy(items, (i) => i.module);
         for (const [moduleId, its] of byModule) {
             const m = index.modules.find((x) => x.id === moduleId)!;
@@ -85,7 +90,17 @@ describe.skipIf(!HAVE)('the build practises every item the owner’s table runs'
                 const model = Object.values(practiceFleet.models).find((row) => row.module === moduleId);
                 practiceCar.idents = model && m.address === 0x12 ? { ...NON_M3_IDENTS, 0x12: model.ident } : { ...NON_M3_IDENTS };
             }
-            const table = withAgreedFrames(telegrams.get(moduleId)!, oracle, results.get(moduleId) ?? null);
+            // The module answers its IDENT as EdiabasLib's run of this SGBD was answered (as the group file
+            // assigns it): a job whose later frames are built from that answer (the cluster's coding reads
+            // take their address from it) then builds what EdiabasLib built, and a module the practice car
+            // does not otherwise carry (DWS, the fuel pump, the headlamp range) is identified as itself. The
+            // DME keeps the practice car's own: its IDENT is what says which car this is.
+            const identCase = oracle.jobs[`${moduleId}:IDENT`]?.cases[0];
+            const common = [m.address, 0x04, 0x00, m.address ^ 0x04].map((b) => b.toString(16).padStart(2, '0')).join(' ');
+            const at = identCase?.sends.indexOf(common) ?? -1;
+            const answer = at >= 0 ? identCase?.answers?.[at]?.split(' ').map((h) => parseInt(h, 16)) : undefined;
+            if (answer && answer[2] === 0xa0 && m.address !== 0x12) practiceCar.idents = { ...practiceCar.idents, [m.address]: { data: answer.slice(3, -1) } };
+            const table = withAgreedFrames(telegrams.get(moduleId)!, oracle, results.get(moduleId) ?? null, profiles.get(moduleId)!.jobs);
             const s = new LinkSession({ target: moduleProtocol(moduleId, m.address, table), onPracticed: () => practised++ });
             await s.connect('practice');
             const jobs = profiles.get(moduleId)!.jobs as CatalogJob[];
@@ -97,6 +112,37 @@ describe.skipIf(!HAVE)('the build practises every item the owner’s table runs'
                 const v = mayActuate(job, tel, EMPTY_LEDGER, { moduleId, mode: 'practice', motion: 'parked', group: m.group, ...(choice ? { args: choice.start.args, agreed: choice.start } : {}) });
                 if (!v.allowed) {
                     failed.push(`${moduleId}.${job.id}: the practice gate refused (${v.reason})`);
+                    continue;
+                }
+                // A read (2026-11-29): sent as the screen and monitoring_read send it, every frame the job's
+                // own code builds checked against the ones EdiabasLib sent, and read by the job itself.
+                if (!v.actuation) {
+                    const logAt = s.getSnapshot().log.length;
+                    const r = await s.runRead(job.id, v.telegram.hex, v.requires, undefined, readFramesOf(v));
+                    const want = item.frames ?? [];
+                    // EdiabasLib's own run of the job, answered as the practice car answers, ended in an error
+                    // (its code reads further than a bare answer holds): the job's
+                    // own code ending the same way here is the same job, not a refusal. The gate let it go.
+                    const ediabasFailed = !/OKAY/.test(oracle.jobs[`${moduleId}:${job.id}`]?.cases[0]?.jobStatus ?? 'OKAY');
+                    const jobEnded = /read past the end/.test(s.lastError() ?? '');
+                    if (!r && ediabasFailed && jobEnded) reads++;
+                    else if (!r) failed.push(`${moduleId}.${job.id}: the read was not sent (${s.lastError() ?? 'no answer'})`);
+                    else if (v.local) {
+                        // It sends nothing: the job's own code answered from the SGBD file (INFO and its kind).
+                        if (r.request !== '') failed.push(`${moduleId}.${job.id}: answered locally, but sent ${r.request}`);
+                        else reads++;
+                    } else if (r.request.split(' | ')[0] !== want[0]) failed.push(`${moduleId}.${job.id}: sent ${r.request}, not ${want.join(' | ')}`);
+                    else reads++;
+                    // A job that returns the VIN (T4): its answer bytes stay out of the result, the `>_` log and
+                    // what is recorded; the screen gets the VIN's last seven characters.
+                    if (r && jobReturnsVin(job)) {
+                        vinReads++;
+                        if (r.response !== '' || s.getSnapshot().lastRun?.response) failed.push(`${moduleId}.${job.id}: returns the VIN, but its answer bytes were kept`);
+                        const long = (r.decoded?.values ?? []).filter((x) => isVinResult(x.name) && String(x.value).length > 7);
+                        if (long.length) failed.push(`${moduleId}.${job.id}: shows more of the VIN than its last seven characters (${long.map((x) => x.name).join(', ')})`);
+                        const rx = s.getSnapshot().log.slice(logAt).filter((l) => l.kind === 'rx' && /^[0-9a-f]{2}( [0-9a-f]{2}){4,}$/.test(l.text));
+                        if (rx.length) failed.push(`${moduleId}.${job.id}: returns the VIN, but its answer went to the >_ log`);
+                    }
                     continue;
                 }
                 practiceCar.engineRunning = v.actuation?.engine !== 'off';
@@ -165,6 +211,8 @@ describe.skipIf(!HAVE)('the build practises every item the owner’s table runs'
 
         expect(items.length).toBeGreaterThan(700);
         expect(failed.slice(0, 40)).toEqual([]);
-        expect(practised).toBeGreaterThanOrEqual(items.length);
+        expect(practised + reads).toBeGreaterThanOrEqual(items.length);
+        // The reads that return the VIN were among them, and none kept it (T4).
+        expect(vinReads).toBeGreaterThan(0);
     });
 });

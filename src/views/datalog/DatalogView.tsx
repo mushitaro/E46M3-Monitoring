@@ -31,7 +31,8 @@ import {
 } from "../../lib/datalogRun";
 import { Awaiting } from "../../views/shared/Awaiting";
 import type { LiveSample, ModuleChannelInfo } from '@tsunagi/monitoring-engine';
-import type { DatalogSegment } from '../../lib/datalogRun';
+import { channelModules, type DatalogSegment } from '../../lib/datalogRun';
+import { JobRows, type JobRowsProps } from '../../components/JobRows';
 
 export interface DatalogInstrument {
   /** The identified non-M DME’s engine speed channel for a capture comparison. */
@@ -74,10 +75,13 @@ export function DatalogView({
   datalog,
   plan = null,
   mss54 = true,
+  jobRows,
 }: {
   datalog: Datalog;
   plan?: DatalogPlan | null;
   mss54?: boolean;
+  /** The module's reads as rows (lib/rows), the same the assistant reads. */
+  jobRows?: JobRowsProps | null;
 }) {
   const { t } = useLang();
   const look = useLook(datalog);
@@ -100,6 +104,11 @@ export function DatalogView({
             value={last ? clockOf(last.time) : "—"}
           />
         </div>
+        {/* Per second, and over how many modules: each module more is asked in turn on the same K-line
+            (audit M9). Kept as a line even before a recording, so nothing below it moves. */}
+        <p className="mt-1 text-[11px] text-slate-500" data-datalog-rate="">
+          {t.datalog_rate(datalog.rateHz ? datalog.rateHz.toFixed(1) : "—", channelModules(datalog.selected))}
+        </p>
         {/* Reserved: the gear line and the export note keep their height
                     whether or not they have anything to say. */}
         <p className="mt-2 min-h-[16px] truncate text-[11px] leading-relaxed text-slate-500">
@@ -165,6 +174,9 @@ export function DatalogView({
         onToggle={datalog.toggle}
       />}
       {datalog.moduleInfos.length > 0 && <OtherModules datalog={datalog} />}
+      {/* The module's reads, one row a job (lib/surface): READ reads it now, while moving too where the
+          gate says so. Recording keeps choosing results as channels above (module:JOB:RESULT). */}
+      {jobRows && <JobRows tab="datalog" {...jobRows} />}
     </Pane>
   );
 }

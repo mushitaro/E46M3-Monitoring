@@ -30,13 +30,19 @@ import { plansNotKept } from '@/lib/sync/investigations';
 import { needsSync, sessionLabel, summarise } from '@tsunagi/monitoring-engine';
 import { expiresAt } from '@tsunagi/monitoring-engine';
 import { channelsForJob, datalogSummary, describeChannels, findChannels, momentOf, selectionCost, unknownChannels } from '@/lib/datalogQuery';
-import { segmentStats } from '@/lib/datalogRun';
+import { channelModules, segmentStats } from '@/lib/datalogRun';
+import { isJobTab, rowsOn, tabCounts, type ModuleRows } from '@/lib/rows';
+
+/** Rows a status sends at a time; the rest by offset. */
+const ROWS_PAGE = 80;
+/** The rows each page's last status sent, by its link. */
+const LAST_ROWS = new WeakMap<object, string>();
 import { planBlockReads } from '@tsunagi/ds2-mss54';
 import type { ChannelId } from '@tsunagi/ds2-mss54';
 import { listLocal } from '@/lib/sync/sessionStore';
 import type { Mode, Tab } from '@/lib/tabs';
 import type { ProbeSessions } from '@/views/probe/useProbeSessions';
-import { PROCEDURE_PREFIX, bestTelegram, decisionFor, loadTelegrams, telegramOfAgreed, type CatalogJob } from '@tsunagi/monitoring-engine';
+import { PROCEDURE_PREFIX, agreedCases, agreedFrame, bestTelegram, decisionFor, isReadNature, isVinResult, loadTelegrams, readFramesOf, telegramOfAgreed, type AgreedFrame, type CatalogJob, type Telegram } from '@tsunagi/monitoring-engine';
 import { assistantPick, loadChoices } from '@/lib/agreedChoices';
 import { LAUNCHER_QUERY, deviceLabel, isHeadUnit, type DeviceKind } from '@/hooks/useAssistantBridge';
 import type { Datalog } from '@/views/datalog/useDatalog';
@@ -51,7 +57,8 @@ import type { Stopped } from '@/lib/arming';
 import type { LeftRunning } from '@/hooks/useActuatorArming';
 import { partName, partTable } from '@/lib/partName';
 import { notSentSentence } from '@/lib/notSentText';
-import { isOn } from '@/lib/jobSurface';
+import { placeOf } from '@/lib/surface';
+import type { CrashSummary } from '@/lib/crashRecord';
 import type { ProcedureEnd } from '@/lib/procedureEnd';
 import { procedureAsJob } from '@/views/service/ServiceView';
 import type { Smg2Workflows } from '@/lib/smg2Workflows';
@@ -232,8 +239,14 @@ export function useMonitoringFacade(input: {
     leftRunning: readonly LeftRunning[];
     /** How the last procedure ended (views/service/WizardDialog), or null. */
     lastProcedure: ProcedureEnd | null;
+    /** 落ちた記録 (lib/crashRecord): the pages before this one that died without closing, and this page's weight. */
+    crashes?: () => CrashSummary;
+    /** The job rows the screen draws (lib/rows, page.tsx), its filter, and the language it shows them in. */
+    jobRows?: { all: ModuleRows | null; filter: string; setFilter: (text: string) => void; lang: 'ja' | 'en' };
 }): TabFacade {
     const { link, ecuId, ecuIndex, catalog, target, ledger, datalog, sessions, probe, tab } = input;
+    // The rows the last status sent (per link, so per page), so the next sends them only if they changed.
+    const lastRows = { get current() { return LAST_ROWS.get(link) ?? null; }, set current(v: string | null) { if (v === null) LAST_ROWS.delete(link); else LAST_ROWS.set(link, v); } };
     const moduleName = (id: string) => ecuIndex?.modules.find((m) => m.id === id)?.name_en ?? id;
     const running = probe.progress !== null;
 
@@ -404,8 +417,10 @@ export function useMonitoringFacade(input: {
     };
 
     /** What the assistant reads back before a job starts: the part in the owner's words, how long, and what it needs (SC07, F34). */
-    const readBackOf = (module: string, job: CatalogJob, args?: readonly string[]) => {
-        const terms = actuationTerms(job, decisionFor(module, job, catalog?.group, args));
+    const readBackOf = (module: string, job: CatalogJob, args?: readonly string[], telegram?: Telegram | null) => {
+        const terms = actuationTerms(job, decisionFor(module, job, catalog?.group, args), telegram, module);
+        // What else it sends to another module's address (D1), from its own frames.
+        const others = terms.others ?? [];
         const hold = operationFor(job).kind === 'hold' && !!operationFor(job).stopJob;
         const part = partName(module, job, args, input.workflows);
         const seconds = hold ? terms.timeoutS : null;
@@ -418,7 +433,10 @@ export function useMonitoringFacade(input: {
                 (seconds ? `${seconds} 秒動かします。` : '一度動かします。') +
                 `停車中、電圧 ${MIN_RUN_VOLTAGE} V 以上が前提です` +
                 (terms.engine === 'off' ? '（エンジン停止）' : terms.engine === 'run' ? '（エンジン始動）' : '') +
-                '。いいですか？',
+                '。' +
+                others.map((o) => `${o.part.ja}（0x${o.address.toString(16).toUpperCase().padStart(2, '0')}）にも ${o.frames.length} 通送ります。`).join('') +
+                'いいですか？',
+            ...(others.length ? { alsoTo: others.map((o) => ({ address: `0x${o.address.toString(16).padStart(2, '0')}`, part: o.part.en, partJa: o.part.ja, onlyIfIdentSays: o.modules, frames: o.frames })) } : {}),
         };
     };
 
@@ -508,7 +526,15 @@ export function useMonitoringFacade(input: {
             // An M3 is a car whose 0x12 said MSS54DS0; on any other, '?' addresses get their IDENT only.
             variants: Object.fromEntries([...link.fitment.values()].map((f) => [`0x${f.address.toString(16).toUpperCase().padStart(2, '0')}`, f.sgbd ?? (f.answer === null ? 'silent' : '?')])),
             recording: (link.state === 'logging' || datalog.isRunning()) && !running,
-            datalog: { selected: datalog.current(), samples: datalog.snapshot().samples.length, segments: datalog.snapshot().segments.length },
+            datalog: {
+                selected: datalog.current(),
+                samples: datalog.snapshot().samples.length,
+                segments: datalog.snapshot().segments.length,
+                // As the screen says it: per second over the running segment, and how many modules are asked
+                // in turn on the line (audit M9).
+                perSecond: datalog.rateHz ? Math.round(datalog.rateHz * 10) / 10 : null,
+                modules: channelModules(datalog.current()),
+            },
             probe: running
                 ? { running: true, ...probe.progress }
                 : { running: false, planReady: probe.available ? { v: probe.available.v, purpose: probe.available.purpose } : null },
@@ -537,6 +563,9 @@ export function useMonitoringFacade(input: {
                   }
                 : {}),
             lastProcedure: input.lastProcedure ?? null,
+            // Pages of this app that died without closing (the tab killed, the browser crashed, out of
+            // memory), found as the next one opened: what was running, by kind and job name. No bytes.
+            crashes: input.crashes ? input.crashes() : null,
             scan: link.scanProgress
                 ? { running: true, ...link.scanProgress }
                 : link.scan
@@ -631,7 +660,7 @@ export function useMonitoringFacade(input: {
                         ...(runWith(module, j) ? { runWith: runWith(module, j) } : {}),
                         ledger: rec ? { status: rec.status, observations: rec.observations ?? 0, practiced: rec.practiced ?? 0 } : null,
                         ...(named.length ? { parts: named } : {}),
-                        ...(drives && module === ecuId ? { readBack: readBackOf(module, j as CatalogJob) } : {}),
+                        ...(drives && module === ecuId ? { readBack: readBackOf(module, j as CatalogJob, undefined, bestTelegram(table, j.id)) } : {}),
                     };
                 });
             // SMG II's procedures are not SGBD jobs (one job, TESTPRG_STARTEN, with a program number):
@@ -715,6 +744,41 @@ export function useMonitoringFacade(input: {
         },
 
         display: (next) => input.changeTab(next),
+        filter: (text) => input.jobRows?.setFilter(text),
+        rows: (ask) => {
+            const jr = input.jobRows;
+            if (!jr) return null;
+            const which = ask.tab && isJobTab(ask.tab) ? ask.tab : isJobTab(tab) ? tab : null;
+            if (!which) return { tab: null, note: 'The screen is not on a job tab (memory, startup and probe hold no job rows). Ask with tab to read one.' };
+            const filter = ask.filter ?? jr.filter;
+            const list = rowsOn(jr.all, which, filter);
+            const counts = tabCounts(jr.all, filter);
+            const offset = ask.offset ?? 0;
+            const page = list.slice(offset, offset + ROWS_PAGE).map((r) => ({
+                job: r.job,
+                name: jr.lang === 'en' ? r.name.en : r.name.ja,
+                part: r.part,
+                when: r.when,
+                ...(r.stop ? { stop: r.stop } : {}),
+                ...(r.reason ? { reason: en.runBlock[r.reason] } : {}),
+                ...(r.risk !== 'low' ? { risk: r.risk } : {}),
+            }));
+            const head = {
+                module: jr.all?.module ?? ecuId,
+                tab: which,
+                onScreen: which === tab && filter === jr.filter,
+                filter,
+                count: counts[which],
+                counts,
+                hidden: jr.all?.hidden ?? null,
+            };
+            // What has not changed since the last answer is not sent again (the weight check).
+            const key = JSON.stringify([head, offset, page]);
+            const asked = ask.tab !== undefined || ask.filter !== undefined || ask.offset !== undefined || ask.full;
+            if (!asked && key === lastRows.current) return { ...head, unchanged: true };
+            lastRows.current = key;
+            return { ...head, list: page, next: offset + ROWS_PAGE < list.length ? offset + ROWS_PAGE : null };
+        },
         pane: (next) => input.showPane(next),
 
         stage: async (module, jobId) => {
@@ -723,16 +787,86 @@ export function useMonitoringFacade(input: {
             }
             const job = catalog?.jobs.find((j) => j.id === jobId);
             if (!job) return { staged: false, reason: `${jobId} is not a job of ${moduleName(module)}.` };
+            const table = await loadTelegrams(module);
+            // On its own tab (lib/surface): the row is where a person presses it.
+            const place = placeOf(module, job, { group: catalog?.group, telegram: bestTelegram(table, job.id) });
+            if (place.tab === null) return { staged: false, reason: `${job.id} has no row on the screen (${place.hidden === 'write' ? 'a write' : place.hidden === 'safety' ? 'a safety device' : place.hidden === 'withheld' ? 'the immobiliser sync, withheld by the owner' : 'the app’s own traffic'}).` };
             input.selectJob(job);
-            input.changeTab('service');
-            const v = mayRun(job, bestTelegram(await loadTelegrams(module), job.id), ledger, { moduleId: module, motion: link.motion });
+            input.changeTab(place.tab);
+            const v = mayRun(job, bestTelegram(table, job.id), ledger, { moduleId: module, motion: link.motion });
             return {
                 staged: true,
+                tab: place.tab,
                 job: job.id,
                 name: job.en,
                 preconditions: job.preconditions,
                 runsOnScreen: v.allowed ? 'The screen may run it, when a person presses it, parked.' : null,
                 reason: v.allowed ? null : en.runBlock[v.reason],
+            };
+        },
+
+        read: async ({ module, job: jobId, values }) => {
+            if (module !== ecuId) {
+                return refusal('route', `The screen is on ${moduleName(ecuId)}. Put ${moduleName(module)} on it first (monitoring_module).`, `monitoring_module ${module}, then ask again.`);
+            }
+            const job = catalog?.jobs.find((j) => j.id === jobId);
+            if (!job || !catalog) return refusal('route', `${jobId} is not a job of ${moduleName(module)}.`, `monitoring_catalog ${module} lists its jobs.`);
+            // A read, by the owner's table's nature of it; a job that drives something is started elsewhere.
+            // A job the app answers itself (INFO: nothing is sent) is read here whatever its nature.
+            const own = job.args.length ? null : bestTelegram(await loadTelegrams(module), job.id);
+            if (!own?.local && !isReadNature(decisionFor(module, job, catalog.group, values).nature))
+                return refusal('route', `${job.id} does not only read: it is started with monitoring_actuate, after the owner's OK.`, 'monitoring_actuate, after reading back what it does.');
+            const unconfirmed = input.variantUnconfirmed(module);
+            if (unconfirmed) return refusal('S5', unconfirmed, VARIANT_NEXT);
+            if (link.lineLost) return refusal('state', 'The line is lost (the module stopped answering): nothing is read until it is back.', 'Wait for the line to come back (monitoring_status), or reconnect with monitoring_connect.');
+            if (link.state !== 'connected') return refusal('state', `The link is ${link.state}; a read goes from connected and idle.`, LINK_NEXT);
+            // A read that takes values runs with one whole set its own code and EdiabasLib build alike.
+            let agreed: AgreedFrame | undefined;
+            if (job.args.length > 0) {
+                const sets = await agreedCases(module, catalog.address, job.id);
+                if (!values?.length)
+                    return {
+                        ...(sets.length
+                            ? refusal('route', `${job.id} takes values: pass one whole set as values.`, 'Pass one of sets as values.')
+                            : refusal('S4', `${job.id} takes values, and no set is built alike by its own code and EdiabasLib.`)),
+                        sets: sets.slice(0, 40).map((c) => c.args),
+                        setsCount: sets.length,
+                    };
+                const r = await agreedFrame(module, catalog.address, job.id, values);
+                if (!r.ok) return { ...refusal('S4', `${job.id} with ${values.join(', ')}: ${r.why}`), sets: sets.slice(0, 40).map((c) => c.args), setsCount: sets.length };
+                agreed = r.frame;
+            }
+            const telegram = agreed ? telegramOfAgreed(agreed) : own;
+            const v = mayRun(job, telegram, ledger, { moduleId: module, motion: link.motion, group: catalog.group, ...(agreed ? { args: values, agreed } : {}) });
+            if (!v.allowed) return { ...gateRefusal(v.reason), refused: v.reason };
+            // Read by its name, but its frame is not a read: its place is provisional, so it goes as a drive
+            // does, parked and read back first (運営者の計画 2026-11-29、仮の置き場).
+            if (v.actuation)
+                return {
+                    ...refusal('route', `${job.id} is read by its name, but its frame does not carry a read control byte: it goes parked, read back first, after the owner's OK.`, 'Read back what it sends, wait for the OK, then monitoring_actuate.'),
+                    readBack: readBackOf(module, job, values, telegram),
+                };
+            const r = await link.runRead(job.id, v.telegram.hex, v.requires, undefined, readFramesOf(v));
+            if (!r) {
+                const ns = link.lastNotSent();
+                return ns
+                    ? { ...refusal(NOT_SENT_STOP[ns.reason], notSentSentence(ns)), job: job.id, why: ns.reason, measured: ns.measured }
+                    : { ...refusal('state', link.lastError() ?? 'Not read: the link refused or the module did not answer.', 'monitoring_status says the link’s state; ask again once it answers.'), job: job.id };
+            }
+            const all = r.decoded?.values ?? [];
+            const kept = all.filter((x) => !isVinResult(x.name));
+            return {
+                read: true,
+                job: job.id,
+                name: job.en,
+                ...(agreed ? { values } : {}),
+                mode: link.mode,
+                at: new Date(r.at).toISOString(),
+                status: r.decoded?.status ?? null,
+                results: kept.map((x) => ({ name: x.name, value: x.value, unit: x.unit })),
+                ...(kept.length < all.length ? { withheld: all.filter((x) => isVinResult(x.name)).map((x) => x.name), withheldWhy: 'They carry the VIN, which never leaves the tab.' } : {}),
+                ...(v.local ? { sent: false, sentWhy: 'It sends nothing: its own code answered from the SGBD file.' } : {}),
+                ...(r.decoded ? { provenance: 'sgbd-job' } : { provenance: null, note: 'Its own SGBD code is not carried, so the answer is not read here; the screen shows it.' }),
             };
         },
 
@@ -747,7 +881,8 @@ export function useMonitoringFacade(input: {
                 return refusal('route', `${job.id} is started as a procedure: monitoring_procedure with its program number (monitoring_catalog lists the procedures).`, 'monitoring_procedure with its program number.');
             // The owner's table first, before any value (IJ F08): a write is refused as a write, an item
             // kept for a person on the screen is put there for them.
-            const table = tableRefusal(module, job, catalog?.group);
+            // A read goes on to the gate: one whose frame is not a read is started here, read back first.
+            const table = tableRefusal(module, job, catalog?.group, undefined, true);
             if (table) {
                 const staged = table.screen ? await stageOnScreen(module, job) : false;
                 return { ...mayRefusal(table), ...(staged ? { staged: true } : {}) };
@@ -766,7 +901,7 @@ export function useMonitoringFacade(input: {
             if (!pick.ok) return { ...(pick.stop === 'S4' ? refusal('S4', pick.reason) : refusal('route', pick.reason, 'Read back the set meant, wait for the OK, and pass it as values.')), ...(pick.sets ? setsAnswer(module, job, pick.sets, query, values) : {}), readBack: readBackOf(module, job) };
             const { runPhase, choice } = pick;
             const args = choice?.start.args;
-            const may = assistantMayStart(module, job, catalog?.group, link.motion, ownerSaid, args);
+            const may = assistantMayStart(module, job, catalog?.group, link.motion, ownerSaid, args, true);
             if (!may.ok) {
                 const staged = may.screen ? await stageOnScreen(module, job) : false;
                 return { ...mayRefusal(may), ...(staged ? { staged: true } : {}), readBack: readBackOf(module, job, args) };
@@ -784,12 +919,13 @@ export function useMonitoringFacade(input: {
                 group: catalog?.group,
                 ...(choice ? { args, agreed: choice.start } : {}),
             });
-            if (!v.allowed) return { ...gateRefusal(v.reason), refused: v.reason, readBack: readBackOf(module, job, args) };
+            if (!v.allowed) return { ...gateRefusal(v.reason), refused: v.reason, readBack: readBackOf(module, job, args, choice ? telegramOfAgreed(choice.start) : bestTelegram(telegrams, job.id)) };
+            if (!v.actuation) return refusal('route', `${job.id} reads; it is read with the read tools (monitoring_read and the rest), not started.`, `monitoring_read ${job.id}.`);
             // Everything the app decides has passed: the job's row is put on the screen with its set, so
             // the owner sees it measured and started there — or, if the car refuses at the wire, why.
             input.pickSet(module, job.id, args ?? null);
             input.selectJob(job);
-            if (isOn('actuator')(job)) input.changeTab('actuator');
+            if (placeOf(module, job, { group: catalog?.group, telegram: bestTelegram(telegrams, job.id) }).tab === 'actuator') input.changeTab('actuator');
             const r = await startActuation({
                 moduleId: module,
                 job,
@@ -831,6 +967,7 @@ export function useMonitoringFacade(input: {
                 stopsByItselfAfterS: r.timeoutS,
                 ownerSaid,
                 reason: null,
+                ...(v.actuation.others?.length ? { alsoSentTo: v.actuation.others.map((o) => ({ address: `0x${o.address.toString(16).padStart(2, '0')}`, part: o.part.en, partJa: o.part.ja })) } : {}),
                 ...(r.armed
                     ? { say: `${part.ja}を動かしました。${r.timeoutS} 秒で止まります。` }
                     : { say: `${part.ja}に一度送りました。モジュールが答え、自分で終えます。`, note: 'Sent once: the job ends by itself in the module (its SGBD gives no stop), so nothing stays on and there is no STOP.' }),

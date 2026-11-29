@@ -14,7 +14,7 @@ const index = read<EcuIndex>('index.json');
 
 type TelegramTable = { jobs: Record<string, { hex: string; cmd: number; confidence: string }[]> };
 
-const tel = (hex: string): Telegram => ({ hex, cmd: 0, confidence: 'single' } as Telegram);
+const tel = (hex: string): Telegram => ({ hex, cmd: 0, confidence: 'single', basis: 'agreed' } as Telegram);
 const shaky = (hex: string): Telegram => ({ hex, cmd: 0, confidence: 'shared' } as Telegram);
 
 // 12 05 0c … — SET_IO_STATUS. The actuator control byte, and the one that must
@@ -35,11 +35,12 @@ describe('a vehicle gets exactly what mayRun says, and nothing else', () => {
         }
     });
 
-    it('refuses an actuator control byte even when everything else lines up', () => {
+    // A read whose frame carries an actuator control byte goes as a drive goes (運営者の計画 2026-11-29、仮の置き場):
+    // parked, with its terms and permit, and never on a moving car.
+    it('sends a read with an actuator control byte only as a drive: parked, with its terms', () => {
         const read = mss54.jobs.find((j) => j.class === 'read' && j.args.length === 0)!;
-        const v = mayActuate(read, ACTUATE, EMPTY_LEDGER, { moduleId: 'mss54', mode: 'vehicle', motion: 'parked' });
-        expect(v.allowed).toBe(false);
-        if (!v.allowed) expect(v.reason).toBe('run_block_controlWrites');
+        expect(mayActuate(read, ACTUATE, EMPTY_LEDGER, { moduleId: 'mss54', mode: 'vehicle', motion: 'parked' })).toMatchObject({ allowed: true, requires: 'parked', actuation: { provisional: true } });
+        expect(mayActuate(read, ACTUATE, EMPTY_LEDGER, { moduleId: 'mss54', mode: 'vehicle', motion: 'moving' })).toEqual({ allowed: false, reason: 'run_block_moving' });
     });
 });
 
@@ -97,7 +98,7 @@ describe('PRACTICE opens the actuator surface, with three refusals kept', () => 
                 if (j.class !== 'test') continue;
                 const es = tels.jobs[j.id] ?? [];
                 if (es.length !== 1 || es[0].confidence !== 'single') continue;
-                const t = { hex: es[0].hex, cmd: es[0].cmd, confidence: 'single' } as Telegram;
+                const t = { hex: es[0].hex, cmd: es[0].cmd, confidence: 'single', basis: 'agreed' } as Telegram;
                 if (mayActuate(j, t, EMPTY_LEDGER, { moduleId: m.id, mode: 'practice', motion: 'parked' }).allowed) n++;
             }
         }

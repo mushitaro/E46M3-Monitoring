@@ -67,6 +67,8 @@ import { whyNotSendable } from '../actuationGate.ts';
 import type { ReadRecord } from '../investigation/readRecord.ts';
 import { moduleProtocol, type ModuleProtocol } from '../moduleProtocol.ts';
 import { loadEcuCatalog } from '../ecuCatalog.ts';
+import { jobReturnsVin, withoutVin } from '../vin.ts';
+import { otherAddressFor, otherAddressesOf } from '../otherAddress.ts';
 import { bestTelegram, loadTelegrams } from '../telegrams.ts';
 import { PracticePort, setPracticeAnswers } from '../practiceEcu.ts';
 import { loadJobFramesOracle, type JobFramesOracle } from '../sgbd/agreedFrame.ts';
@@ -81,7 +83,7 @@ import { runScan, type ScanRun, type ScanTarget } from '../probe/scan.ts';
 import { CLUSTER_VIN_UNVERIFIED } from '../clusterVin.ts';
 import { EMPTY_IDENTITY, loadIdentity, type Identity } from '../identity.ts';
 import { NO_FAULT_LAYOUTS, decodeByLayout, loadFaultLayouts, type FaultLayouts } from '../faultLayouts.ts';
-import { answerFrame, decodeFaultRead, decodeRead, telemetryValues, loadSgbdResults, type DecodedRead, type SgbdFaultRead, type SgbdResultsTable } from '../sgbd/results.ts';
+import { answerFrame, decodeFaultRead, decodeRead, foldResults, telemetryValues, loadSgbdResults, type DecodedRead, type SgbdFaultRead, type SgbdResultsTable } from '../sgbd/results.ts';
 import { hasFaultJob, readFaultsByJob, type JobFaultRead } from '../sgbd/faultRead.ts';
 import { decisionFor } from '../policy.ts';
 import type { CatalogJob } from '../ecuCatalog.ts';
@@ -90,7 +92,7 @@ import { exchangeMeasurement, nativeMeasurement, validMeasurement, type NativeMe
 import { moduleLogGate, moduleLogValues, type ModuleLogRead } from '../sgbd/logChannels.ts';
 import { DME_ADDRESS, commonIdent, fittedFrom, frameVerdict, isCommonIdent, isM3, kwpIdentityGroup, mayModuleBeSent, ruleFor, type Fitment, type Fitted } from '../variants.ts';
 import type { Ledger } from '../ledger.ts';
-import { mayRun, clearFaultsCommand, isReadOnlyControl, permitCovers, telegramBytes, type ActuationPermit, type SendRequirement } from '../runGate.ts';
+import { mayRun, clearFaultsCommand, frameReadsInJob, readerOf, isReadOnlyControl, permitCovers, readFramesOf, telegramBytes, type ActuationPermit, type ReadFrames, type SendRequirement } from '../runGate.ts';
 import { isReadNature, natureOf, MIN_RUN_VOLTAGE } from '../policy.ts';
 import { NotSentError, notSentOf, type NotSent } from './notSent.ts';
 import {
@@ -453,6 +455,7 @@ export class LinkSession {
     }
 
     private update(patch: Partial<LinkSnapshot>): void {
+        if (this.vinJob && patch.lastRun) patch = { ...patch, lastRun: withoutVin(patch.lastRun) };
         let changed = false;
         for (const k of Object.keys(patch) as (keyof LinkSnapshot)[]) {
             if (!Object.is(patch[k], this.snap[k])) {
@@ -465,7 +468,15 @@ export class LinkSession {
         for (const l of [...this.listeners]) l();
     }
 
+    /**
+     * The job being sent returns the VIN (vin.ts `jobReturnsVin`): while it runs, no answer byte reaches
+     * the `>_` log, the ledger, CO-WORK or the record, and its answer keeps only the VIN's last seven
+     * characters (運営者の計画 2026-11-29、VIN). The VIN never leaves the tab.
+     */
+    private vinJob: string | null = null;
+
     private readonly append = (kind: CommsLogLine['kind'], text: string): void => {
+        if (this.vinJob && kind === 'rx' && /^[0-9a-f]{2}( [0-9a-f]{2})*$/i.test(text.trim())) text = `${text.trim().split(/\s+/).length} bytes (they carry the VIN: kept in the tab)`;
         const line = { t: appNow(), kind, text };
         const next = this.logLines.concat(line);
         if (next.length > LOG_CAPACITY) next.splice(0, next.length - LOG_CAPACITY);
@@ -1343,8 +1354,8 @@ export class LinkSession {
      * re-checks the frame anyway — a function that transmits should not take
      * "somebody upstream checked" on trust.
      */
-    readonly runRead = (jobId: string, hex: string, requires: SendRequirement = 'parked', permit?: ActuationPermit) =>
-        this.run(`Run ${jobId}`, (link) => this.sendJob(link, this.session(link).target, jobId, hex, requires, permit));
+    readonly runRead = (jobId: string, hex: string, requires: SendRequirement = 'parked', permit?: ActuationPermit, read?: ReadFrames) =>
+        this.run(`Run ${jobId}`, (link) => this.sendJob(link, this.session(link).target, jobId, hex, requires, permit, read));
 
     /** Read a catalogued job on the module this link actually scanned, without reopening the cable. */
     readonly readFittedJob = (moduleId: string, address: number, jobId: string, ledger: () => Ledger) =>
@@ -1374,14 +1385,36 @@ export class LinkSession {
             const verdict = mayRun(job, frame, ledger(), { moduleId, motion: this.snap.motion, group: profile.group });
             if (!verdict.allowed || !frame || this.link !== link || (this.scanLink === link ? this.snap.scan : null) !== scan || this.fitmentNow.get(address) !== currentIdentity || this.snap.lineLost)
                 throw new Error('この接続で実行できる読み取りではありません');
-            return this.sendJob(link, moduleProtocol(moduleId, address, table), jobId, frame.hex, verdict.requires);
+            return this.sendJob(link, moduleProtocol(moduleId, address, table), jobId, frame.hex, verdict.requires, undefined, readFramesOf(verdict));
         });
 
-    private async sendJob(link: Ds2Link, target: ModuleProtocol, jobId: string, hex: string, requires: SendRequirement, permit?: ActuationPermit) {
+    private async sendJob(link: Ds2Link, target: ModuleProtocol, jobId: string, hex: string, requires: SendRequirement, permit?: ActuationPermit, read?: ReadFrames): Promise<JobRunResult> {
+        const vin = await loadEcuCatalog(target.moduleId)
+            .then((p) => jobReturnsVin(p.jobs.find((j) => j.id === jobId) ?? {}))
+            .catch(() => false);
+        if (!vin) return this.sendJobAs(link, target, jobId, hex, requires, permit, read);
+        this.vinJob = `${target.moduleId}:${jobId}`;
+        try {
+            return withoutVin(await this.sendJobAs(link, target, jobId, hex, requires, permit, read));
+        } finally {
+            this.vinJob = null;
+        }
+    }
+
+    private async sendJobAs(link: Ds2Link, target: ModuleProtocol, jobId: string, hex: string, requires: SendRequirement, permit?: ActuationPermit, read?: ReadFrames): Promise<JobRunResult> {
         const to = link.to(target.address);
+        // A job that sends nothing is answered by its own code here (runGate: `local`).
+        if (!permit && read?.local) return this.answerLocally(target.moduleId, jobId);
         // A job that sends several frames, and anything that drives a KWP-on-DS2 module, runs as
         // its own code runs (`runByCode`): each frame it builds goes only if the permit names it.
         if (permit && (target.kwp || (permit.sequence?.length ?? 0) > 1)) return this.runByCode(link, jobId, hex, permit);
+        // A read that sends several frames, or any read of a KWP-on-DS2 module, likewise: each frame its
+        // code builds goes only if it is the next of the frames the gate opened, and a read (2026-11-29).
+        if (!permit && (target.kwp || (read?.sequence?.length ?? 0) > 1 || (read?.args?.length ?? 0) > 0)) return this.readByCode(link, jobId, hex, requires, read);
+        // A job whose own frame goes to another module's address (otherAddress, D1) likewise: the link
+        // asks that address who it is before the frame goes there.
+        const first = telegramBytes(hex);
+        if (first && first[0] !== target.address && otherAddressFor(target.moduleId, first[0])) return permit ? this.runByCode(link, jobId, hex, permit) : this.readByCode(link, jobId, hex, requires, read);
         // Otherwise a KWP-on-DS2 module is sent its identity and its fault read, and nothing else:
         // the catalogue path builds DS2 frames, which this module would read as something else.
         if (target.kwp) refuse(`${jobId}: ${target.moduleId} speaks KWP2000-shaped frames; only its identity, its fault read and what the owner's table opens are built for it.`);
@@ -1461,7 +1494,7 @@ export class LinkSession {
                     moduleId: target.moduleId,
                     jobId,
                     telegram: hex,
-                    response: result.response,
+                    response: this.vinJob ? '' : result.response,
                     at: new Date(result.at).toISOString(),
                     ecuIdent: this.target.moduleId === target.moduleId && this.target.address === target.address ? this.identNow?.hex : undefined,
                 });
@@ -1508,14 +1541,21 @@ export class LinkSession {
                 padAnswers: this.modeNow === 'practice',
                 maxSends: 16,
                 exchange: async (req) => {
-                    const built = finishFrame(req, target.address);
+                    const built = finishFrame(req, target.address, otherAddressesOf(target.moduleId));
                     if (!built.ok) throw new Error(`${jobId}: ${built.why}`);
                     const i = sent.length;
                     if (built.hex !== frames[i] && !(i >= frames.length && sent.includes(built.hex))) {
                         throw new NotSentError(jobId, 'permission', `frame ${i + 1}: the job would send ${built.hex}, not ${frames[i] ?? 'more than it was compared with'}`);
                     }
+                    // A frame to another module's address (D1): there only when its IDENT says the module listed.
+                    const other = built.bytes[0] !== target.address && built.bytes[0] !== 0xb8 ? await this.otherFor(link, target.moduleId, built.bytes[0], jobId) : null;
                     sent.push(built.hex);
-                    this.append('tx', `${jobId} [${i + 1}/${frames.length}]: ${built.hex}`);
+                    this.append('tx', `${jobId} [${i + 1}/${frames.length}]: ${built.hex}${other ? ` (to ${other.module} at 0x${built.bytes[0].toString(16).padStart(2, '0')})` : ''}`);
+                    if (other) {
+                        const f = await this.readFrame(link.to(built.bytes[0]), other.module, jobId, built.bytes[2], built.bytes.slice(3, built.bytes.length - 1));
+                        this.append('rx', `${f.payload.length} bytes (${other.module})`);
+                        return answerFrame(f.address, f.controlOrStatus, f.payload);
+                    }
                     if (transport) {
                         const f = kwpFrameOf(built.hex, `${jobId} (its own code)`);
                         if (!f) throw new Error(`${jobId}: ${built.hex} is not a KWP-on-DS2 frame`);
@@ -1548,8 +1588,174 @@ export class LinkSession {
         return result;
     }
 
+    /**
+     * A job that sends nothing (INFO and its kind): its own code runs here and answers from the SGBD
+     * file's tables. A frame it tried to build would not go: the run would stop there.
+     */
+    private async answerLocally(moduleId: string, jobId: string): Promise<JobRunResult> {
+        const table = await loadSgbdResults(moduleId);
+        const code = table?.jobs[jobId];
+        if (!table || !code) throw new Error(`${jobId}: its code is not carried, so it cannot be answered here`);
+        const run = await runSgbdJobLive(
+            { code: Uint8Array.from(atob(code.code), (c) => c.charCodeAt(0)), base: code.base },
+            {
+                args: [],
+                tables: table.tables as SgbdTables,
+                shm: initialShm(table),
+                maxSends: 0,
+                exchange: async () => {
+                    throw new NotSentError(jobId, 'permission', 'it was compared sending nothing');
+                },
+            },
+        );
+        if (run.stopped) throw new Error(`${jobId}: ${run.stopped.reason}`);
+        this.append('info', `${jobId}: answered by its own code, nothing sent`);
+        const decoded: DecodedRead = { ...foldResults(run.results), stopped: null, provenance: 'sgbd-job' };
+        const result: JobRunResult = { jobId, request: '', response: '', payloadLength: 0, at: appNow(), error: null, decoded };
+        this.update({ lastRun: result });
+        return result;
+    }
+
+    /** Addresses that answered the common IDENT the link sent them itself (otherAddress `askIdent`), per link. */
+    private answered = new WeakMap<Ds2Link, Set<number>>();
+
+    /** Send `address` the common IDENT once a link; whether it answered. Silence is asked again next time. */
+    private async answersIdent(link: Ds2Link, address: number): Promise<boolean> {
+        const seen = this.answered.get(link) ?? new Set<number>();
+        this.answered.set(link, seen);
+        if (seen.has(address)) return true;
+        const to = link.to(address);
+        this.append('tx', `IDENT ${toHex(commonIdent(address))} (is anything at ${hex2(address)})`);
+        try {
+            const frame = await to.exchangeWithRetry(0x00, new Uint8Array(0), { attempts: 2 });
+            this.noteRead(to, hex2(address), 'IDENT', 0x00, new Uint8Array(0), { frame });
+            seen.add(address);
+            this.append('rx', `${hex2(address)} answered its IDENT`);
+            return true;
+        } catch (e) {
+            this.noteRead(to, hex2(address), 'IDENT', 0x00, new Uint8Array(0), { error: e });
+            this.append('info', `${hex2(address)}: no answer to its IDENT`);
+            return false;
+        }
+    }
+
+    /**
+     * A frame of `moduleId`'s own job to another module's address (otherAddress, D1): sent there only
+     * when that address says it is a module the list names — by its IDENT where the address has a rule,
+     * as any module's frames (`clearFor`). The module that answers there, or a refusal (S5).
+     */
+    private async otherFor(link: Ds2Link, moduleId: string, address: number, jobId: string): Promise<{ module: string }> {
+        const o = otherAddressFor(moduleId, address) ?? refuse(`${jobId}: ${moduleId}'s job sends to 0x${address.toString(16)}, which is not listed for it; nothing is sent there`);
+        if (this.link !== link) refuse('The identified connection has changed.');
+        // Each module the list names, the one already identified there first: the first its IDENT allows.
+        const at = this.fitmentNow.get(address)?.moduleId;
+        let why: unknown = null;
+        for (const candidate of at && o.expect.includes(at) ? [at] : o.expect) {
+            try {
+                await this.clearFor(address, candidate);
+                // An address no rule tells apart (0x57 on an M3): its common IDENT must be answered on this
+                // connection, so the frame goes to a module that is there, not into the line.
+                if (!ruleFor(this.identity.rules, address) && (this.identity.identOk.has(address) ? (await this.identify(link, address)).answer === null : o.askIdent && !(await this.answersIdent(link, address)))) {
+                    refuse(`${jobId}: 0x${address.toString(16)} (the ${o.part.en}) did not answer its IDENT: nothing is sent there`);
+                }
+                return { module: this.fitmentNow.get(address)?.moduleId ?? candidate };
+            } catch (e) {
+                why = e;
+                if (this.link !== link) break;
+            }
+        }
+        throw why instanceof Error ? why : new Error(`${jobId}: 0x${address.toString(16)} is not the ${o.part.en} (${o.expect.join(', ')}): nothing is sent there`);
+    }
+
+    /**
+     * A read run as its own SGBD code runs: a read that sends several frames, a read with values, any
+     * read of a KWP-on-DS2 module. Each frame the job builds goes only if it is the next of the frames
+     * the gate opened (its own code and EdiabasLib build them alike, sgbd/agreedFrame), or one already
+     * sent asked again, and only if it reads (runGate.frameReadsInJob). The answer is read by the job itself.
+     */
+    private async readByCode(link: Ds2Link, jobId: string, hex: string, requires: SendRequirement, read?: ReadFrames): Promise<JobRunResult> {
+        const { target, to } = this.session(link);
+        const table = await loadSgbdResults(target.moduleId);
+        const code = table?.jobs[jobId];
+        if (!table || !code) throw new Error(`${jobId}: its code is not carried, so its frames cannot be built here`);
+        const frames = (read?.sequence?.length ? [...read.sequence] : [hex]).map((h) => h.trim().toLowerCase().replace(/\s+/g, ' '));
+        for (const f of frames) {
+            const b = telegramBytes(f);
+            const own = b && b[0] === (target.kwp ? 0xb8 : target.address);
+            if (!b || (!own && !otherAddressFor(target.moduleId, b[0])) || !frameReadsInJob(b, readerOf(b, target.moduleId))) throw new Error(`${jobId}: ${f} is not a read for ${target.moduleId}`);
+        }
+        const measured = await this.preflight(link, jobId, requires);
+        if (target.kwp) await this.clearFor(target.address, target.moduleId);
+        const transport = target.kwp ? (this.transport ?? refuse('No open transport.')) : null;
+        const sent: string[] = [];
+        let last: { answer: Uint8Array | null; payload: string; length: number } = { answer: null, payload: '', length: 0 };
+        const run = await runSgbdJobLive(
+            { code: Uint8Array.from(atob(code.code), (c) => c.charCodeAt(0)), base: code.base },
+            {
+                args: read?.args ?? [],
+                tables: table.tables as SgbdTables,
+                shm: initialShm(table),
+                padAnswers: this.modeNow === 'practice',
+                maxSends: 16,
+                exchange: async (req) => {
+                    const built = finishFrame(req, target.address, otherAddressesOf(target.moduleId));
+                    if (!built.ok) throw new Error(`${jobId}: ${built.why}`);
+                    const i = sent.length;
+                    if (built.hex !== frames[i] && !(i >= frames.length && sent.includes(built.hex))) {
+                        throw new NotSentError(jobId, 'permission', `frame ${i + 1}: the job would send ${built.hex}, not ${frames[i] ?? 'more than it was compared with'}`);
+                    }
+                    // A frame to another module's address (D1): there only when its IDENT says the module listed.
+                    const other = built.bytes[0] !== target.address && built.bytes[0] !== 0xb8 ? await this.otherFor(link, target.moduleId, built.bytes[0], jobId) : null;
+                    sent.push(built.hex);
+                    this.append('tx', `${jobId} [${i + 1}/${frames.length}]: ${built.hex}${other ? ` (to ${other.module} at 0x${built.bytes[0].toString(16).padStart(2, '0')})` : ''}`);
+                    if (other) {
+                        const f = await this.readFrame(link.to(built.bytes[0]), other.module, jobId, built.bytes[2], built.bytes.slice(3, built.bytes.length - 1));
+                        this.append('rx', `${f.payload.length} bytes (${other.module})`);
+                        return answerFrame(f.address, f.controlOrStatus, f.payload);
+                    }
+                    if (transport) {
+                        const f = kwpFrameOf(built.hex, `${jobId} (its own code)`);
+                        if (!f) throw new Error(`${jobId}: ${built.hex} is not a KWP-on-DS2 frame`);
+                        const answer = await link.withGate(() => kwpExchange(transport, f));
+                        this.append('rx', toHex(answer.bytes));
+                        last = { answer: answer.bytes, payload: toHex(answer.data), length: answer.data.length };
+                        return answer.bytes;
+                    }
+                    const f = await this.readFrame(to, target.moduleId, jobId, built.bytes[2], built.bytes.slice(3, built.bytes.length - 1));
+                    link.assertPositive(f, jobId);
+                    this.append('rx', `${f.payload.length} bytes`);
+                    const reply = answerFrame(f.address, f.controlOrStatus, f.payload);
+                    last = { answer: reply, payload: toHex(f.payload), length: f.payload.length };
+                    return reply;
+                },
+            },
+        );
+        if (run.stopped && sent.length === 0) throw new Error(`${jobId}: ${run.stopped.reason}`);
+        const failed = run.stopped && !/no answer|more than/.test(run.stopped.reason) ? run.stopped.reason : null;
+        if (failed) throw new Error(`${jobId}: ${failed}`);
+        const decoded: DecodedRead = { ...foldResults(run.results), stopped: run.stopped, provenance: 'sgbd-job' };
+        const result: JobRunResult = { jobId, request: sent.join(' | '), response: last.payload, payloadLength: last.length, at: appNow(), error: null, decoded };
+        this.update({ lastRun: result });
+        if (measured === 'parked' && this.modeNow === 'vehicle') {
+            try {
+                this.handlers.onObserved?.({
+                    moduleId: target.moduleId,
+                    jobId,
+                    telegram: result.request,
+                    response: this.vinJob ? '' : result.response,
+                    at: new Date(result.at).toISOString(),
+                    ecuIdent: this.target.moduleId === target.moduleId && this.target.address === target.address ? this.identNow?.hex : undefined,
+                });
+            } catch {
+                /* recording a fact must never fail the read it is about */
+            }
+        }
+        return result;
+    }
+
     /** A run of a job that drives something: PRACTICE's is practice, the car's is a record. */
     private noteRun(moduleId: string, jobId: string, kind: 'run' | 'follow' | 'stop', telegram: string, response: string | null, outcome: 'ok' | 'rejected' | 'failed', e: unknown) {
+        if (this.vinJob) response = null;
         // A procedure's status re-ask is the same run asked again: only its failures are news.
         if (kind === 'follow' && outcome === 'ok') return;
         const at = new Date(appNow()).toISOString();

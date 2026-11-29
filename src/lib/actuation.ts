@@ -106,9 +106,11 @@ export function tableRefusal(
     job: Pick<CatalogJob, 'id' | 'class'>,
     group: string | undefined,
     args?: readonly string[],
+    /** The caller asks the gate next, which starts a read whose frame is not a read (its place provisional) and sends a plain read to the read tools. */
+    readsAskTheGate = false,
 ): { reason: string; screen: boolean; stop: 'route' | 'S6' } | null {
     const d = decisionFor(moduleId, job, group, args);
-    if (isReadNature(d.nature)) return { reason: `${job.id} reads; it is read with the read tools (monitoring_read and the rest), not started.`, screen: false, stop: 'route' };
+    if (isReadNature(d.nature) && !readsAskTheGate) return { reason: `${job.id} reads; it is read with the read tools (monitoring_read and the rest), not started.`, screen: false, stop: 'route' };
     if (d.how === 'off') {
         // Said by what it is (MM02 F26): a safety device's deployment, a write — then the owner's rule.
         const what = d.nature === 'a_safety' ? `${job.id} deploys a safety device` : d.nature === 'w' ? `${job.id} writes to the module (coding, programming, identity or flash)` : null;
@@ -155,8 +157,9 @@ export function assistantMayStart(
     ownerSaid: string,
     /** The values chosen, for a job whose nature depends on one (SMG II's lamps against its valves). */
     args?: readonly string[],
+    readsAskTheGate = false,
 ): { ok: true } | { ok: false; reason: string; stop: 'route' | 'S1' | 'S3' | 'S6'; screen?: boolean } {
-    const table = tableRefusal(moduleId, job, group, args);
+    const table = tableRefusal(moduleId, job, group, args, readsAskTheGate);
     if (table) return { ok: false, reason: table.reason, stop: table.stop, ...(table.screen ? { screen: true } : {}) };
     if (motion === 'moving') return { ok: false, reason: 'The car is moving: the assistant only reads while it moves. Ask again parked.', stop: 'S1' };
     const words = notAnOk(ownerSaid);

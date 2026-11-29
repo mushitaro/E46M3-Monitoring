@@ -29,9 +29,9 @@
 |---|---|---|---|
 | S1 | 停車が要るものを、送る直前に測った車速が 0 でないとき・測れないとき | 走行中の油圧・変速機・ブレーキの作動 | `session.ts` の `preflightRun`、`vehicleState.ts` |
 | S2 | 電圧が 12 V 未満、または SGBD が言うエンジンの状態と違うとき | 作動中の電圧落ち、エンジン停止前提のテスト | 同上 |
-| S3 | 部品を動かす・消すものを、読み返して「いいよ」を聞く前 | 何が動くか・何が消えるかを人が知ってから | `assistantMayStart`、画面の確認 |
-| S4 | 電文を、そのモジュール自身の SGBD のコードが組めず、EdiabasLib とも一致しないとき | 誰も選んでいないバイトを送らない | `agreedFrame.ts`、`telegramIsCertain` |
-| S5 | そのアドレスにいるのが別のモジュールだと IDENT が言ったとき | 別のモジュールの電文を送らない | `variants.ts`、`setSendGuard` |
+| S3 | 部品を動かす・消すものを、読み返して「いいよ」を聞く前。名前は読むのに電文が読む形でないもの（仮の置き場、運営者の計画 2026-11-29）も同じ | 何が動くか・何が消えるかを人が知ってから | `assistantMayStart`、画面の確認、`mayRun` の `mayDrive` |
+| S4 | 電文を、そのモジュール自身の SGBD のコードが組めず、EdiabasLib とも一致しないとき。読むジョブも同じ（運営者の計画 2026-11-29。拾った字面だけでは送らない） | 誰も選んでいないバイトを送らない | `agreedFrame.ts`、`telegramIsCertain` |
+| S5 | そのアドレスにいるのが別のモジュールだと IDENT が言ったとき（ジョブが別のアドレスへ送るものは、そのアドレスが表のモジュールだと言わないか、IDENT に答えないとき） | 別のモジュールの電文を送らない | `variants.ts`、`setSendGuard`、`otherAddress.ts` |
 | S6 | 運営者の表で「出さない」（安全装置の展開・書き込み）、またはキルリストで取り下げたとき | 運営者の決定 | `policy.ts`、`ledger.ts` の `withdrawn` |
 | S7 | 一つ動いている間の二つ目 | 一度に一つ | `useActuatorArming` |
 
@@ -88,7 +88,7 @@
   SERVICE の止めのボタン（`src/app/page.tsx`）と DSC の油圧の止め（`src/components/DscHydraulics.tsx`）が、押せない
   ボタンにこの文を出している。
 - `run_block_notVerified`（`runGate.ts` の型と i18n）：どこからも返らない理由。消す。
-- SERVICE の各行の「実車未確認」：送れるかとは関係しない（`ServicePane.tsx` の `VerifiedBadge`）が、全行に出て止めの
+- SERVICE の各行の「実車未確認」：送れるかとは関係しない（旧 `ServicePane.tsx` の `VerifiedBadge`。2026-11-29 の PR 4 で行の部品に置き換え、札は無くなった）が、全行に出て止めの
   札に見える。実車で動かした回数があるときだけ出す形にする。
 - `ledger.ts` の冒頭（「書き込みの道は無い」）、`public/guide/faults.md` の「MK60 は PROBE の手順にまだ入れられない」
   （実行器は MK60 の故障読取を持つ）。

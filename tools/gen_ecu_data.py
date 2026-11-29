@@ -28,7 +28,7 @@ import re
 import sys
 
 sys.path.insert(0, os.path.dirname(__file__))
-from sgbd.read_stage import REPLAYED_READS
+from sgbd.read_stage import CATALOG_ONLY_BEYOND_REPLAY, REPLAYED_READS
 from sgbd import classify, model, specs                      # noqa: E402
 from sgbd.model import ROLE_TEXT, ROLE_UNIT, ROLE_VALUE      # noqa: E402
 from translate import authored, leftover_ratio, translate    # noqa: E402
@@ -734,7 +734,7 @@ def build(mid: str, m: dict, addrs: dict) -> dict:
             job["crossFieldConstraints"] = cross
         if cls.note:
             job["note"] = cls.note
-        if mid in REPLAYED_READS and job["id"] not in REPLAYED_READS[mid]:
+        if mid in CATALOG_ONLY_BEYOND_REPLAY and job["id"] not in REPLAYED_READS[mid]:
             job["catalogOnly"] = True
         jobs_out.append(job)
 

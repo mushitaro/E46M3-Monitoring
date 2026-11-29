@@ -7,10 +7,10 @@ import { LABEL } from './ui';
 import { useLang } from '../lib/i18n';
 
 /** The narrow WORKS instrument footer. The host supplies its pane IDs and the current connection. */
-export function DiagnosticFooter({ pane, setPane, listId, visuId, menuOpen, openMenu, log, onClear, onExport }: {
+export function DiagnosticFooter({ pane, setPane, listId, visuId, menuOpen, openMenu, log, pinned, onClear, onExport }: {
     pane: 'list' | 'visu'; setPane(pane: 'list' | 'visu'): void; listId: string; visuId: string;
     menuOpen: boolean; openMenu(from: { x: number; y: number } | null): void;
-} & Pick<ComponentProps<typeof LogPopover>, 'log' | 'onClear' | 'onExport'>) {
+} & Pick<ComponentProps<typeof LogPopover>, 'log' | 'pinned' | 'onClear' | 'onExport'>) {
     const { t } = useLang();
     return (
         <div className="z-30 flex-none border-t border-slate-900 bg-slate-950/80 min-[900px]:hidden">
@@ -71,6 +71,7 @@ export function DiagnosticFooter({ pane, setPane, listId, visuId, menuOpen, open
                 <div className="ml-auto flex items-center gap-2">
                     <LogPopover
                         log={log}
+                        pinned={pinned}
                         onClear={onClear}
                         onExport={onExport}
                         openUp

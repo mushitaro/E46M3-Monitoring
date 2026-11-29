@@ -71,3 +71,12 @@ export function nearestSample(samples: readonly Sample[], t: number): number | n
     if (lo > 0 && Math.abs(samples[lo - 1].time - t) <= Math.abs(samples[lo].time - t)) lo--;
     return lo;
 }
+
+/**
+ * How many modules a recording asks, from its channels: an MSS54 channel is `block:symbol`, another
+ * module's is `module:JOB:RESULT` (sgbd/logChannels; the names are not changed, audit K2). Every module
+ * more is asked in turn on the same K-line, so the rate per second falls with each (audit M9).
+ */
+export function channelModules(ids: readonly string[]): number {
+    return new Set(ids.map((id) => (id.split(':').length >= 3 ? id.split(':')[0] : 'mss54'))).size;
+}

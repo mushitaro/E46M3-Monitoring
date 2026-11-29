@@ -67,7 +67,7 @@ export function GateDialog({
     onRun: () => void;
     onCancel: () => void;
 }) {
-    const { t } = useLang();
+    const { t, lang } = useLang();
     const op = useMemo(() => operationFor(job), [job]);
     const style = execStyleOf(op);
     const irreversible = op.irreversible;
@@ -154,6 +154,11 @@ export function GateDialog({
                 {phase === 'start' && style === 'hold' && verdict.actuation ? t.gate_stopsAfter(verdict.actuation.timeoutS) : t.gate_once}
             </p>
             <p className="mt-1 text-[11px] leading-relaxed text-slate-500">{t.gate_onPress(phase === 'start')}</p>
+            {verdict.actuation?.others?.map((o) => (
+                <p key={o.address} className="mt-1 text-xs leading-relaxed text-slate-300">
+                    {t.gate_alsoTo(lang === 'ja' ? o.part.ja : o.part.en, `0x${o.address.toString(16).toUpperCase().padStart(2, '0')}`, o.frames.length)}
+                </p>
+            ))}
 
             {/* --- the sentence this job carries ------------------------- */}
             {caution && (

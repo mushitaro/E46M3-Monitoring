@@ -56,8 +56,12 @@ import { GateDialog } from '@/components/gate/GateDialog';
 import { PRIVACY_PREVIEW } from '@/lib/links';
 import { loadDscHydraulics, type DscHydraulics } from '@/lib/dscHydraulics';
 import { enabledTabs, featureEnabled } from '@/lib/features';
-import { EMPTY_LEDGER, applyKillList, fetchKillList, grantMovingOk, permitFor, recordClear, recordParkedObservation, recordPracticeRun, recordVehicleRun, type KillList, type Ledger } from '@tsunagi/monitoring-engine';
-import { mayActuate, mayRun, practiceCar, type RunVerdict } from '@tsunagi/monitoring-engine';
+import { EMPTY_LEDGER, applyKillList, fetchKillList, grantMovingOk, permitFor, readFramesOf, recordClear, recordParkedObservation, recordPracticeRun, recordVehicleRun, type KillList, type Ledger } from '@tsunagi/monitoring-engine';
+import { mayActuate, mayRun, practiceCar, telegramOfAgreed, type RunVerdict } from '@tsunagi/monitoring-engine';
+import { isJobTab, rowsOf, rowsOn, tabCounts, verdictFor } from '@/lib/rows';
+import { placeOf } from '@/lib/surface';
+import { RowFilter, type RowValue } from '@/components/JobRows';
+import type { AgreedChoice } from '@/lib/agreedChoices';
 import { loadSmg2Workflows, type Smg2Workflows } from '@/lib/smg2Workflows';
 import { MODE_HOME, TAB_MODE, TAB_ORDER, type Mode, type Tab } from '@/lib/tabs';
 import { addEntries, watchNotebookClock } from '@/lib/notebook/store';
@@ -85,6 +89,8 @@ import { SyncPanel } from '@/views/sessions/SyncPanel';
 import { useJournal } from '@/views/sessions/useJournal';
 import { useE2EDoor } from '@/lib/e2e';
 import { useFailureNotes, useSessions } from '@/views/sessions/useSessions';
+import { useCrashRecord } from '@/hooks/useCrashRecord';
+import { crashText } from '@/lib/crashText';
 import { readSpeedSourcesSeen, writeSpeedSourcesSeen } from '@/lib/speedSourcesSeen';
 
 /** Below 900, the window that is not up: still laid out, neither seen nor touched. From 900 all are up. */
@@ -334,6 +340,29 @@ export default function Home() {
     const [loaded, setLoaded] = useState<{ id: string; catalog: EcuProfile } | null>(null);
     const [catalogError, setCatalogError] = useState<string | null>(null);
     const catalog = loaded?.id === ecuId ? loaded.catalog : null;
+    /**
+     * Every job tab's rows, built once (lib/rows): the tabs draw them and the assistant's status reads
+     * the same object, under the same filter (PR 4: 「画面と status を同じ rowsOf() から組む」).
+     */
+    const [rowFilter, setRowFilter] = useState('');
+    const moduleRows = useMemo(
+        () => (catalog && catalog.id === ecuId ? rowsOf({ profile: catalog, telegrams, ledger, motion: link.motion, mode: link.mode }) : null),
+        [catalog, ecuId, telegrams, ledger, link.motion, link.mode],
+    );
+    // What each row last read, by job: its first value, or how many bytes came back (no hex on the row).
+    const [rowValues, setRowValues] = useState<ReadonlyMap<string, RowValue>>(new Map());
+    const [rowValuesAt, setRowValuesAt] = useState(0);
+    const lastRunNow = link.lastRun;
+    if (lastRunNow && lastRunNow.at !== rowValuesAt) {
+        setRowValuesAt(lastRunNow.at);
+        const v = lastRunNow.decoded?.values?.[0];
+        const text = lastRunNow.error
+            ? '—'
+            : v
+              ? `${v.value}${v.unit ? `\u00a0${v.unit}` : ''}${(lastRunNow.decoded?.values.length ?? 0) > 1 ? ` +${(lastRunNow.decoded?.values.length ?? 1) - 1}` : ''}`
+              : `${lastRunNow.payloadLength} B`;
+        setRowValues((m) => new Map(m).set(lastRunNow.jobId, { text, at: lastRunNow.at }));
+    }
     // The module's group in the index: part of how the owner's decision judges a job (policy.ts).
     const moduleGroup = useMemo(() => ecuIndex?.modules.find((m) => m.id === ecuId)?.group, [ecuIndex, ecuId]);
     // SMG II's procedures ask the same gate, with the ledger and the car as they stand.
@@ -506,7 +535,7 @@ export default function Home() {
     const [clearOpen, setClearOpen] = useState(false);
     const [selection, setSelection] = useState<{ ecuId: string; job: CatalogJob } | null>(null);
     // A SERVICE job that drives something waits for this confirmation (the owner's rule, 2026-11-15).
-    const [serviceGate, setServiceGate] = useState<{ job: CatalogJob; verdict: Extract<RunVerdict, { allowed: true }> } | null>(null);
+    const [serviceGate, setServiceGate] = useState<{ job: CatalogJob; verdict: Extract<RunVerdict, { allowed: true }>; argValues?: Record<string, string> } | null>(null);
     const selectedJob = selection?.ecuId === ecuId ? selection.job : null;
     const selectJob = useCallback((job: CatalogJob) => setSelection({ ecuId, job }), [ecuId]);
 
@@ -866,7 +895,20 @@ export default function Home() {
         [ecuIndex, ecuId, variantOf],
     );
 
-    const facade = useMonitoringFacade({ link, ecuId, ecuIndex, catalog, target, ledger, datalog, sessions, probe, probeSessions, mode, tab, changeTab, showPane: setPane, selectJob, arming, startProcedure, workflows, switchModule, startScan, updateWaiting, allModules: scopeAll, syncInvestigations, defaultDevice: t.assistant_defaultDevice, noteSentOnce, pickSet, variantUnconfirmed, recordVariant, leftRunning, lastProcedure });
+    // 落ちた記録 (lib/crashRecord): footprints while this page lives, and the pages before it that died
+    // without closing, found once as it opens. WORKS only, like the failure notes: production keeps nothing.
+    const crash = useCrashRecord(sessionsEnabled, {
+        screen: tab,
+        module: ecuId,
+        practice: link.mode === 'practice',
+        build: buildId,
+        linkState: link.state,
+        scanning: link.scanProgress !== null,
+        probing: probe.progress !== null,
+        procedure: wizardOpen && selectedJob ? selectedJob.id : null,
+        armedJob: [...arming.armed.values()][0]?.jobId ?? null,
+    });
+    const facade = useMonitoringFacade({ link, ecuId, ecuIndex, catalog, target, ledger, datalog, sessions, probe, probeSessions, mode, tab, changeTab, showPane: setPane, selectJob, arming, startProcedure, workflows, switchModule, startScan, updateWaiting, allModules: scopeAll, syncInvestigations, defaultDevice: t.assistant_defaultDevice, noteSentOnce, pickSet, variantUnconfirmed, recordVariant, leftRunning, lastProcedure, crashes: crash.summary, jobRows: { all: moduleRows, filter: rowFilter, setFilter: setRowFilter, lang: lang === 'en' ? 'en' : 'ja' } });
     // The end-to-end scenarios' door to the same tools (lib/e2e): a test build only.
     useE2EDoor(facade);
     const assistant = useAssistantBridge({
@@ -954,6 +996,17 @@ export default function Home() {
           })()
         : null;
     const sentLine = sentOnce ? t.actuation_sentOnce(partJa(sentOnce.moduleId, sentOnce.jobId, sentOnce.args ?? undefined)) : null;
+    // A page before this one died without closing: said once, until the owner moves to another tab or connects.
+    const [crashSeenOn, setCrashSeenOn] = useState<Tab | null>(null);
+    if (crash.notice) {
+        if (crashSeenOn === null) setCrashSeenOn(tab);
+        else if (crashSeenOn !== tab || link.state === 'connected') {
+            crash.dismiss();
+            setCrashSeenOn(null);
+        }
+    }
+    const crashLine = crash.notice ? (({ when, doing }) => t.crash_notice(when, doing))(crashText(crash.notice, t)) : null;
+    const crashPinned = crash.found.length ? (({ when, what }) => t.crash_logLine(when, what))(crashText(crash.found[crash.found.length - 1], t)) : null;
     const leftLine = leftRunning.length ? t.actuation_leftRunning(partJa(leftRunning[0].moduleId ?? undefined, leftRunning[0].jobId, leftRunning[0].args ?? undefined), leftRunning[0].timeoutS ?? 10) : null;
     const shownNotice = screenNotice
         ? { text: screenNotice, tone: 'warn' as const }
@@ -969,7 +1022,9 @@ export default function Home() {
                   ? { text: sentLine, tone: 'info' as const }
                 : leftLine
                   ? { text: leftLine, tone: 'warn' as const }
-                  : notice;
+                  : crashLine
+                    ? { text: crashLine, tone: 'warn' as const }
+                    : notice;
 
     // The open CO-WORK record's plan, shown beside a recording on DATALOG (its captures watched there too).
     const { entries: probeEntries, current: probeCurrent } = probeSessions;
@@ -978,6 +1033,53 @@ export default function Home() {
         const plan = currentPlan(probeEntries.filter((e) => e.sessionId === probeCurrent)).plan;
         return plan ? { at: plan.at, steps: plan.body.steps } : null;
     }, [probeEntries, probeCurrent]);
+
+    /**
+     * A row's press, on any job tab (components/JobRows): the same gate the row's word came from
+     * (lib/rows `verdictFor`), asked again now. A read goes at once; anything that does something waits
+     * for the confirmation with its read-back (GateDialog), as SERVICE's RUN did. A row whose values
+     * were chosen on it goes with the frame its own code and EdiabasLib build alike for that set.
+     */
+    const runRow = (jobId: string, choice?: AgreedChoice) => {
+        const job = catalog?.jobs.find((j) => j.id === jobId);
+        if (!job || !catalog) return;
+        selectJob(job);
+        const place = placeOf(ecuId, job, { group: catalog.group, telegram: bestTelegram(telegrams, job.id) });
+        if (place.tab === null) return;
+        const ctx = { telegrams, ledger, motion: link.motion, mode: link.mode, moduleId: ecuId, group: catalog.group };
+        const v: RunVerdict = choice
+            ? place.tab === 'actuator' || link.mode === 'practice'
+                ? mayActuate(job, telegramOfAgreed(choice.start), ledger, { moduleId: ecuId, mode: link.mode, motion: link.motion, group: catalog.group, args: choice.start.args, agreed: choice.start })
+                : mayRun(job, telegramOfAgreed(choice.start), ledger, { moduleId: ecuId, motion: link.motion, group: catalog.group, args: choice.start.args, agreed: choice.start })
+            : verdictFor(place.tab, job, ctx);
+        if (!v.allowed) return setScreenNotice(t.runBlock[v.reason]);
+        if (v.actuation) {
+            // Which module answers at this address is the IDENT's, or the owner's to say, first.
+            const variant = variantOf(ecuId);
+            if (variant.state !== 'ok') return setScreenNotice(variantLine(variant));
+            return setServiceGate({ job, verdict: v, argValues: choice?.values });
+        }
+        void link.runRead(job.id, v.telegram.hex, v.requires, undefined, readFramesOf(v));
+    };
+    const shownRows = (tab: Tab) => (isJobTab(tab) ? rowsOn(moduleRows, tab, rowFilter) : []);
+    const rowTotals = useMemo(() => tabCounts(moduleRows), [moduleRows]);
+    const rowProps = (rowTab: 'diagnosis' | 'datalog' | 'adaptation' | 'service' | 'actuator') =>
+        catalog
+            ? {
+                  profile: catalog,
+                  rows: shownRows(rowTab),
+                  total: rowTotals[rowTab].total,
+                  filter: rowFilter,
+                  values: rowValues,
+                  selectedId: selectedJob?.id ?? null,
+                  onSelect: (id: string) => {
+                      const job = catalog.jobs.find((j) => j.id === id);
+                      if (job) selectJob(job);
+                  },
+                  onRun: runRow,
+                  busy: link.state !== 'connected',
+              }
+            : null;
 
     const panes: Record<Tab, React.ReactNode> = {
         diagnosis: scopeAll ? (
@@ -993,9 +1095,9 @@ export default function Home() {
                 linkModule={ecuId}
             />
         ) : (
-            <DiagnosisView ident={link.ident} faults={link.faults} rawFaults={link.rawFaults} catalog={catalog} />
+            <DiagnosisView ident={link.ident} faults={link.faults} rawFaults={link.rawFaults} catalog={catalog} jobRows={rowProps('diagnosis')} />
         ),
-        datalog: <DatalogView datalog={datalog} plan={datalogPlan} />,
+        datalog: <DatalogView datalog={datalog} plan={datalogPlan} jobRows={rowProps('datalog')} />,
         adaptation: (
             <AdaptationView
                 blocks={link.adaptations}
@@ -1003,22 +1105,18 @@ export default function Home() {
                     read: id => catalog ? link.readFittedJob(ecuId, catalog.address, id, () => ledger) : Promise.resolve(null) }}
                 catalog={catalog}
                 ecuId={ecuId}
-                telegrams={telegrams}
-                ledger={ledger}
-                motion={link.motion}
+                jobRows={rowProps('adaptation')}
             />
         ),
         service: catalog ? (
             <ServiceView
                 profile={catalog}
                 ecuId={ecuId}
-                telegrams={telegrams}
-                ledger={ledger}
-                motion={link.motion}
                 workflows={workflows}
                 hydraulics={hydraulics}
                 selectedId={selectedJob?.id ?? null}
                 onSelect={selectJob}
+                jobRows={rowProps('service')}
             />
         ) : (
             <AwaitingCatalog />
@@ -1038,13 +1136,16 @@ export default function Home() {
                 onConfirmVariant={confirmVariant}
                 onSentOnce={noteSentOnce}
                 onRun={link.runRead}
+                rows={shownRows('actuator')}
+                rowsTotal={rowTotals.actuator.total}
+                filter={rowFilter}
             />
         ) : (
             <AwaitingCatalog />
         ),
         // Rendered only where the registry opens it: a production build never mounts it, so it
         // never opens the device store or asks the network for anything.
-        memory: sessionsEnabled ? <SessionsView sessions={sessions} catalog={catalog} ecuId={ecuId} onOpenSync={() => setSyncOpen(true)} /> : null,
+        memory: sessionsEnabled ? <SessionsView sessions={sessions} catalog={catalog} ecuId={ecuId} onOpenSync={() => setSyncOpen(true)} crashes={crash.records} /> : null,
         // PROBE's two, WORKS only like the rest of PROBE.
         startup: probeEnabled ? <StartupView s={probeSessions} /> : null,
         probe: probeEnabled ? (
@@ -1128,11 +1229,19 @@ export default function Home() {
                 >
                     <TabBar tab={tab} enabled={modeTabs} onChange={changeTab}>
                         <LogPopover
+                            pinned={crashPinned}
                             log={link.log}
                             onClear={link.clearLog}
                             onExport={() => exportCommsLog(link.log)}
                         />
                     </TabBar>
+                    {/* The filter at MAIN's head, for every job tab and the assistant's too (PR 4). Its row
+                        is kept on MANUAL's other tab, unseen, so the tabs below never move (予約スロット). */}
+                    {mode === 'manual' && (
+                        <div className={isJobTab(tab) ? '' : 'invisible'} aria-hidden={!isJobTab(tab)}>
+                            <RowFilter value={rowFilter} onChange={setRowFilter} />
+                        </div>
+                    )}
                     <Overlaid active={tab} panes={panes} kind="pane" />
                 </section>
 
@@ -1337,7 +1446,7 @@ export default function Home() {
                 (tsunagi-m-mobile §16.5). */}
             <DiagnosticFooter pane={pane} setPane={setPane} listId="narrow-list" visuId="narrow-visu"
                 menuOpen={menuOpen} openMenu={from => { setMenuOpen(true); setMenuDrag(from); }}
-                log={link.log} onClear={link.clearLog} onExport={() => exportCommsLog(link.log)} />
+                log={link.log} pinned={crashPinned} onClear={link.clearLog} onExport={() => exportCommsLog(link.log)} />
 
             {menuOpen && (
                 <MobileMenu
@@ -1433,12 +1542,12 @@ export default function Home() {
                     mode={link.mode}
                     verdict={serviceGate.verdict}
                     phase="pulse"
-                    argValues={{}}
+                    argValues={serviceGate.argValues ?? {}}
                     caution={cautionFor(jobText, serviceGate.job.id, lang) ?? undefined}
                     onRun={() => {
                         const g = serviceGate;
                         setServiceGate(null);
-                        void link.runRead(g.job.id, g.verdict.telegram.hex, g.verdict.requires, permitFor(g.verdict, ecuId, g.job.id, Date.now()) ?? undefined);
+                        void link.runRead(g.job.id, g.verdict.telegram.hex, g.verdict.requires, permitFor(g.verdict, ecuId, g.job.id, Date.now()) ?? undefined, readFramesOf(g.verdict));
                     }}
                     onCancel={() => setServiceGate(null)}
                 />

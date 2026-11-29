@@ -79,6 +79,11 @@ export function mayActuate(
         return { allowed: false, reason: 'run_block_policyOff' };
     }
 
+    // A read, and a job the app answers itself, go as on a car (runGate.mayRun): the frames its own code
+    // and EdiabasLib build alike, the read with its values, and one whose frame is not a read with its terms.
+    const read = decisionFor(ctx.moduleId, job, ctx.group, ctx.args);
+    if (isReadNature(read.nature) || telegram?.local) return mayRun(job, telegram, ledger, { moduleId: ctx.moduleId, motion: ctx.motion, group: ctx.group, args: ctx.args, agreed: ctx.agreed });
+
     if (NEVER_RUN.has(job.class)) {
         return {
             allowed: false,
@@ -116,7 +121,7 @@ export function mayActuate(
         telegram,
         control: bytes[2],
         requires: 'parked',
-        ...(drives ? { actuation: actuationTerms(job, decision) } : {}),
+        ...(drives ? { actuation: actuationTerms(job, decision, telegram, ctx.moduleId) } : {}),
         ...(drives && job.args.length ? { args: [...(ctx.args ?? [])] } : {}),
     };
 }

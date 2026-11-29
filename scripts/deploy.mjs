@@ -179,6 +179,13 @@ run('npm run build:preview');
 const FROM_DOOR = process.argv.includes('--data-from-door');
 const indexPath = path.join(OUT, 'ecu-data', 'index.json');
 if (FROM_DOOR) {
+    const outside = JSON.parse(readFileSync(path.join(ROOT, 'scripts', 'outside-the-door.json'), 'utf8')).files;
+    if (outside.length > 0) {
+        refuse(
+            `--data-from-door だが、エンジンが読む ${outside.join('・')} を土台の口がまだ運ばない（scripts/outside-the-door.json）。\n` +
+                '         この配信ではそのファイルが 404 になり、それが開くジョブが全部閉じる。土台の契約と束を広げ、door.ts を写し直してから。',
+        );
+    }
     if (existsSync(path.join(OUT, 'ecu-data'))) {
         refuse(
             '--data-from-door なのに out/ecu-data/ がある。データはビルドに入れない（運営者、2026-11-14）。\n' +

@@ -56,6 +56,9 @@ MSS54 の表と解読は `packages/ds2-mss54`。エンジンはこの二つに�
   （`probe/sessions`・`runStore`・`boardStore`。比べはエンジンの `probe/compare`・`items`・`runStats`、盤の部品とグラフはエンジンの `probe/board`・`graph`）、CO-WORK
   （`notebook/`）、調査の委任（`investigation/share.ts`）、SYNC（`sync/` のうち `session.ts` 以外）、
   ファイルを渡す `download.ts`（文の形はエンジンの `logText.ts` を再輸出）。
+- ジョブをどのタブの行にするか（`src/lib/surface.ts` の `placeOf`）と、その行（`src/lib/rows.ts` の `rowsOf`。
+  2026-11-29）。タブは画面の言葉なのでエンジンに入れない。エンジンが言うのは性質（`natureOf`・`decisionFor`）と門の
+  答え（`mayRun`・`mayActuate`）で、GREN BLUE SUITE は同じ性質から自分の画面に置く。
 
 ### 境目を守るもの
 
@@ -79,8 +82,8 @@ MSS54 の表と解読は `packages/ds2-mss54`。エンジンはこの二つに�
 | React（`/react`） | `useLinkSession({ target, onFailure?, onObserved?, onRead? })` → `{ session, snapshot }` |
 | 非公開データ | `configureEcuData`、`readEcuData`、`fetchEcuDataFromPage`、型 `EcuDataLoader`・`EcuDataResponse` |
 | カタログ | `loadEcuIndex`、`loadEcuCatalog`、`label`・`text`・`description`、`jobIndex`、`jobRiskOf`、`verdictFor`、`facetCounts`、`humanName` |
-| 電文 | `loadTelegrams`、`bestTelegram`、`moduleProtocol`、`noProtocol`、`hasIdent`、`hasFaultRead`、`mayTryFaultRead`、`kwpFrameOf`、`kwpExchange`、`parseDtcsByStatus` |
-| 送るかの判断 | `mayRun`、`mayRunProtocolRead`、`mayJobSend`、`telegramBytes`、`clearFaultsCommand`、`READ_ONLY_CONTROLS`、`isReadOnlyControl`、`mayActuate`、`whyNotSendable`、`permitFor`、`stopPermit`、`permitCovers`、`actuationTerms` |
+| 電文 | `loadTelegrams`、`loadProtocolTelegrams`、`otherAddressFor`、`otherAddressesOf`、`othersOf`、`bestTelegram`、`moduleProtocol`、`noProtocol`、`hasIdent`、`hasFaultRead`、`mayTryFaultRead`、`kwpFrameOf`、`kwpExchange`、`parseDtcsByStatus` |
+| 送るかの判断 | `mayRun`、`mayRunProtocolRead`、`mayJobSend`、`telegramBytes`、`clearFaultsCommand`、`READ_ONLY_CONTROLS`、`isReadOnlyControl`、`ownReadControls`、`learnReadControls`、`frameReadsInJob`、`mayActuate`、`whyNotSendable`、`permitFor`、`stopPermit`、`permitCovers`、`actuationTerms` |
 | 運営者の決定 | `OWNER_DECISION`、`OWNER_RULES`、`natureOf`、`decisionFor`、`isReadNature`、`NATURES`、`MIN_RUN_VOLTAGE`、`DEFAULT_RUN_TIMEOUT_S` |
 | 能力の答えと断り（2026-11-27、GREN BLUE の頼み 2-1・2-2） | `moduleRoster`・型 `ModuleCapability`（`chosenBy`：`ident`・`profile-default`・`owner`・`ident-only`）、`ownerRules({ stopTool, wordsArg })`、`assistantMay`・`assistantLine`・`assistantLineJa`・`ownerTable(toolsFor)`、`stopList`・`refusalKinds`、`refusal`・型 `Refusal`・`RefusalKind`。道具の名前は持たず、使う側が渡す（WORKS は `monitoring_*`、SUITE は `maintenance_*`）。WORKS の `monitoring_capabilities` と `docs/CAPABILITIES.md` はこれで組む |
 | SGBD のジョブ | `loadSgbdResults`、`runSgbdJob`、`decodeRead`、`decodeFaultRead`（ジョブのコードで故障の答えを読む）、`readFaultsByJob`、`hasFaultJob`、`moduleLogReads`・`moduleChannels`・`moduleLogGate` |
@@ -105,6 +108,41 @@ MSS54 の表と解読は `packages/ds2-mss54`。エンジンはこの二つに�
 - **`clearFaults` は確認しない。** 呼ぶ前に、停車中に、画面で人に確かめるのは呼ぶ側の仕事（このアプリでは
   確認ダイアログ）。送る関数が確認を持つと、確認なしで呼べる関数になるから。
 - 走行中の読取を認める（`grantMovingOk`）のは画面の人だけ。アプリもアシスタントも格上げしない。
+- **読むジョブも、ジョブ自身のコードが組んで EdiabasLib と一致した電文だけを送る**（運営者の計画 2026-11-29）。
+  拾った字面（`confidence: 'single'`）は見せるだけ。2 通以上送るもの・値を取るもの・KWP の形のモジュールのものは、
+  リンクがジョブを動かし、門が開けた電文の順のものだけを送る（`session.ts` の `readByCode`）。答えはジョブ自身が読む。
+  `runRead` の最後の引数は `readFramesOf(verdict)`。
+- **何も送らないジョブ（INFO の類）はアプリが答える。** EdiabasLib もジョブ自身のコードも何も送らず、エラーなく終わる
+  ものは、電文が `local: true` で、門は車を測らずに開け（読む性質のものと INFO だけ）、リンクはジョブのコードを
+  手元で動かして SGBD の表から答える（`answerLocally`）。INITIALISIERUNG は回線の支度なのでリンクが自分でする。
+- **電文が読む形かは、命令のバイトがそのモジュール自身の SGBD で読むものかで見る**（運営者の計画 2026-11-29、監査の穴 3）。
+  共通の読み（`READ_ONLY_CONTROLS`）のほか、そのモジュールのジョブのうちそのバイトを送るものが全部読み取りか、読み取りと同じ
+  電文でしか送らない（書き込みの前に読むもの）なら、そのモジュールでは読み（`ownReadControls`。0x0E・0x1B・0x08 など）。
+  消去・書き込み・作動・手順のバイト（`NON_READ_CONTROLS`）と、診断の開始・終了のバイト（`SESSION_CONTROLS`）は覚えない。
+  電文の表を読むとき（`withAgreedFrames` にジョブの一覧を渡す。`loadTelegrams` が渡す）に覚え、門もリンクも同じものを見る。
+- **モジュールの決まった電文（IDENT・故障読取・消去・ハートビート・メーターの AIF）は、そのモジュールの表の電文を完全一致で取り、
+  表に無いときだけ合意した電文を使う**（`moduleProtocol`。表の写しは `TelegramTable.scraped`）。MSS54 の FS_LESEN は
+  合意した電文が無く、専用の解読器で 04 00 と 04 01 を読む。ジョブの電文は、初めて訊かれたときに合意する（`withAgreedFrames`。
+  全ジョブを一度に組み直すと SMG II だけで数秒かかり、つなぐのとページの最初の数秒が待たされる）。全モジュールの決まった電文が
+  要るところ（識別・全モジュールの読取）は `loadProtocolTelegrams` で、全モジュールのジョブの一覧までは読まない。
+- **ジョブのコードが別のモジュールのアドレスへ送る電文は、`otherAddress.ts` の表にあるものだけ**（運営者の決定 D1、2026-11-29）。
+  DSC の舵角の較正は 0x57 の舵角センサへ、DME の ECU_CONFIG は 0x32 の変速機へ、ナビは 0x3B の表示部へも送る。合意
+  （`exactAgreement`）は表のアドレスを受け、リンク（`readByCode`・`runByCode` の `otherFor`）は送る前にそのアドレスを確かめる：
+  規則のあるアドレスは IDENT が表のモジュールだと言うとき（`clearFor`）、規則の無いアドレスは M3 でこの接続の IDENT に
+  答えたとき。門は送り先を `actuation.others` に載せ、読み返し（画面の確認と AI の `readBack.alsoTo`）がそれを言う。
+  イモビの同期（0x44）は `OTHER_ADDRESS_WITHHELD` で出さない。データに新しい組が出ると `otherAddress.test.ts` が落ちる。
+- **EdiabasLib の模擬が時間切れ（EDIABAS_IFH_0009）で止まった実行の先は分からない。** アプリのジョブがその先に新しい電文を
+  送るなら合意しない（`IFH_CUT`。走査の数え方では外の理由）。`gen_job_frames.py --recheck` で回し直す。
+- **名前は読むのに、電文が読む形でないもの（仮の置き場）は、動かすジョブと同じ道を通る**（運営者の計画 2026-11-29）。
+  分類が仮なので、表で一番慎重な行に置く：停車中に、何を送るかを読み返し、画面の確認か「いいよ」のあとで、`permitFor` の
+  許可をつけて送る。走行中は出ない。`mayRun` は `mayDrive` に回し、`actuation.provisional` が付く。AI は `monitoring_actuate` で始める。
+- **名前は動かす側でも、電文が全部読むものは読み取りとして送る（仮の置き場）。** 「分類が仮の行は、読む電文なら走行中も」。
+  EdiabasLib の模擬が最後まで走った（`OKAY`、`endedOkay`）ものだけで、条件で止まったもの（ペダルを踏んでいないなど）は
+  先に確かめる電文しか送っていないので数えない。消去は何を送っても消去。書き込み側に分けられていた読取（`r_misc`）も走行中も。
+- **VIN を返すジョブ**（その SGBD が VIN と名付ける結果を返す 74 件、`jobReturnsVin`）は、リンクが答えを伏せる：画面には VIN の
+  下 7 桁だけ、`>_`・台帳・CO-WORK・記録・e2e の報告には答えのバイトを残さない（`session.ts` の `vinJob`、`withoutVin`）。
+- 読むジョブのコードはすべて載せる（`tools/gen_sgbd_results.py` の `is_read`。書き込みの名前のものは載せない）。
+  EdiabasLib の記録も読むジョブ全部を回す（`tools/sgbd/gen_job_frames.py` の `is_read`）。
 - 画面の文は使う側の言葉で書く。エンジンが返すのは英語のログと拒否の文で、そのまま人に見せる文ではない。
 
 ### GREN BLUE での取り込み（e46-maintenance と同じ形）
@@ -200,6 +238,11 @@ m3 も GREN BLUE と同じ、土台の上の Mainstay で、特別な入口を�
  M の土台  GET /engine/data/_bundle（index.json を求められたときだけ、一分に一度まで「変わった？」）
 ```
 
+- **土台の口がまだ運ばないもの：** エンジンが読む `job-frames.oracle.json`（値を取るジョブと 2 通以上のジョブを開く）は、
+  土台の契約の `ENGINE_DATA_FILE`（`door.ts`）に無い。`scripts/outside-the-door.json` に名前があり、その間は
+  `npm run deploy -- --data-from-door` が止まる（その配信ではこのファイルが 404 になり、それが開くジョブが全部閉じるから）。
+  GREN BLUE の鍵で SUITE が読めるようにするのも同じ所で、土台が契約と束を広げ、`door.ts` を写し直したら名前を外す
+  （`src/lib/outsideTheDoor.test.ts` が、新しく口の外を読むものと、外し忘れを止める）。
 - **一つだけ GREN BLUE と違う：** 車の中で使う道具なので、ゲートの内側の端末に、版が同じ間だけ置いてよい（土台の
   `docs/design.md` §10、S5 の「写さない、残さない」の例外）。だから答えは `no-store` ではなく `private, no-cache` で、
   版（`x-m-dataset-version`）を名乗る。Service Worker は、新しい版のファイルが来たら古い版のキャッシュを消し、ゲートに

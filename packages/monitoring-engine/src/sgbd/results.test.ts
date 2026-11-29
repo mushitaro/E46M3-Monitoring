@@ -80,7 +80,8 @@ describe.skipIf(!HAVE_SHIPPED_DATA)('SMG II’s reads, by its own SGBD code', ()
     });
 
     it('reads nothing for a job whose code does not ship', () => {
-        expect(decodeRead(table, 'IDENT', '32 04 00 36', answerFrame(0x32, 0xa0, new Uint8Array(4)))).toBeNull();
+        // Every read's code ships since 2026-11-29; a write's never does.
+        expect(decodeRead(table, 'CODIERDATEN_SCHREIBEN', '32 04 00 36', answerFrame(0x32, 0xa0, new Uint8Array(4)))).toBeNull();
     });
 });
 

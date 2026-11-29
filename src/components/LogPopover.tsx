@@ -40,11 +40,17 @@ import { useLang } from '../lib/i18n';
  */
 export function LogPopover({
     log,
+    pinned = null,
     onClear,
     onExport,
     openUp = false,
 }: {
     log: CommsLogLine[];
+    /**
+     * A line held above the log, the first row: a page before this one died without closing (落ちた
+     * 記録, lib/crashRecord). It is not a line of this page's comms, so it is not counted or cleared with them.
+     */
+    pinned?: string | null;
     onClear: () => void;
     onExport: () => void;
     /** The footer's instance below 900px. */
@@ -112,6 +118,11 @@ export function LogPopover({
             </div>
 
             <div ref={bodyRef} className="min-h-0 flex-1 overflow-auto px-4 py-3">
+                {pinned && (
+                    <p data-crash-record className="mb-1 whitespace-pre-wrap font-mono text-[11px] leading-relaxed text-amber-400">
+                        {pinned}
+                    </p>
+                )}
                 {log.length === 0 ? (
                     <p className="text-[11px] text-slate-600">—</p>
                 ) : (

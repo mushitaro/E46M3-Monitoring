@@ -11,7 +11,7 @@ const NATURES = [
     { nature: 'a_engine', module: 'mss54', job: 'STEUERN_AVANOS1_SPAET_VENTIL', actuator: true },
     { nature: 'c_check', module: 'mss54', job: 'STEUERN_EVANOS1_VERSTELLZEIT', actuator: true, note: '2 通以上' },
     { nature: 'c_adapt', module: 'mss54', job: 'ADAPT_LOESCHEN' },
-    { nature: 'c_setup', module: 'mss54', job: 'DIAGNOSE_ERHALTEN' },
+    { nature: 'c_setup', module: 'aic', job: 'AIC_INIT', note: 'DIAGNOSE_ERHALTEN は回線を保つアプリ自身の電文で行が無い（PR 4）' },
     { nature: 'c_clear', module: 'smg2', job: 'FS_LOESCHEN' },
     { nature: 'a_smg', module: 'smg2', job: 'ANSTEUERUNG_VORBEREITEN' },
     { nature: 'a_brake', module: 'dsc_e46', job: 'DSC_SIM_VA', actuator: true },
@@ -74,12 +74,12 @@ const byAssistant = async (page, { module, job, values }) => {
     return true;
 };
 
-/** A person runs it on the screen: its ACTUATOR row, or SERVICE's start once it is placed there. */
+/** A person runs it on the screen: its ACTUATOR row, or its row on the tab it is placed on. */
 const byScreen = async (page, { module, job, values, actuator }) => {
     const off = await onModule(page, module);
     if (off) return off;
     await answerVariant(page, module);
-    // A test job is a row on ACTUATOR; the rest are placed on SERVICE and started from the hub.
+    // A test job is a row on ACTUATOR; the rest are placed on their own tab and started from their row.
     if (actuator) {
         await page.locator('[role=tab]:has-text("ACTUATOR")').first().click();
         await page.waitForTimeout(600);
@@ -102,14 +102,15 @@ const byScreen = async (page, { module, job, values, actuator }) => {
         if (await button.isDisabled()) return `${job}: RUN is disabled — ${(await row.innerText()).slice(0, 200)}`;
         await button.click();
     } else {
+        // Placed on its own tab (PR 4): its row's Run, the same press a person makes there.
         const staged = await tool(page, 'monitoring_stage', { module, job });
         if (!staged?.staged) return `${job}: not placed — ${JSON.stringify(staged).slice(0, 200)}`;
-        const start = page.locator('button.rounded-full:not([disabled])').filter({ hasText: /^(Start|Run)$/ }).first();
+        const start = page.locator(`li[data-row="${job}"] button:not([disabled])`).filter({ hasText: /^(Start|Run)$/ }).first();
         try {
             await start.waitFor({ timeout: 8000 });
         } catch {
-            const hub = await page.locator('button.rounded-full').allTextContents();
-            return `${job}: no Start on the hub (${hub.join(' / ').slice(0, 160)})`;
+            const row = await page.locator(`li[data-row="${job}"]`).allInnerTexts();
+            return `${job}: no Run on its row on ${staged.tab} (${row.join(' / ').slice(0, 160) || 'no row'})`;
         }
         await start.click();
     }

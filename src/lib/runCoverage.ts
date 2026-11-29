@@ -16,13 +16,13 @@
  */
 import {
     CLOCK,
+    IFH_CUT,
     EMPTY_LEDGER,
     agreedCasesFrom,
     agreedFrameFrom,
     bestTelegram,
     ownFrames,
     decisionFor,
-    isReadNature,
     mayRun,
     operationFor,
     recordPracticeRun,
@@ -70,7 +70,9 @@ export interface CoverageInput {
  * owner's rule: a module is sent only what is addressed to it), or the frame carries the clock (a
  * login's seed) and so is never the one EdiabasLib was seen to send.
  */
-const outside = (why: string) => why.includes(CLOCK) || /not to this module/.test(why);
+// Outside the app: a frame built from the clock, a frame for another module, and a frame the SGBD itself builds
+// with a length byte that does not count it (SMG II's HERSTELLER_DATEN_LESEN): sent as built, the module reads it short.
+const outside = (why: string) => why.includes(CLOCK) || why.includes(IFH_CUT) || /not to this module|whose length byte is not its length/.test(why);
 
 const practised = (moduleId: string, jobId: string, args?: readonly string[]) => recordPracticeRun(EMPTY_LEDGER, `${moduleId}:${runName(jobId, args)}`, '2026-11-18T00:00:00Z');
 
@@ -81,10 +83,17 @@ export function runCoverage(input: CoverageInput): CoverageItem[] {
         const raw = input.telegrams.get(m.id);
         if (!profile || !raw) continue;
         const results = input.results.get(m.id) ?? null;
-        const table = withAgreedFrames(raw, input.oracle, results);
+        const table = withAgreedFrames(raw, input.oracle, results, profile.jobs);
         for (const job of profile.jobs as CatalogJob[]) {
             const decision = decisionFor(m.id, job, m.group);
-            if (isReadNature(decision.nature) || decision.how !== 'run') continue;
+            // Reads too (2026-11-29): a read opens as a drive does, by the frames its own code and EdiabasLib build alike.
+            if (decision.how !== 'run') continue;
+            // A fault read whose code is not carried is read by the fault read itself (monitoring_faults): the
+            // MSS54's own decoder, and the layouts EDIABAS checked for the modules of a car that is not an M3.
+            if (job.id === 'FS_LESEN' && !results?.jobs.FS_LESEN) continue;
+            // Likewise a measurement of a DME (or gearbox) that speaks KWP 2000 itself, whose code is not carried:
+            // read by its reviewed native descriptor (sgbd/nativeMeasurement), in the data log and PROBE.
+            if (!results?.jobs[job.id] && (results?.nativeMeasurements?.[job.id] || (job.id === 'STATUS_MOTORDREHZAHL' && results?.nativeRpm))) continue;
             const item: CoverageItem = { module: m.id, job: job.id, nature: decision.nature, who: decision.who, status: 'open' };
             const entry = input.oracle.jobs[`${m.id}:${job.id}`];
             // Every set EdiabasLib sent something for must be built alike.
@@ -120,7 +129,8 @@ export function runCoverage(input: CoverageInput): CoverageItem[] {
                         }
                         item.stopFrames = stop.sequence ?? [stop.hex];
                     }
-                    item.frames = tel!.sequence ?? [tel!.hex];
+                    // A job the app answers itself (INFO) sends nothing.
+                    item.frames = v.local ? [] : (tel!.sequence ?? [tel!.hex]);
                     item.status = 'runs';
                 } else if (sendsNothing) {
                     item.status = 'external';

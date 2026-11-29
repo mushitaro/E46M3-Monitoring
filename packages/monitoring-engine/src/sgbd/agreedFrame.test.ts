@@ -2,9 +2,10 @@ import { describe, expect, it } from 'vitest';
 import { mayActuate } from '../actuationGate.ts';
 import type { CatalogJob, EcuProfile } from '../ecuCatalog.ts';
 import { EMPTY_LEDGER } from '../ledger.ts';
-import { mayRun } from '../runGate.ts';
+import { mayRun, readFramesOf } from '../runGate.ts';
+import { bestTelegram, type TelegramTable } from '../telegrams.ts';
 import { HAVE_SHIPPED_DATA, readShipped } from '../testing/shipped.ts';
-import { agreedCasesFrom, agreedFrameFrom, isAgreedFor, runName, telegramOfAgreed, type JobFramesOracle } from './agreedFrame.ts';
+import { agreedCasesFrom, agreedFrameFrom, isAgreedFor, runName, telegramOfAgreed, withAgreedFrames, type JobFramesOracle } from './agreedFrame.ts';
 import type { SgbdResultsTable } from './results.ts';
 
 describe('the name a run of a job that takes values goes by', () => {
@@ -82,5 +83,30 @@ describe.skipIf(!HAVE_SHIPPED_DATA)('the frames a job that takes values may send
         expect(mayRun(job(), telegramOfAgreed(f), EMPTY_LEDGER, ctx)).toMatchObject({ allowed: true, requires: 'parked', actuation: { nature: 'a_smg' } });
         expect(mayRun(job(), telegramOfAgreed(f), EMPTY_LEDGER, { ...ctx, motion: 'moving' })).toMatchObject({ allowed: false, reason: 'run_block_moving' });
         expect(mayRun(job(), telegramOfAgreed(f), EMPTY_LEDGER, { ...ctx, args: ['HYDROPUMPE', 'AKTIV', '1'] }).allowed).toBe(false);
+    });
+});
+
+describe.skipIf(!HAVE_SHIPPED_DATA)('a job that sends nothing: the app answers it (owner plan, 2026-11-29)', () => {
+    const oracle = () => readShipped<JobFramesOracle>('job-frames.oracle.json');
+    const mss54 = () => readShipped<SgbdResultsTable>('mss54.results.json');
+    const raw = () => readShipped<TelegramTable>('mss54.telegrams.json');
+    const job = (id: string) => readShipped<EcuProfile>('mss54.jobs.json').jobs.find((j) => j.id === id) as CatalogJob;
+
+    it('INFO sends nothing on either side, so its telegram is the local one, and the gate lets it answer without measuring', () => {
+        const t = bestTelegram(withAgreedFrames(raw(), oracle(), mss54()), 'INFO');
+        expect(t).toMatchObject({ local: true, basis: 'agreed', hex: '' });
+        const v = mayRun(job('INFO'), t, EMPTY_LEDGER, { moduleId: 'mss54', motion: 'moving', group: 'D_0012' });
+        expect(v).toMatchObject({ allowed: true, local: true, requires: 'none' });
+        expect(v.allowed && readFramesOf(v)).toEqual({ local: true });
+    });
+
+    it('INITIALISIERUNG is not answered here: it sets up the line, which the link does itself', () => {
+        const t = bestTelegram(withAgreedFrames(raw(), oracle(), mss54()), 'INITIALISIERUNG');
+        expect(t?.local).toBeUndefined();
+    });
+
+    it('a job of another nature that sends nothing works on the interface and is not answered as if it had run', () => {
+        const local = { hex: '', cmd: -1, cmdName: '', occurrences: 0, confidence: 'single', basis: 'agreed', local: true } as const;
+        expect(mayRun(job('EDIC_RESET'), local, EMPTY_LEDGER, { moduleId: 'mss54', motion: 'parked', group: 'D_0012' })).toEqual({ allowed: false, reason: 'run_block_noTelegram' });
     });
 });

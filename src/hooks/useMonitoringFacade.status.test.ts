@@ -85,3 +85,16 @@ describe('monitoring_connect: which module the link opened on', () => {
         expect(a).toEqual({ connected: true, module: { id: 'mss54', name: 'MSS54 (S54 / E46 M3 Engine)' } });
     });
 });
+
+/**
+ * 落ちた記録 (owner's request #17): monitoring_status says how many pages died without closing, and the
+ * newest, from the shell's summary (lib/crashRecord). Without one it says null, not a guess.
+ */
+describe('monitoring_status: crash records', () => {
+    it('carries the summary the shell built, and null without one', () => {
+        expect(status({ tab: 'diagnosis', allModules: true }).crashes).toBeNull();
+        const summary = { count: 2, foundThisOpen: 1, latest: { at: null, running: 'scan' }, weightNow: { longestTaskMs: 40, heapMB: 21 }, note: '' };
+        const s = status({ tab: 'memory', allModules: false, crashes: () => summary } as unknown as { tab: string; allModules: boolean });
+        expect(s.crashes).toEqual(summary);
+    });
+});

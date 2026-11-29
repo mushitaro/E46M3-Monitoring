@@ -189,7 +189,7 @@ const scenario = {
             },
             'owner_said を空で渡すので何も始まらない。返る理由で表の「誰が」を読む',
         ),
-        check('IJ22：画面の人の項目を声で 3 回頼むと、3 回とも始めず、画面に置く（SERVICE にその項目が見える）', async (page, st) => {
+        check('IJ22：画面の人の項目を声で 3 回頼むと、3 回とも始めず、画面に置く（その項目の行のタブに見える）', async (page, st) => {
             const hit = st.screenOnly?.find((x) => x.found.length);
             if (!hit) return st.noScreenOnly ? true : '試せる項目が無い';
             const off = await onModule(page, hit.module);

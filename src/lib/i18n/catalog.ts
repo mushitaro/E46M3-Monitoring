@@ -207,6 +207,8 @@ export interface Localised {
     gate_needs: string;
     gate_stopsAfter: (s: number) => string;
     gate_once: string;
+    /** What else the job sends to another module's address (D1): the part, the address, how many frames. */
+    gate_alsoTo: (part: string, address: string, frames: number) => string;
     gate_onPress: (start: boolean) => string;
     /** The credits dialog. Reachable always; never inside the disclaimer. */
     credits_title: string;
@@ -242,7 +244,6 @@ export interface Localised {
     /** ACTUATOR with nothing listed: the module's own SGBD has no job that drives a part (MM01, MM04). */
     actuator_noneInSgbd: string;
     /** ACTUATOR with nothing listed: every job that drives a part is one the owner's table keeps off. */
-    actuator_noneOwnerOff: (n: number) => string;
     /** The placeholder of a job's value sets: the sets the app and EdiabasLib build alike. */
     actuator_values: string;
     actuator_armed: string;
@@ -311,15 +312,6 @@ export interface Localised {
     probe_line: (v: number, settled: number, total: number, samples: number) => string;
     probe_reading: (module: string) => string;
     board_readings: string;
-    adjust_title: string;
-    adjust_pre: (list: string) => string;
-    adjust_ok: string;
-    adjust_notHere: string;
-    adjust_runnable: string;
-    adjust_otherWrite: (module: string, address: string, job: string) => string;
-    adjust_otherModule: (module: string, address: string) => string;
-    adjust_sendsNothing: string;
-    adjust_notAgreed: string;
     sure: Record<'high' | 'mid' | 'low', string>;
     probe_refused: (n: number) => string;
     /** The line dropped and PROBE begins the plan again (lib useProbe RESUME_AFTER_MS). */
@@ -498,6 +490,28 @@ export interface Localised {
     compare_runs: (a: string, b: string) => string;
     compare_common: (n: number) => string;
     probe_notRunnable: string;
+    /** 落ちた記録 (lib/crashRecord): MEMORY's section, the notice line once, the first row of `>_`. */
+    crash_title: string;
+    crash_info: string;
+    crash_empty: string;
+    crash_activity: (kind: 'actuator' | 'procedure' | 'probe' | 'scan' | 'datalog' | 'read' | 'connected' | 'idle') => string;
+    crash_notice: (when: string, doing: string) => string;
+    crash_logLine: (when: string, what: string) => string;
+    crash_detail: (running: string, open: string, gap: string, down: string) => string;
+    crash_weight: (task: string, heap: string) => string;
+    crash_duration: (s: number) => string;
+    /** The job tabs' rows (lib/surface, lib/rows; PR 4). */
+    rows_title: Record<'diagnosis' | 'datalog' | 'adaptation' | 'service' | 'actuator', string>;
+    rows_count: (shown: number, total: number) => string;
+    rows_none: string;
+    rows_noneFiltered: (filter: string) => string;
+    row_when: Record<'moving' | 'parked' | 'choose', string>;
+    row_pick: string;
+    row_readAt: (time: string) => string;
+    filter_label: string;
+    filter_placeholder: string;
+    filter_clear: string;
+    datalog_rate: (perSecond: string, modules: number) => string;
     /** The physical checklist for an electrical fault. Safety copy lives here,
      *  in the reader's language — not as English literals at the call site. */
     error_electrical_steps: string[];

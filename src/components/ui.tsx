@@ -508,7 +508,8 @@ export function ListControls({
     children,
 }: {
     query: string;
-    onQuery: (v: string) => void;
+    /** Absent: the list is filtered by MAIN's filter at the tab's head (components/JobRows RowFilter). */
+    onQuery?: (v: string) => void;
     placeholder: string;
     shown: number;
     total: number;
@@ -524,7 +525,7 @@ export function ListControls({
                     field the single largest object on screen — a grey slab that
                     says nothing — while the filters it belongs with were pushed
                     half a metre from the text they filter. */}
-                <SearchInput value={query} onChange={onQuery} placeholder={placeholder} className="w-full max-w-[340px]" />
+                {onQuery && <SearchInput value={query} onChange={onQuery} placeholder={placeholder} className="w-full max-w-[340px]" />}
                 <span className="ml-auto shrink-0 font-mono text-[11px] tabular-nums text-slate-600">
                     {shown} / {total}
                 </span>
@@ -656,6 +657,97 @@ export function DataRow({
             </button>
         </li>
     );
+}
+
+/**
+ * ## The four row parts of a job tab
+ *
+ * Every job of a module is a row on one tab (lib/surface), and each row is one of four parts by what a
+ * person does with it (canvas J1, M7 and G; PR 4, 2026-11-29):
+ *
+ *   ValueRow     — reads; its value beside its name (値を見る)
+ *   PickReadRow  — reads one of its values, chosen on the row (値を選んで読む)
+ *   OutputRow    — switches a part on and off; it stops by itself (入れる・切る)
+ *   StepRow      — runs once or in steps, after the read-back where it does something (手順の段)
+ *
+ * They share one frame: the name in the reader's language (a `HumanName`, as in DataRow, so an SGBD
+ * identifier cannot take the name's place), the SGBD's job name small beside it, the gate's word for
+ * now (`when`), and the press at the end. The row is a list item that is not drawn while it is off the
+ * screen (`content-visibility`): MSS54 alone has 223 jobs, and a long tab costs only the rows in view.
+ * `data-row` carries the job name, which is how the end-to-end test lays the screen beside
+ * `monitoring_status` (T7).
+ */
+export interface JobRowProps {
+    job: string;
+    name: HumanName;
+    selected?: boolean;
+    onSelect?: () => void;
+    /** Risk pill, or anything that leads the name. */
+    leading?: React.ReactNode;
+    /** The gate's word for now: 走行中も, 停車中, or why not. */
+    when?: React.ReactNode;
+    /** The press at the end of the row (READ, RUN, START…). */
+    action?: React.ReactNode;
+}
+
+function JobRowFrame({ job, name, selected = false, onSelect, leading, when, action, middle, kind }: JobRowProps & { middle?: React.ReactNode; kind: 'value' | 'pick' | 'output' | 'step' }) {
+    const nameLine = (
+        <>
+            {leading}
+            <span className={`min-w-0 flex-1 truncate text-xs ${selected ? 'text-blue-300' : 'text-slate-200'}`}>{name || job}</span>
+            <span className="hidden min-w-0 shrink truncate font-mono text-[11px] text-slate-500 min-[720px]:inline">{job}</span>
+        </>
+    );
+    return (
+        <li data-row={job} data-part={kind} className="flex items-center gap-x-3 px-2 py-1.5" style={{ contentVisibility: 'auto', containIntrinsicSize: 'auto 32px' }}>
+            {onSelect ? (
+                <button
+                    type="button"
+                    onClick={onSelect}
+                    aria-pressed={selected}
+                    className={`flex min-w-0 flex-1 items-baseline gap-x-3 py-0.5 text-left transition-colors ${selected ? 'bg-blue-500/10' : 'hover:bg-slate-800/40'}`}
+                >
+                    {nameLine}
+                </button>
+            ) : (
+                <span className="flex min-w-0 flex-1 items-baseline gap-x-3 py-0.5">{nameLine}</span>
+            )}
+            {middle}
+            {when !== undefined && <span className="shrink-0">{when}</span>}
+            {action !== undefined && <span className="shrink-0">{action}</span>}
+        </li>
+    );
+}
+
+/** Reads; its value (or 「—」 until read) beside its name. */
+export function ValueRow({ value, ...p }: JobRowProps & { value?: React.ReactNode }) {
+    return <JobRowFrame {...p} kind="value" middle={<span className="shrink-0 font-mono text-xs tabular-nums text-slate-200">{value ?? <span className="text-slate-600">—</span>}</span>} />;
+}
+
+/** Reads one of its values: the choice sits in the row, before the press. */
+export function PickReadRow({ picker, value, ...p }: JobRowProps & { picker: React.ReactNode; value?: React.ReactNode }) {
+    return (
+        <JobRowFrame
+            {...p}
+            kind="pick"
+            middle={
+                <>
+                    <span className="shrink-0">{picker}</span>
+                    {value !== undefined && <span className="shrink-0 font-mono text-xs tabular-nums text-slate-200">{value}</span>}
+                </>
+            }
+        />
+    );
+}
+
+/** Switches a part on and off: what is on and its seconds left sit in `state`, the STOP in `action`. */
+export function OutputRow({ state, ...p }: JobRowProps & { state?: React.ReactNode }) {
+    return <JobRowFrame {...p} kind="output" middle={state !== undefined ? <span className="flex shrink-0 items-center gap-3">{state}</span> : undefined} />;
+}
+
+/** Runs once or in steps: its steps (or 「›」 to open them) before the press. */
+export function StepRow({ steps, ...p }: JobRowProps & { steps?: React.ReactNode }) {
+    return <JobRowFrame {...p} kind="step" middle={steps !== undefined ? <span className="shrink-0 text-[11px] text-slate-400">{steps}</span> : undefined} />;
 }
 
 /**

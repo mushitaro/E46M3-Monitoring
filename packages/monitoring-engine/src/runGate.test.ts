@@ -3,11 +3,13 @@ import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { Ds2Control, Ds2Status, buildDs2Frame, toHex } from '@tsunagi/ds2-core';
 import { MSS54_ADAPTATION_BLOCKS } from '@tsunagi/ds2-mss54';
-import { practiceBus, practiceEcu } from './practiceEcu.ts';
+import { practiceBus, practiceEcu, setPracticeAnswers } from './practiceEcu.ts';
 import {
     READ_ONLY_CONTROLS,
     clearFaultsCommand,
     isReadOnlyControl,
+    learnReadControls,
+    ownReadControls,
     mayRun,
     mayRunProtocolRead,
     permitCovers,
@@ -16,6 +18,8 @@ import {
 } from './runGate.ts';
 import { EMPTY_LEDGER, recordPracticeRun, type Ledger } from './ledger.ts';
 import { bestTelegram, type Telegram, type TelegramTable } from './telegrams.ts';
+import { withAgreedFrames, type JobFramesOracle } from './sgbd/agreedFrame.ts';
+import type { SgbdResultsTable } from './sgbd/results.ts';
 import type { CatalogJob, EcuProfile } from './ecuCatalog.ts';
 
 const DATA = path.resolve(import.meta.dirname, '..', '..', '..', 'public', 'ecu-data');
@@ -31,7 +35,13 @@ type ModuleId = (typeof MODULES)[number];
 
 const read = <T,>(f: string) => JSON.parse(readFileSync(path.join(DATA, f), 'utf-8')) as T;
 const profile = (m: ModuleId) => read<EcuProfile>(`${m}.jobs.json`);
-const telegrams = (m: ModuleId) => read<TelegramTable>(`${m}.telegrams.json`);
+const oracle = read<JobFramesOracle>('job-frames.oracle.json');
+/** The module's table as the app loads it (telegrams.ts `loadTelegrams`): the frames its own code and EdiabasLib build alike. */
+const tables = new Map<ModuleId, TelegramTable>();
+const telegrams = (m: ModuleId) => {
+    if (!tables.has(m)) tables.set(m, withAgreedFrames(read<TelegramTable>(`${m}.telegrams.json`), oracle, read<SgbdResultsTable>(`${m}.results.json`)));
+    return tables.get(m)!;
+};
 
 const ctx = (m: ModuleId) => ({ moduleId: m, motion: 'parked' as const });
 
@@ -84,16 +94,27 @@ describe('the run gate', () => {
         const tele = bestTelegram(telegrams('mss54'), 'STATUS_DIGITAL');
         expect(mayRun(base, tele, EMPTY_LEDGER, ctx('mss54')).allowed).toBe(true);
 
-        // Named as a read: a read filed away (policy r_misc), parked, and its frame must read.
+        // Named as a read: a read filed away (policy r_misc). Its frame reads, so it goes while moving
+        // too (運営者の計画 2026-11-29、仮の置き場).
         const unclassified: CatalogJob = { ...base, class: 'unclassified' };
-        expect(mayRun(unclassified, tele, EMPTY_LEDGER, ctx('mss54'))).toMatchObject({ allowed: true, requires: 'parked' });
-        expect(mayRun(unclassified, tele, EMPTY_LEDGER, { moduleId: 'mss54', motion: 'moving' })).toEqual({ allowed: false, reason: 'run_block_moving' });
+        expect(mayRun(unclassified, tele, EMPTY_LEDGER, ctx('mss54'))).toMatchObject({ allowed: true, requires: 'none' });
+        expect(mayRun(unclassified, tele, EMPTY_LEDGER, { moduleId: 'mss54', motion: 'moving' })).toMatchObject({ allowed: true, requires: 'none' });
+        expect(mayRun(unclassified, tele, EMPTY_LEDGER, ctx('mss54'))).not.toHaveProperty('actuation');
         // Named as a mode change: runs (owner, 2026-11-16; shown only before), so like every job
-        // that drives something it goes parked, with its terms and the screen's confirmation — never as
-        // a read. PRACTICE first is the build's (owner, 2026-11-26: src/lib/practiceEveryItem.test.ts).
+        // that drives something it goes parked, with its terms and the screen's confirmation. PRACTICE
+        // first is the build's (owner, 2026-11-26: src/lib/practiceEveryItem.test.ts).
         const mode: CatalogJob = { ...base, id: 'SLEEP_MODE', class: 'unclassified' };
-        expect(mayRun(mode, tele, EMPTY_LEDGER, ctx('mss54'))).toMatchObject({ allowed: true, requires: 'parked', actuation: {} });
-        expect(mayRun(mode, tele, EMPTY_LEDGER, { moduleId: 'mss54', motion: 'moving' })).toEqual({ allowed: false, reason: 'run_block_moving' });
+        const sleep: Telegram = { ...tele!, hex: '12 05 9b 01 8d', cmd: 0x9b, sequence: undefined };
+        expect(mayRun(mode, sleep, EMPTY_LEDGER, ctx('mss54'))).toMatchObject({ allowed: true, requires: 'parked', actuation: {} });
+        expect(mayRun(mode, sleep, EMPTY_LEDGER, { moduleId: 'mss54', motion: 'moving' })).toEqual({ allowed: false, reason: 'run_block_moving' });
+        // The same name with a frame that only reads, from a run that went through: its place is
+        // provisional and the frame is what the car receives, so it goes as a read (仮の置き場).
+        expect(mayRun(mode, { ...tele!, endedOkay: true }, EMPTY_LEDGER, { moduleId: 'mss54', motion: 'moving' })).toMatchObject({ allowed: true, requires: 'none' });
+        // A run that stopped on its own SGBD's condition sent only what it checks first: not a read.
+        expect(mayRun(mode, { ...tele!, endedOkay: undefined }, EMPTY_LEDGER, ctx('mss54'))).toMatchObject({ allowed: true, requires: 'parked', actuation: {} });
+        // A clear stays a clear whatever it sends.
+        const clear: CatalogJob = { ...base, id: 'FS_SELEKTIV_LOESCHEN', class: 'calibration' };
+        expect(mayRun(clear, { ...tele!, endedOkay: true }, EMPTY_LEDGER, { moduleId: 'mss54', motion: 'moving' })).toEqual({ allowed: false, reason: 'run_block_moving' });
     });
 
     it('does not ship a single job that claims to be a read without an operation kind', () => {
@@ -125,9 +146,10 @@ describe('the run gate', () => {
                 if (j.class === 'read') continue;
                 const tele = bestTelegram(telegrams(m), j.id);
                 const v = mayRun(j, tele, EMPTY_LEDGER, ctx(m));
-                if (v.allowed && !isReadOnlyControl(v.control, m)) expect(v, `${m}.${j.id}`).toMatchObject({ requires: 'parked', actuation: {} });
+                // A job the app answers itself (INFO) sends nothing.
+                if (v.allowed && !v.local && !isReadOnlyControl(v.control, m)) expect(v, `${m}.${j.id}`).toMatchObject({ requires: 'parked', actuation: {} });
                 const moving = mayRun(j, tele, EMPTY_LEDGER, { moduleId: m, motion: 'moving' });
-                if (moving.allowed) expect(isReadOnlyControl(moving.control, m) && !moving.actuation, `${m}.${j.id} moving`).toBe(true);
+                if (moving.allowed) expect((isReadOnlyControl(moving.control, m) || !!moving.local) && !moving.actuation, `${m}.${j.id} moving`).toBe(true);
             }
         }
     }, 30_000);
@@ -173,24 +195,27 @@ describe('the run gate', () => {
      * this is what stops it. Forged here because — verified below — no real job
      * is in that state today, and a safety check with no test is a wish.
      */
-    it('refuses a frame whose control byte writes, whatever the class says', () => {
+    // Since the owner's plan of 2026-11-29 (仮の置き場) such a read is not refused outright: its place is
+    // provisional, so it goes as a drive does, parked, read back, with its terms and permit, never moving.
+    it('lets a frame whose control byte writes go only as a drive goes, whatever the class says', () => {
         const forged = { ...job('mss54', 'STATUS_DIGITAL'), args: [] } as CatalogJob;
         const ioControl = buildDs2Frame(0x12, Ds2Control.SET_IO_STATUS, new Uint8Array([0x01]));
         const v = mayRun(
             forged,
-            { hex: toHex(ioControl), cmd: Ds2Control.SET_IO_STATUS, cmdName: 'IO control', occurrences: 1, confidence: 'single' },
+            { hex: toHex(ioControl), cmd: Ds2Control.SET_IO_STATUS, cmdName: 'IO control', occurrences: 1, confidence: 'single', basis: 'agreed' },
             EMPTY_LEDGER,
             ctx('mss54'),
         );
-        expect(v.allowed).toBe(false);
-        if (!v.allowed) expect(v.reason).toBe('run_block_controlWrites');
+        expect(v).toMatchObject({ allowed: true, requires: 'parked', actuation: { provisional: true } });
+        const tele = { hex: toHex(ioControl), cmd: Ds2Control.SET_IO_STATUS, cmdName: 'IO control', occurrences: 1, confidence: 'single', basis: 'agreed' } as const;
+        expect(mayRun(forged, tele, EMPTY_LEDGER, { moduleId: 'mss54', motion: 'moving' })).toEqual({ allowed: false, reason: 'run_block_moving' });
     });
 
     it('never lets a mutating control byte through for any real job without its terms', () => {
         for (const m of MODULES) {
             for (const j of profile(m).jobs) {
                 const v = mayRun(j, bestTelegram(telegrams(m), j.id), EMPTY_LEDGER, ctx(m));
-                if (!v.allowed || v.actuation) continue;
+                if (!v.allowed || v.actuation || v.local) continue;
                 expect(isReadOnlyControl(v.control, m), `${m}.${j.id}`).toBe(true);
             }
         }
@@ -228,9 +253,10 @@ describe('the run gate', () => {
     it('runs the brake hydraulics like the other actuators — practised first, parked — and offers no writes (owner, 2026-11-15)', () => {
         const dsc = profile('dsc_e46');
         const pump = dsc.jobs.find((j) => j.id === 'DRUCKHALTEN')!;
-        const v = mayRun(pump, bestTelegram(telegrams('dsc_e46'), pump.id), EMPTY_LEDGER, ctx('dsc_e46'));
-        expect(v.allowed).toBe(false);
-        if (!v.allowed) expect(v.reason).not.toBe('run_block_policyShow');
+        const tele = bestTelegram(telegrams('dsc_e46'), pump.id);
+        // Its own code builds both frames as EdiabasLib does (pump on, valve held): parked, with its terms.
+        expect(mayRun(pump, tele, EMPTY_LEDGER, ctx('dsc_e46'))).toMatchObject({ allowed: true, requires: 'parked', actuation: { nature: 'a_brake' } });
+        expect(mayRun(pump, tele, EMPTY_LEDGER, { moduleId: 'dsc_e46', motion: 'moving' })).toEqual({ allowed: false, reason: 'run_block_moving' });
         const write = profile('mss54').jobs.find((j) => j.id === 'SPEICHER_SCHREIBEN')!;
         expect(mayRun(write, null, EMPTY_LEDGER, ctx('mss54')).allowed).toBe(false);
     });
@@ -249,7 +275,8 @@ describe('clearing fault memory', () => {
 
         for (const m of MODULES) {
             const built = toHex(buildDs2Frame(addresses[m], control, payload));
-            const scraped = (telegrams(m).jobs['FS_LOESCHEN'] ?? []).map((t) => t.hex);
+            // Every frame the job sends (SMG II's asks its IDENT first, then clears).
+            const scraped = (telegrams(m).jobs['FS_LOESCHEN'] ?? []).flatMap((t) => t.sequence ?? [t.hex]);
             expect(scraped, `${m} FS_LOESCHEN`).toContain(built);
         }
     });
@@ -287,13 +314,17 @@ describe('PRACTICE answers everything the gate permits', () => {
     });
 
     it('returns a payload, never a refusal, for every allowed job', () => {
+        // What EdiabasLib's simulation answered each frame it ran, as a PRACTICE connect hands it over.
+        setPracticeAnswers(oracle);
+        // A frame EdiabasLib's simulation answered with a bare acknowledgement has no payload to expect.
+        const bare = new Set(Object.values(oracle.jobs).flatMap((e) => e.cases.flatMap((c) => c.sends.filter((_, i) => (c.answers?.[i] ?? '').split(' ').length === 4))));
         let checked = 0;
         for (const m of MODULES) {
             for (const j of profile(m).jobs) {
                 const v = mayRun(j, bestTelegram(telegrams(m), j.id), EMPTY_LEDGER, ctx(m));
                 // The reads. What drives something runs in PRACTICE through the link, its preflight and its
                 // own code, in src/lib/practiceEveryItem.test.ts.
-                if (!v.allowed || v.actuation) continue;
+                if (!v.allowed || v.actuation || v.local) continue;
                 const bytes = telegramBytes(v.telegram.hex)!;
                 // The module's own responder on the PRACTICE line, as the app reaches it. This
                 // asked the DME's responder for every module, which answered SMG II's status
@@ -315,9 +346,9 @@ describe('PRACTICE answers everything the gate permits', () => {
                 // gap: inventing a shape here is how a parser learns fiction
                 // and the first real car is where it finds out. See the note
                 // on 0x0c in practiceEcu.ts.
-                if (!BARE_ACK.has(v.control)) {
+                if (!BARE_ACK.has(v.control) && !bare.has(v.telegram.hex)) {
                     expect(answer, `${m}.${j.id} got no answer`).not.toBeNull();
-                    expect(answer!.payload?.length ?? 0).toBeGreaterThan(0);
+                    expect(answer!.payload?.length ?? 0, `${m}.${j.id} answered empty`).toBeGreaterThan(0);
                 }
             }
         }
@@ -370,7 +401,7 @@ describe('PRACTICE answers everything the gate permits', () => {
 });
 
 describe('the car, as the gate sees it', () => {
-    const tel = (hex: string): Telegram => ({ hex, cmd: parseInt(hex.split(' ')[2], 16), cmdName: '', occurrences: 1, confidence: 'single' });
+    const tel = (hex: string): Telegram => ({ hex, cmd: parseInt(hex.split(' ')[2], 16), cmdName: '', occurrences: 1, confidence: 'single', basis: 'agreed' });
     const READ: CatalogJob = {
         id: 'STATUS_X',
         class: 'read',
@@ -386,15 +417,43 @@ describe('the car, as the gate sees it', () => {
         }
     });
 
-    it('lets a read filed with the writes go only to a stationary car, and says the link must measure that first', () => {
-        const filed: CatalogJob = { ...READ, id: 'READ_CODING_DATA', class: 'unclassified' };
-        expect(mayRun(filed, T, EMPTY_LEDGER, { moduleId: 'mss54', motion: 'parked' })).toMatchObject({ allowed: true, requires: 'parked' });
-        // Unknown is not a refusal at render time — the preflight at the wire decides — and it is
-        // never treated as parked: the requirement still says measure.
-        expect(mayRun(filed, T, EMPTY_LEDGER, { moduleId: 'mss54', motion: 'unknown' })).toMatchObject({ allowed: true, requires: 'parked' });
-        expect(mayRun(filed, T, EMPTY_LEDGER, { moduleId: 'mss54', motion: 'moving' })).toEqual({ allowed: false, reason: 'run_block_moving' });
-        const cleared: Ledger = { version: 1, records: { 'mss54:READ_CODING_DATA': { id: 'mss54:READ_CODING_DATA', status: 'moving-ok' } } };
-        expect(mayRun(filed, T, cleared, { moduleId: 'mss54', motion: 'moving' })).toMatchObject({ allowed: true, requires: 'none' });
+    it('lets a read filed with the writes go while moving when its frame reads, and parked, read back, when not', () => {
+        // 運営者の計画 2026-11-29、仮の置き場: 「分類が仮の行は、読む電文なら走行中も、そうでなければ停車中に読み返して」.
+        const filed: CatalogJob = { ...READ, id: 'READ_CODING_DATA', class: 'unclassified', preconditions: [] } as CatalogJob;
+        for (const motion of ['parked', 'moving', 'unknown'] as const) {
+            expect(mayRun(filed, T, EMPTY_LEDGER, { moduleId: 'mss54', motion })).toMatchObject({ allowed: true, requires: 'none' });
+        }
+        const writesFrame = tel('12 06 07 00 01 12');
+        expect(mayRun(filed, writesFrame, EMPTY_LEDGER, { moduleId: 'mss54', motion: 'parked' })).toMatchObject({ allowed: true, requires: 'parked', actuation: { provisional: true } });
+        expect(mayRun(filed, writesFrame, EMPTY_LEDGER, { moduleId: 'mss54', motion: 'moving' })).toEqual({ allowed: false, reason: 'run_block_moving' });
+    });
+
+    it('learns the bytes a module reads with from its own SGBD, and never one a job that drives sends', () => {
+        const jobs = [
+            { id: 'PRUEFSTEMPEL_LESEN', class: 'read' },
+            { id: 'FG_LESEN', class: 'read' },
+            { id: 'C_FG_AUFTRAG', class: 'identity' },
+            { id: 'STEUERN_X', class: 'test' },
+            { id: 'STATUS_Y', class: 'read' },
+        ] as CatalogJob[];
+        const frames: [string, string][] = [
+            ['PRUEFSTEMPEL_LESEN', '68 04 0e 62'],
+            ['FG_LESEN', '68 04 0e 62'],
+            // The write reads the stamp first with the read's own frame, then writes it with 0x0f.
+            ['C_FG_AUFTRAG', '68 04 0e 62'],
+            ['C_FG_AUFTRAG', '68 07 0f 00 00 00 60'],
+            // 0x1b is sent by a read and by a job that drives, in a frame of its own: not learned.
+            ['STATUS_Y', '68 05 1b 00 76'],
+            ['STEUERN_X', '68 05 1b 01 77'],
+            // A clear is never learned, whoever sends it.
+            ['STATUS_Y', '68 04 05 69'],
+        ];
+        expect(ownReadControls('radio', jobs, 'comm', frames)).toEqual([0x0e]);
+        learnReadControls('zz_test', [0x0e, 0x05, 0x0c]);
+        expect(isReadOnlyControl(0x0e, 'zz_test')).toBe(true);
+        expect(isReadOnlyControl(0x05, 'zz_test')).toBe(false);
+        expect(isReadOnlyControl(0x0c, 'zz_test')).toBe(false);
+        expect(isReadOnlyControl(0x0e, 'radio')).toBe(false);
     });
 
     it('refuses a withdrawn read whatever the car is doing', () => {

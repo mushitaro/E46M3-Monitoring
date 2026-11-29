@@ -39,6 +39,12 @@ Next.js 16 / React 19 / Tailwind v4、`output: 'export'` の静的書き出し�
 - **UI は `src/components/ui.tsx` のプリミティブから組む。** 生の Tailwind で行を書き起こさない。
   `DataRow` の主スロットは `HumanName` しか受け取らないので、SGBD 識別子を人間向けの位置に
   入れるとコンパイルエラーになる。これは規約ではなく機構。
+- **ジョブの行は、画面と AI で一つ（2026-11-29、PR 4）。** どのジョブがどのタブの行かは `src/lib/surface.ts` の
+  `placeOf` 一箇所（行が無いのは書き込み・安全装置・アプリ自身の電文・イモビの同期の四つだけ）。行は `src/lib/rows.ts` の
+  `rowsOf()` が組み、各タブ（`components/JobRows.tsx`、`ui.tsx` の `ValueRow`・`PickReadRow`・`OutputRow`・`StepRow`）と
+  `monitoring_status` の `rows` が同じものを読む。行の「走行中も・停車中・理由」は押したときと同じ門の答え。絞り込みは
+  MAIN の頭の一つの欄で、AI の `monitoring_status` / `monitoring_display` の `filter` も同じ `matchesFilter`。
+  チャンネルの名前（`module:JOB:RESULT`）は変えない。`scenarios/e2e/31-rows-screen-status.mjs` が画面と status を突き合わせる。
 - **枠線は領域と領域の**間**の罫**。物の周りを囲まない（`border-b/-t/-l/-r` は可、裸の `border` は不可）。
 - **「実車未確認」で止めない（運営者 2026-11-26）。** 「実車未確認」「推定」「未検証」は出所を言い添える言葉で、
   送る・作る・開ける・取り込むのを止める理由にしない。送る直前に止めてよいのは `docs/NO-STOP.md` §2 の閉じた一覧
@@ -59,7 +65,10 @@ Next.js 16 / React 19 / Tailwind v4、`output: 'export'` の静的書き出し�
   測り直さない `follow` の許可）。M3 でない E46 では、停車・電圧・エンジンをその車の DME 自身のジョブで測り、
   その車で一度 0 より上を見た車速だけを停車の証にする（`readDmeState`）。
 - **モジュールには、そのモジュール自身の SGBD が送るものだけを送る。** 宛先は送るたびに名前で
-  言う（`link.to(address)`）。IDENT・消去・ハートビートは `packages/monitoring-engine/src/moduleProtocol.ts` が
+  言う（`link.to(address)`）。ジョブのコードが別のモジュールのアドレスへ送るもの（DSC の舵角の較正 → 0x57 の舵角センサ、
+  DME の ECU_CONFIG → 0x32 の変速機、ナビ → 0x3B の表示部）は、`packages/monitoring-engine/src/otherAddress.ts` の表にあり、
+  そのアドレスの IDENT が表のモジュールだと言うか、規則の無いアドレスなら IDENT に答えたときだけ送り、読み返しが
+  送り先を言う（運営者の決定 D1、2026-11-29）。イモビの同期（0x44）は出さない。IDENT・消去・ハートビートは `packages/monitoring-engine/src/moduleProtocol.ts` が
   そのモジュールのテレグラム表から完全一致で取る。故障読取は、そのモジュール自身の FS_LESEN ジョブを
   アプリの中で動かして進める（`packages/monitoring-engine/src/sgbd/faultRead.ts`。運営者 2026-11-13）：ジョブが組む電文を
   一つずつ `runGate` の `mayJobSend`（このモジュール宛て・読取か、エアバッグが自分のジョブで先に送る
@@ -79,6 +88,8 @@ Next.js 16 / React 19 / Tailwind v4、`output: 'export'` の静的書き出し�
 - **VIN はメーターから一度だけ読む。** 全モジュールの読取で、0x80 の IDENT が KOMBI46・46R を選んだときだけ、
   そのメーター自身の `80 05 02 02`（AIF ブロック 2）を送り、VIN の下 7 桁の文字だけを走査の `vin` に置く
   （`packages/monitoring-engine/src/clusterVin.ts`。17 桁はメーターに無い。実車未確認）。答えのバイトは走査の結果・台帳・AI の返り値に入れない。
+  VIN を返すほかのジョブ（その SGBD が VIN と名付ける結果を返す 74 件、`vin.ts`）も、画面には下 7 桁だけで、
+  答えのバイトは `>_`・台帳・CO-WORK・記録・e2e の報告に残さない（リンクが伏せる。`session.ts` の `vinJob`）。
 - **止まっているかは実測する。** `mayRun` は motion を必須で受け、停車中だけのものは送る直前に DME の
   車速（M3 はブロック 19、ほかの E46 はその DME 自身の車速のジョブ）が 0 のときだけ出る。読めなければ出さない。走行中も送るのは、運営者が決めたもの
   （識別と故障の読み取り、状態の値の読み取り。`policy.ts`）と、オーナーが台帳で認めたもの（`grantMovingOk`）。
@@ -102,7 +113,10 @@ Next.js 16 / React 19 / Tailwind v4、`output: 'export'` の静的書き出し�
   作動テスト・手順・調整・消去・書き込みを AI が始められるかは、上の運営者の表の「誰が」で決まる
   （2026-11-16 に書き込みと安全装置のほかは「AI も」）。口は `monitoring_actuate`（一つのジョブ）と
   `monitoring_procedure`（SMG II の手順）で、画面と同じ関門・測定を通る。新しい機器の許可は画面の人。
-- **送る電文は、ジョブ自身のコードが組み、EdiabasLib が同じものを組むときだけ。** 動かすジョブは、値を
+- **送る電文は、ジョブ自身のコードが組み、EdiabasLib が同じものを組むときだけ。** 読むジョブも同じで、拾った字面
+  だけでは送らない（運営者の計画 2026-11-29。何も送らない INFO の類はアプリが答え、名前は読むのに電文が読む形で
+  ないものは動かすジョブと同じく停車中に読み返して送り、名前は動かす側でも電文が全部読むものは読み取りとして走行中も送る。
+  読む形かは、命令のバイトがそのモジュール自身の SGBD で読むものか（`runGate.ts` の `ownReadControls`）で見る）。動かすジョブは、値を
   取るものも取らないものも、2 通以上送るものも、そのモジュール自身の SGBD のコード（`sgbd/vm.ts`）で組み、
   `job-frames.oracle.json`（`tools/sgbd/gen_job_frames.py` が EdiabasLib の模擬で値の組ごとに記録）と一致した
   ものだけを開く（`sgbd/agreedFrame.ts`。数は、比べた値のあいだが全部一致したときだけ）。2 通以上のものは

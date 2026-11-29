@@ -3,9 +3,9 @@
 import { Play, Square } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import { GateDialog } from '../../components/gate/GateDialog';
-import { DataList, DataRow, LABEL, ListControls, Pill, Section, TextButton, humanName } from '../../components/ui';
+import { DataList, LABEL, ListControls, OutputRow, Pill, Section, TextButton, humanName } from '../../components/ui';
 import type { Arming } from '../../hooks/useActuatorArming';
-import { decisionFor, mayActuate, telegramOfAgreed, type ActuationMode, type ActuationPermit } from '@tsunagi/monitoring-engine';
+import { mayActuate, telegramOfAgreed, type ActuationMode, type ActuationPermit } from '@tsunagi/monitoring-engine';
 import { startActuation } from '../../lib/actuation';
 import { loadChoices, type AgreedChoice } from '../../lib/agreedChoices';
 import { operationFor } from '@tsunagi/monitoring-engine';
@@ -14,7 +14,8 @@ import type { CatalogJob, EcuProfile } from '@tsunagi/monitoring-engine';
 import { execStyleOf } from '../../lib/execStyle';
 import { useLang } from '../../lib/i18n';
 import { cautionFor, type JobTextTable } from '../../lib/jobText';
-import { isOn } from '../../lib/jobSurface';
+import { placeOf } from '../../lib/surface';
+import type { JobRow } from '../../lib/rows';
 import type { Ledger } from '@tsunagi/monitoring-engine';
 import type { RunVerdict, SendRequirement } from '@tsunagi/monitoring-engine';
 import { TEST_ID, tid } from '../../lib/testIds';
@@ -95,13 +96,18 @@ interface ActuatorPanelProps {
     pick: { moduleId: string; jobId: string; args: readonly string[] | null; at: number } | null;
     /** Whether the module at this address is known to be this one (lib/variantChoice). */
     variant: VariantState;
+    /** ACTUATOR's rows under MAIN's filter (lib/rows), the same the assistant reads; absent, its own search. */
+    rows?: readonly JobRow[];
+    /** Its rows without the filter, for the head's count. */
+    rowsTotal?: number;
+    filter?: string;
     /** The owner says which module answers at this address (once per car). */
     onConfirmVariant: (address: number, moduleId: string) => void;
     execute(request: ActuatorRequest): Promise<void>;
 }
 
 export function ActuatorPanel({
-    profile, telegrams, ledger, motion, jobText, mode, arming, parts, pick, variant, onConfirmVariant, execute,
+    profile, telegrams, ledger, motion, jobText, mode, arming, parts, pick, variant, onConfirmVariant, execute, rows, rowsTotal, filter,
 }: ActuatorPanelProps) {
     const { lang, t } = useLang();
     const [query, setQuery] = useState('');
@@ -110,14 +116,13 @@ export function ActuatorPanel({
     // The seconds left on what is on, counted down while something is.
     const now = useNow(arming.anyArmed ? 500 : null);
 
-    // The jobs this tab is about: the ones that can leave an output energised.
-    // Same function SERVICE asks, so the two lists partition the catalogue
-    // instead of being two filters that happen to agree — `lib/jobSurface`.
-    // Not those the owner keeps off altogether: they are never offered, so they are not listed.
-    const drivers = useMemo(() => profile.jobs.filter(isOn('actuator')), [profile.jobs]);
+    // The jobs this tab is about: the module's rows placed here (lib/surface), whatever their class — a
+    // RAM write that switches the blower (D2) is driven here as any part is. The same rows the other job
+    // tabs and the assistant's status read (lib/rows), so one the owner's table keeps off is a row that
+    // says so (S6), not a row missing from the screen that the status lists.
     const jobs = useMemo(
-        () => drivers.filter((j) => decisionFor(profile.id, j, profile.group).how !== 'off'),
-        [drivers, profile.id, profile.group],
+        () => profile.jobs.filter((j) => placeOf(profile.id, j, { group: profile.group, telegram: bestTelegram(telegrams, j.id) }).tab === 'actuator'),
+        [profile.jobs, profile.id, profile.group, telegrams],
     );
 
     // The sets of values each job that takes them may run with, and the one chosen on its row (by
@@ -184,10 +189,13 @@ export function ActuatorPanel({
         [verdicts],
     );
 
+    const inRows = useMemo(() => (rows ? new Set(rows.map((r) => r.job)) : null), [rows]);
     const shown = useMemo(() => {
         const q = query.trim().toLowerCase();
         return jobs.filter((j) => {
             if (onlyRunnable && !verdicts.get(j.id)?.allowed) return false;
+            // MAIN's filter, the assistant's too (lib/rows matchesFilter): the rows it kept.
+            if (inRows) return inRows.has(j.id);
             if (!q) return true;
             return (
                 j.id.toLowerCase().includes(q) ||
@@ -195,7 +203,7 @@ export function ActuatorPanel({
                 j.en.toLowerCase().includes(q)
             );
         });
-    }, [jobs, query, onlyRunnable, verdicts]);
+    }, [jobs, query, onlyRunnable, verdicts, inRows]);
 
     const open = (job: CatalogJob, phase: Phase) => {
         const v = verdicts.get(job.id);
@@ -229,19 +237,22 @@ export function ActuatorPanel({
         <>
             <Section
                 title={t.tab_actuator}
-                note={t.actuator_runnable(runnableCount, jobs.length)}
+                note={rows ? `${t.rows_count(shown.length, rowsTotal ?? jobs.length)} · ${t.actuator_runnable(runnableCount, jobs.length)}` : t.actuator_runnable(runnableCount, jobs.length)}
                 info={<ReasonGlossary lead={t.actuator_info} reasons={jobs.map((j) => verdicts.get(j.id))} />}
             >
                 {variant.state !== 'ok' && <VariantRow variant={variant} onConfirm={onConfirmVariant} />}
                 {/* Nothing to list: why, in a sentence, rather than an empty list (MM01, MM04). */}
                 {jobs.length === 0 && (
                     <p className="py-2 text-[11px] leading-relaxed text-slate-400">
-                        {drivers.length === 0 ? t.actuator_noneInSgbd : t.actuator_noneOwnerOff(drivers.length)}
+                        {t.actuator_noneInSgbd}
                     </p>
                 )}
+                {filter !== undefined && filter.trim() && shown.length === 0 && jobs.length > 0 && (
+                    <p className="py-2 text-[11px] text-slate-500">{t.rows_noneFiltered(filter.trim())}</p>
+                )}
                 <ListControls
-                    query={query}
-                    onQuery={setQuery}
+                    query={rows ? '' : query}
+                    onQuery={rows ? undefined : setQuery}
                     placeholder={t.search}
                     shown={shown.length}
                     total={jobs.length}
@@ -390,7 +401,8 @@ function Row({
     const name = lang === 'ja' ? job.ja : job.en;
 
     return (
-        <DataRow
+        <OutputRow
+            job={job.id}
             leading={
                 <>
                     <Pill tone={job.risk === 'high' ? 'danger' : job.risk === 'medium' ? 'caution' : 'neutral'}>
@@ -408,8 +420,7 @@ function Row({
                 </>
             }
             name={humanName(part ? `${name} · ${part}` : name)}
-            ident={job.id}
-            trailing={
+            state={
                 <span className="flex shrink-0 items-center gap-3">
                     {/* Why it cannot run, in a word, beside the control it disables; touching the word
                         says the sentence (views/shared/RunReason). */}

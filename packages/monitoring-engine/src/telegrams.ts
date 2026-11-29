@@ -33,6 +33,7 @@
  * different counts, and the sentence used the wrong one.)
  */
 
+import { loadEcuCatalog } from './ecuCatalog.ts';
 import { readEcuData } from './ecuData.ts';
 import { loadJobFramesOracle, withAgreedFrames } from './sgbd/agreedFrame.ts';
 import { loadSgbdResults } from './sgbd/results.ts';
@@ -54,6 +55,20 @@ export interface Telegram {
      * and EdiabasLib send for it (sgbd/agreedFrame.ts). Absent: the job sends one frame.
      */
     sequence?: string[];
+    /**
+     * `agreed`: built by the job's own code, and EdiabasLib builds the same (sgbd/agreedFrame.ts
+     * `telegramOfAgreed`). Only such a frame is sent (2026-11-29). Absent: the offline scrape's reading of
+     * the bytecode, kept to show and never to send.
+     */
+    basis?: 'agreed';
+    /** EdiabasLib's run of it ended OKAY (sgbd/agreedFrame `AgreedFrame.endedOkay`). */
+    endedOkay?: true;
+    /**
+     * The job's own code and EdiabasLib both send nothing for it, and it ends without an error (INFO,
+     * which says what the SGBD file is, and reads that answer from the file's own tables). The app runs
+     * its code and answers it; nothing goes to the car (owner's plan, 2026-11-29). `hex` is empty.
+     */
+    local?: true;
 }
 
 export interface TelegramTable {
@@ -64,6 +79,13 @@ export interface TelegramTable {
     /** `kwp-ds2`: KWP2000-shaped frames on DS2's line (lib/kwpOnDs2). Absent: DS2. */
     framing?: 'kwp-ds2';
     jobs: Record<string, Telegram[]>;
+    /**
+     * The table as the offline scrape read it, before `withAgreedFrames` kept only the agreed frames in
+     * `jobs`. moduleProtocol takes the module's own protocol frames (IDENT, FS_LESEN, FS_LOESCHEN,
+     * DIAGNOSE_AUFRECHT, DIAGNOSE_ENDE, AIF) from it by exact bytes, as it did before: those frames go by
+     * their own gate (`fault-read`, runGate `mayJobSend`) and their own decoders, not as jobs.
+     */
+    scraped?: Record<string, Telegram[]>;
 }
 
 const cache = new Map<string, TelegramTable | null>();
@@ -77,19 +99,55 @@ export async function loadTelegrams(moduleId: string): Promise<TelegramTable | n
     const hit = cache.get(moduleId);
     if (hit !== undefined) return hit;
     try {
-        const res = await readEcuData(`${moduleId}.telegrams.json`);
-        if (!res.ok) {
+        const raw = await loadRaw(moduleId);
+        if (!raw) {
             cache.set(moduleId, null);
             return null;
         }
-        const raw = (await res.json()) as TelegramTable;
         // A job that takes no values sends what its own code and EdiabasLib build alike (sgbd/agreedFrame).
-        const [oracle, results] = await Promise.all([loadJobFramesOracle(), loadSgbdResults(moduleId)]);
-        const table = withAgreedFrames(raw, oracle, results);
+        const [oracle, results, profile] = await Promise.all([loadJobFramesOracle(), loadSgbdResults(moduleId), loadEcuCatalog(moduleId).catch(() => null)]);
+        const table = withAgreedFrames(raw, oracle, results, profile?.jobs);
         cache.set(moduleId, table);
         return table;
     } catch {
         cache.set(moduleId, null);
+        return null;
+    }
+}
+
+const rawOnce = new Map<string, Promise<TelegramTable | null>>();
+const loadRaw = (moduleId: string): Promise<TelegramTable | null> => {
+    let p = rawOnce.get(moduleId);
+    if (!p) {
+        p = readEcuData(`${moduleId}.telegrams.json`)
+            .then((res) => (res.ok ? (res.json() as Promise<TelegramTable>) : null))
+            .catch(() => null);
+        rawOnce.set(moduleId, p);
+    }
+    return p;
+};
+
+const protocolCache = new Map<string, TelegramTable | null>();
+
+/**
+ * The table for what needs every module's protocol frames at once (identity, the all-module scan):
+ * agreed as `loadTelegrams` agrees it (each job when first asked for), without loading every module's
+ * catalogue to learn its read bytes, which `loadTelegrams` does when the module is opened. The full table
+ * where it is already loaded.
+ */
+export async function loadProtocolTelegrams(moduleId: string): Promise<TelegramTable | null> {
+    const full = cache.get(moduleId);
+    if (full !== undefined) return full;
+    const hit = protocolCache.get(moduleId);
+    if (hit !== undefined) return hit;
+    try {
+        const raw = await loadRaw(moduleId);
+        const [oracle, results] = raw ? await Promise.all([loadJobFramesOracle(), loadSgbdResults(moduleId)]) : [null, null];
+        const table = raw ? withAgreedFrames(raw, oracle, results) : null;
+        protocolCache.set(moduleId, table);
+        return table;
+    } catch {
+        protocolCache.set(moduleId, null);
         return null;
     }
 }
@@ -105,9 +163,11 @@ export function bestTelegram(table: TelegramTable | null, jobId: string): Telegr
 /**
  * Is this job's request known well enough to send?
  *
- * Only `single`. This is the gate's input, and it is deliberately strict — the
- * cost of being wrong is a neighbouring job's command reaching a car.
+ * Only a frame the job's own code builds and EdiabasLib builds alike (`basis: 'agreed'`), reads as well
+ * as drives (owner's plan, 2026-11-29). The offline scrape's `single` used to open a read on its own: a
+ * reading of the bytecode, never compared with what BMW's runner sends, and it carried whatever values
+ * the bytecode held. It is shown, and no longer sent.
  */
 export function telegramIsCertain(t: Telegram | null): t is Telegram {
-    return !!t && t.confidence === 'single';
+    return !!t && t.basis === 'agreed';
 }

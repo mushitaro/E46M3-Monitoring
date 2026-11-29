@@ -59,7 +59,7 @@ export const MONITORING_TOOLS = {
     monitoring_status: {
         scope: 'read',
         description:
-            'The tab now: the device name, the module the screen has selected (module; with ALL MODULES chosen on DIAGNOSIS it is ALL MODULES with id null and all: true, and showing is all-modules — say that, not a module name), the one module the link opens on and single-module tools act on (linkModule), the link (practice or vehicle, connected, recording), the speed the DME last reported and whether the car is measured stationary, PROBE (running, plan version, progress), the mode (manual or probe), the session on the screen and its CO-WORK line (plan version, open questions), and its PROBE board as the owner left it (part ids, kinds, titles, open or closed, in their order). No VIN.',
+            'The tab now: the device name, the module the screen has selected (module; with ALL MODULES chosen on DIAGNOSIS it is ALL MODULES with id null and all: true, and showing is all-modules — say that, not a module name), the one module the link opens on and single-module tools act on (linkModule), the link (practice or vehicle, connected, recording), the speed the DME last reported and whether the car is measured stationary, PROBE (running, plan version, progress), the mode (manual or probe), the session on the screen and its CO-WORK line (plan version, open questions), and its PROBE board as the owner left it (part ids, kinds, titles, open or closed, in their order), and shown: what PROBE\'s picture draws now — a placed part (its id, and the values a graph or values part draws), or, while a run goes with no graph placed, the board\'s own graph and value cards (auto: each channel\'s newest value and the run\'s mean, min and max so far). No VIN.',
         inputSchema: obj({}),
     },
     monitoring_capabilities: {
@@ -150,7 +150,8 @@ export const MONITORING_TOOLS = {
             {
                 record: RECORD,
                 mandate: str('The mandate entry id it acts under.'),
-                re: str('The plan entry this one rewrites (default: the current plan, as a new version of it).'),
+                on: num('The plan version you read and write on (monitoring_cowork: plan.v, or nextPlan.on): 0 for a record with no plan yet. Required once the record has a plan. A record\'s plans are one line of versions: if a newer version was written since you read (the desk, the screen), the tab refuses and says what the plan is now — read it again and write on it.', { minimum: 0 }),
+                re: str('The plan entry this one rewrites, instead of on (it must be the current plan).'),
                 purpose: str('One line.'),
                 hypotheses: { type: 'array', items: { type: 'object' }, description: '{id, text, refutedBy}' },
                 criteria: str('The pass criteria, in words.'),
@@ -208,7 +209,7 @@ export const MONITORING_TOOLS = {
     monitoring_probe: {
         scope: 'control',
         description:
-            "Start a PROBE run: the record's current plan, under its standing mandate, on the open link (connected and idle). Reads only, every frame through the gate; parked-only steps wait for the car to stop. Answers once the run has begun (record, plan version, run number) or why not (no runnable plan, a fork, the mandate ended, already running). It runs until its steps are done or it is stopped (monitoring_stop_log, after a read-back).",
+            "Start a PROBE run: the record's current plan, under its standing mandate, on the open link (connected and idle). Reads only, every frame through the gate; parked-only steps wait for the car to stop. Answers once the run has begun (record, plan version, run number) or why not (no runnable plan, the mandate ended, already running). It runs until its steps are done or it is stopped (monitoring_stop_log, after a read-back).",
         inputSchema: obj({ record: RECORD }),
     },
     monitoring_compare: {

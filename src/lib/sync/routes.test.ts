@@ -6,6 +6,8 @@ import { sqliteD1 } from '../testing/sqliteD1';
 import * as notebook from '../../../functions/api/notebook/index';
 import * as reads from '../../../functions/api/reads/index';
 import * as runs from '../../../functions/api/runs/index';
+import { insertEntries } from '../../../functions/_lib/investigation';
+import { STALE_PLAN } from '../notebook/rules';
 
 /**
  * The three routes the WORKS build sends to by itself (functions/api/notebook, /runs, /reads),
@@ -116,6 +118,24 @@ describe('/api/notebook', () => {
         const { d1 } = sqliteD1();
         expect((await notebook.onRequestGet(call(d1, null, 'GET', `/api/notebook?record=${REC}`))).status).toBe(401);
         expect((await notebook.onRequestPost(call(d1, null, 'POST', '/api/notebook', { entries: [mandate] }))).status).toBe(401);
+    });
+});
+
+describe('/api/notebook keeps one line of plan versions (T15)', () => {
+    it('refuses the device’s plan written on the version the desk already rewrote, saying what the plan is now', async () => {
+        const { d1 } = sqliteD1();
+        await notebook.onRequestPost(call(d1, ME, 'POST', '/api/notebook', { entries: [mandate, plan] }));
+        // The desk wrote v2 on v1 (through its own Worker, as desk).
+        const desk = entry('desk-00000001', T0 + 2000, 'desk', { kind: 'plan', v: 2, re: plan.id, mandate: mandate.id, purpose: 'desk v2', steps: STEPS });
+        await insertEntries(d1, ME.id, [desk], Date.now());
+        // The device wrote its own v2 on v1 before it heard of the desk's.
+        const mine = entry('plan-00000002', T0 + 3000, 'chat', { kind: 'plan', v: 2, re: plan.id, mandate: mandate.id, purpose: 'device v2', steps: STEPS });
+        const r = (await (await notebook.onRequestPost(call(d1, ME, 'POST', '/api/notebook', { entries: [mine] }))).json()) as { stored: number; refused: { id: string; reason: string }[] };
+        expect(r.stored).toBe(0);
+        expect(r.refused).toEqual([{ id: mine.id, reason: `${STALE_PLAN} the plan is now v2 (${desk.id}, by desk); read it again and write on it: re ${desk.id}, v 3` }]);
+        // Written on the desk's v2, it is the next version.
+        const on = entry('plan-00000003', T0 + 4000, 'chat', { kind: 'plan', v: 3, re: desk.id, mandate: mandate.id, purpose: 'device v3', steps: STEPS });
+        expect(await (await notebook.onRequestPost(call(d1, ME, 'POST', '/api/notebook', { entries: [on] }))).json()).toEqual({ stored: 1, refused: [] });
     });
 });
 

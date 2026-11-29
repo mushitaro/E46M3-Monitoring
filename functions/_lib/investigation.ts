@@ -4,7 +4,7 @@
  * Who the record belongs to is the caller's to say — the gate's owner for a route, the record's own
  * row for the desk — and it is always part of the query.
  */
-import { entryProblem, mergeEntries, type NotebookEntry } from '../../src/lib/notebook/rules';
+import { currentPlan, entryProblem, mergeEntries, nextPlanVersion, type NotebookEntry } from '../../src/lib/notebook/rules';
 import type { D1Database } from './sync';
 
 /** The record as stored, in the order written. A row that no longer parses is left out. */
@@ -42,4 +42,17 @@ export async function insertEntries(db: D1Database, owner: string, entries: read
         }
     }
     return taken;
+}
+
+/**
+ * Where the record's plan stands, for a writer about to write the next one: the plans are one line of
+ * versions (#15), and a plan written on any but the current one is refused (rules `versionProblem`).
+ * `next` is what the next plan carries: `re` the current plan, `v` its version plus one.
+ */
+export function planLine(entries: readonly NotebookEntry[]): { plan: { id: string; v: number; by: NotebookEntry['by']; at: number } | null; next: { re: string | null; v: number } } {
+    const { plan } = currentPlan(entries);
+    return {
+        plan: plan ? { id: plan.id, v: plan.body.v, by: plan.by, at: plan.at } : null,
+        next: { re: plan?.id ?? null, v: nextPlanVersion(entries) },
+    };
 }

@@ -25,6 +25,8 @@ import { readEcuData } from '../ecuData.ts';
 import { finishFrame, initialShm, jobFrameFrom } from './jobFrame.ts';
 import { loadSgbdResults, type SgbdResultsTable } from './results.ts';
 import { traceSgbdJob, type SgbdTables } from './vm.ts';
+import type { CatalogJob } from '../ecuCatalog.ts';
+import { framesOfModule, learnReadControls, ownReadControls } from '../runGate.ts';
 import type { Telegram, TelegramTable } from '../telegrams.ts';
 
 /** How gen_job_frames.py tried an argument: every choice, a spread of numbers, or not at all (free text, bytes). */
@@ -70,6 +72,12 @@ export interface AgreedFrame {
     readonly sequence?: readonly string[];
     /** `exact`: EdiabasLib was run with these values. `range`: a number between two tried values. */
     readonly basis: 'exact' | 'range';
+    /**
+     * EdiabasLib's run of these values ended OKAY. A job that stopped on an error (a condition its SGBD
+     * checks first: ABS_REGELSIMULATION's brake light switch) sent only what came before it, so its frames
+     * say nothing of what it does when it runs through (runGate: a provisional job goes as a read only then).
+     */
+    readonly endedOkay?: true;
     readonly [agreed]: true;
 }
 
@@ -115,7 +123,7 @@ function exactAgreement(entry: OracleEntry, table: SgbdResultsTable | null, modu
         // A frame built from the clock is another frame at another moment: never the one compared.
         if (built.usedClock) return { ok: false, why: `${CLOCK}the app builds ${built.hex} now, EdiabasLib ${c.sends[0]} then` };
         if (built.hex !== c.sends[0]) return { ok: false, why: `the app builds ${built.hex}, EdiabasLib ${c.sends[0]}` };
-        return { ok: true, frame: make({ moduleId, jobId, args: [...c.args], hex: built.hex, basis: 'exact' }) };
+        return { ok: true, frame: make({ moduleId, jobId, args: [...c.args], hex: built.hex, basis: 'exact', ...(whole.jobStatus === 'OKAY' ? { endedOkay: true as const } : {}) }) };
     }
     // Several frames: the job, handed EdiabasLib's answers in turn, must build EdiabasLib's frames in turn.
     const code = table?.jobs[jobId];
@@ -156,7 +164,7 @@ function exactAgreement(entry: OracleEntry, table: SgbdResultsTable | null, modu
         if (!extra.ok || !c.sends.includes(extra.hex)) return { ok: false, why: `after EdiabasLib's last frame the app's job would send ${extra.ok ? extra.hex : extra.why}` };
     }
     void entry;
-    return { ok: true, frame: make({ moduleId, jobId, args: [...c.args], hex: c.sends[0], sequence: [...c.sends], basis: 'exact' }) };
+    return { ok: true, frame: make({ moduleId, jobId, args: [...c.args], hex: c.sends[0], sequence: [...c.sends], basis: 'exact', ...(whole.jobStatus === 'OKAY' ? { endedOkay: true as const } : {}) }) };
 }
 
 const asNumber = (v: string): number | null => {
@@ -270,6 +278,7 @@ export function telegramOfAgreed(frame: AgreedFrame): Telegram {
         confidence: 'single',
         basis: 'agreed',
         ...(frame.sequence ? { sequence: [...frame.sequence] } : {}),
+        ...(frame.endedOkay ? { endedOkay: true as const } : {}),
     };
 }
 
@@ -303,22 +312,44 @@ export function answersLocally(oracle: JobFramesOracle | null, results: SgbdResu
  * and EdiabasLib build alike. Where the table's scraped frame differs, EdiabasLib's is the one: BMW's
  * runner is the reference, the scrape a reading of it; where they do not agree, the job has none. Pure.
  */
-export function withAgreedFrames(table: TelegramTable, oracle: JobFramesOracle | null, results: SgbdResultsTable | null): TelegramTable {
+export function withAgreedFrames(
+    table: TelegramTable,
+    oracle: JobFramesOracle | null,
+    results: SgbdResultsTable | null,
+    catalog?: readonly Pick<CatalogJob, 'id' | 'class'>[],
+): TelegramTable {
+    // What this module's own SGBD reads with (runGate.ownReadControls), learned before any of its jobs is
+    // gated: from every frame its jobs send, by the nature of each job. Without the jobs nothing is learned
+    // and only the common read bytes read.
+    if (catalog) learnReadControls(table.module, ownReadControls(table.module, catalog, undefined, framesOfModule(table.module, table.jobs, oracle)));
     if (!oracle) return table;
-    const jobs = { ...table.jobs };
+    const jobs: Record<string, Telegram[]> = { ...table.jobs };
     const prefix = `${table.module}:`;
     for (const [k, entry] of Object.entries(oracle.jobs)) {
         if (!k.startsWith(prefix) || entry.values.length !== 0) continue;
         const jobId = k.slice(prefix.length);
         const c = entry.cases.find((x) => x.args.length === 0);
         if (!c) continue;
-        const r = exactAgreement(entry, results, table.module, table.address, jobId, c, oracle);
         // Where EdiabasLib was run with the job and the two do not agree (or it sends nothing, or its
         // frame carries the clock), the scraped frame is not what the job sends either: none is kept.
         // A job that sends nothing on either side and ends without an error is the app's to answer.
-        jobs[jobId] = r.ok ? [telegramOfAgreed(r.frame)] : answersLocally(oracle, results, table.module, jobId, c) ? [LOCAL] : [];
+        // Agreed when first asked for: each runs the job's own code, and a module's every job at once
+        // (SMG II's take seconds) would hold up a connect and the page's first seconds.
+        const agree = (): Telegram[] => {
+            const r = exactAgreement(entry, results, table.module, table.address, jobId, c, oracle);
+            return r.ok ? [telegramOfAgreed(r.frame)] : answersLocally(oracle, results, table.module, jobId, c) ? [LOCAL] : [];
+        };
+        let held: Telegram[] | null = null;
+        Object.defineProperty(jobs, jobId, {
+            enumerable: true,
+            configurable: true,
+            get: () => (held ??= agree()),
+            set: (v: Telegram[]) => {
+                held = v;
+            },
+        });
     }
-    return { ...table, jobs };
+    return { ...table, jobs, scraped: table.scraped ?? table.jobs };
 }
 
 /**

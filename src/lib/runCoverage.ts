@@ -82,7 +82,7 @@ export function runCoverage(input: CoverageInput): CoverageItem[] {
         const raw = input.telegrams.get(m.id);
         if (!profile || !raw) continue;
         const results = input.results.get(m.id) ?? null;
-        const table = withAgreedFrames(raw, input.oracle, results);
+        const table = withAgreedFrames(raw, input.oracle, results, profile.jobs);
         for (const job of profile.jobs as CatalogJob[]) {
             const decision = decisionFor(m.id, job, m.group);
             // Reads too (2026-11-29): a read opens as a drive does, by the frames its own code and EdiabasLib build alike.

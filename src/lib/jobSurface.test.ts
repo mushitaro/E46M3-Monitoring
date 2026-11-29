@@ -19,6 +19,7 @@ const modules = index.modules.map((m) => ({
         read<TelegramTable>(`${m.id}.telegrams.json`),
         oracle,
         existsSync(path.join(DATA, `${m.id}.results.json`)) ? read<SgbdResultsTable>(`${m.id}.results.json`) : null,
+        read<EcuProfile>(`${m.id}.jobs.json`).jobs,
     ),
 }));
 
@@ -83,8 +84,10 @@ describe('SERVICE carries the whole of what a real car will accept', () => {
                 const v = mayRun(job, bestTelegram(telegrams, job.id), EMPTY_LEDGER, { moduleId: id, motion: 'parked' });
                 if (v.allowed && !v.actuation && !v.local) {
                     runnable.push(`${id}.${job.id}`);
+                    // A job filed with the things that drive whose every frame reads goes as a read (仮の置き場,
+                    // 2026-11-29) and keeps the surface its name gives it.
+                    if (!isReadNature(natureOf(id, job))) continue;
                     expect(surfaceOf(job), `${id}.${job.id}`).toBe('service');
-                    expect(isReadNature(natureOf(id, job)), `${id}.${job.id}`).toBe(true);
                 }
             }
         }
@@ -108,6 +111,8 @@ describe('SERVICE carries the whole of what a real car will accept', () => {
             'ekp_ds2.STATUS_EINREGELZEIT', 'ekp_ds2.STATUS_MESSWERTE', 'ekp_ds2.STATUS_REGELUNGSWERTE', 'gr2.IDENT', 'gr2.STATUS_INKREMENTE']);
         //
         // 127 -> 790 (owner's plan, 2026-11-29): reads go by the frames their own code and EdiabasLib build alike.
-        expect(runnable.length - optional.length).toBe(790);
+        // 790 -> 1019 (the same plan, 仮の置き場 and 穴 3): the bytes each module's own SGBD reads with, and
+        // the jobs filed with the things that drive whose every frame reads.
+        expect(runnable.length - optional.length).toBe(1019);
     });
 });

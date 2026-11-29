@@ -3,7 +3,7 @@ import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { assertLoadableProfile, type EcuIndex, type EcuProfile } from '@tsunagi/monitoring-engine';
 import { STRINGS } from './i18n';
-import { bestTelegram, isReadNature, isReadOnlyControl, mayRun, natureOf, withAgreedFrames, type JobFramesOracle, type SgbdResultsTable, type TelegramTable as EngineTable } from '@tsunagi/monitoring-engine';
+import { bestTelegram, frameReadsInJob, isReadNature, isReadOnlyControl, learnedReadControls, mayRun, natureOf, telegramBytes, withAgreedFrames, type JobFramesOracle, type SgbdResultsTable, type TelegramTable as EngineTable } from '@tsunagi/monitoring-engine';
 import { EMPTY_LEDGER } from '@tsunagi/monitoring-engine';
 
 /**
@@ -31,6 +31,12 @@ const DATA = path.resolve(import.meta.dirname, '..', '..', 'public', 'ecu-data')
 const read = <T,>(f: string) => JSON.parse(readFileSync(path.join(DATA, f), 'utf-8')) as T;
 
 const index = read<EcuIndex>('index.json');
+/** Every frame of a telegram reads on its module, the airbag's own login before its reads allowed (runGate). */
+const readsOnly = (moduleId: string, t: { hex: string; sequence?: readonly string[] }) =>
+    (t.sequence && t.sequence.length > 1 ? t.sequence : [t.hex]).every((h) => {
+        const b = telegramBytes(h);
+        return !!b && frameReadsInJob(b, moduleId);
+    });
 const modules = index.modules.map((m) => m.id);
 const profiles = modules.map((id) => [id, read<EcuProfile>(`${id}.jobs.json`)] as const);
 
@@ -50,7 +56,7 @@ const oracle = read<JobFramesOracle>('job-frames.oracle.json');
 const agreed = new Map(
     modules.map((id) => {
         const results = existsSync(path.join(DATA, `${id}.results.json`)) ? read<SgbdResultsTable>(`${id}.results.json`) : null;
-        return [id, withAgreedFrames(read<EngineTable>(`${id}.telegrams.json`), oracle, results)] as const;
+        return [id, withAgreedFrames(read<EngineTable>(`${id}.telegrams.json`), oracle, results, read<EcuProfile>(`${id}.jobs.json`).jobs)] as const;
     }),
 );
 
@@ -219,6 +225,13 @@ describe('what drives the car goes parked, with its terms, as the owner’s tabl
                 if (!tel || tel.local) continue;
                 const v = mayRun(j, tel, EMPTY_LEDGER, { moduleId: id, motion: 'parked', group });
                 if (!v.allowed) continue;
+                // Filed with the things that drive, but every frame reads, from a run that went through: its
+                // place is provisional and it goes as a read, while moving too (運営者の計画 2026-11-29、仮の置き場).
+                if (!v.actuation) {
+                    expect(v.requires, `${id}.${j.id}`).toBe('none');
+                    expect(readsOnly(id, tel), `${id}.${j.id}`).toBe(true);
+                    continue;
+                }
                 ran.push(`${id}.${j.id}`);
                 expect(v.requires).toBe('parked');
                 expect(v.actuation, `${id}.${j.id}`).toBeDefined();
@@ -307,7 +320,7 @@ describe('what a real car is sent as a read today', () => {
         }
     }
 
-    it('is 798 jobs across 61 modules, sent as reads', () => {
+    it('is 1027 jobs across 62 modules, sent as reads', () => {
         // 103 across 36 until 2026-11-11's non-M3 DMEs and GS20 arrived (six modules, 23 jobs): their own
         // read-only reads (control bytes already in `READ_ONLY_CONTROLS`). The policy did not move, and an
         // M3 is sent none of them — which module is at an address is its IDENT's to say (lib/variants).
@@ -338,16 +351,21 @@ describe('what a real car is sent as a read today', () => {
         // code builds and EdiabasLib builds alike, every frame of it when it sends several, and its code reads
         // the answer. The scrape no longer opens a read on its own; the job's own code and EdiabasLib open
         // every read they agree on.
-        expect(allowed.length).toBe(798);
-        expect(new Set(allowed.map((a) => a.split('.')[0])).size).toBe(61);
+        //
+        // Then 798 -> 1027 (owner's plan, 2026-11-29, 仮の置き場 and 穴 3): a control byte reads on a module
+        // when its own SGBD reads with it (runGate.ownReadControls: 0x0e, 0x1b, 0x08 … sent only by its
+        // reads), and a job filed with the things that drive whose every frame reads goes as a read.
+        expect(allowed.length).toBe(1027);
+        expect(new Set(allowed.map((a) => a.split('.')[0])).size).toBe(62);
     });
 
-    it('and every one of them is a read and takes no arguments', () => {
+    it('and every one of them is a read, by its name or by every frame it sends, and takes no arguments', () => {
         const byId = new Map(profiles.map(([id, p]) => [id, new Map(p.jobs.map((j) => [j.id, j]))]));
         for (const a of allowed) {
             const [mid, jid] = [a.slice(0, a.indexOf('.')), a.slice(a.indexOf('.') + 1)];
             const j = byId.get(mid)!.get(jid)!;
-            expect(isReadNature(natureOf(mid, j)), a).toBe(true);
+            expect(isReadNature(natureOf(mid, j)) || readsOnly(mid, bestTelegram(agreed.get(mid)!, jid)!), a).toBe(true);
+            expect(readsOnly(mid, bestTelegram(agreed.get(mid)!, jid)!), a).toBe(true);
             expect(j.args).toEqual([]);
         }
     });
@@ -355,85 +373,117 @@ describe('what a real car is sent as a read today', () => {
 
 describe('reads whose control byte we cannot vouch for', () => {
     /**
-     * The extractor used to filter frames through an 18-entry command whitelist
-     * written for MSS54, so this list was empty by construction. With that
-     * filter replaced by an evidence model, 47 jobs we classify `read` turn out
-     * to use seven command bytes nobody has established as reads.
+     * The extractor used to filter frames through an 18-entry command whitelist written for MSS54. With
+     * that filter replaced by an evidence model, jobs we classify `read` turned out to use command bytes
+     * the common list does not name (0x0e PRUEFSTEMPEL_LESEN on 14 modules, 0x1b, 0x08, 0x2b …), and the
+     * gate refused them all (audit 穴 3).
      *
-     * A FINDING, not a violation, and the two must not be confused:
+     * Since the owner's plan of 2026-11-29 a byte reads on a module when the module's own SGBD reads with
+     * it: every job of the module that sends it is a read, or sends it only in a frame one of its reads
+     * sends too (runGate.ownReadControls). `READ_ONLY_CONTROLS` is still not extended: the evidence is
+     * per module, as a byte means what each module's SGBD makes it mean.
      *
-     *   - `READ_ONLY_CONTROLS` is NOT extended to cover them. Fourteen modules
-     *     spelling `PRUEFSTEMPEL_LESEN` as 0x0e is strong evidence that 0x0e
-     *     reads an inspection stamp — and evidence is not verification. That
-     *     list decides what a real car receives.
-     *   - so `mayRun` refuses all 42, and its wording is already careful: the
-     *     frame COULD change the car, not does.
-     *
-     * What is pinned is the SET of command bytes. A new one is a new question
-     * about the wire and fails here; the seven known ones do not.
+     * What is pinned is what each module's SGBD was found to read with, and the reads still left
+     * unvouched. A change to either is a new question about the wire and fails here.
      */
-    const UNVOUCHED: ReadonlyMap<number, string> = new Map([
-        [0x02, 'lsz.FG_NR_LESEN, SIA_LESEN'],
-        [0x08, 'smg2.CODIERDATEN_LESEN, mrs4.BARCODE_*_LESEN'],
-        [0x0e, 'PRUEFSTEMPEL_LESEN on 14 modules — an inspection stamp, evidently'],
-        [0x1b, 'BETRIEBSSTUNDENZAEHLER_LESEN, STATUS_LESEN'],
-        // The non-M3 DMEs (2026-11-11): the results of a system check or a VANOS measurement. Refused like
-        // the rest — the byte is not established as a read, whatever the job is called.
-        [0x2b, 'STATUS_VERSTELLZEIT_MESS_VANOS_*, LESEN_SYSTEMCHECK_* on ms420ds0, ms430ds0, bms46ds1'],
-        [0x40, 'SYSTEM_PARAMETER_LESEN on the nav units'],
-        [0x63, 'cdc_46.SER_NR_DOM_LESEN'],
-        [0x80, 'mrs4.C_FS_LESEN'],
-    ]);
+    const LEARNED: Readonly<Record<string, string>> = {
+        mss54: '0x0e 0x40 0x70 0xf4 0xf5 0xf7',
+        dde30ds0: '0x02 0x0e 0x40 0x70',
+        ms420ds0: '0x0e 0x2b 0x40 0x70',
+        ms430ds0: '0x0e 0x2b 0x40 0x70',
+        bms43ds0: '0x40 0xf6 0xf7',
+        bms46ds0: '0x40',
+        bms46ds1: '0x0e 0x2b 0x40 0x70',
+        smg2: '0x08 0x0e 0x40',
+        gs20: '0x0e',
+        ascmk20: '0x08 0x0e 0x40',
+        dsc_e46: '0x08 0x0e 0x40',
+        lws5: '0x08 0x0e 0x1b 0x40',
+        rdc: '0x01 0x08 0x0e 0x40',
+        mrs3: '0x08 0x0e',
+        mrs4: '0x08 0x0e 0x80 0xf7',
+        ueb2: '0x08 0x0e 0x1b 0x80',
+        ews3: '0x08 0x0e 0x1b 0x63 0x65 0x69 0x6b',
+        ews3d: '0x08 0x0e 0x1b 0x63 0x65 0x69 0x6b',
+        zke5: '0x01 0x08 0x0e 0x44',
+        zke5_s12: '0x01 0x08 0x0e 0x12 0x44 0x87 0x8b 0x97 0xa0',
+        kombi46: '0x02 0x0e',
+        kombi46r: '0x02 0x0e',
+        lsz: '0x02 0x08 0x0e 0x1b',
+        lsz_2: '0x02 0x0e 0x15 0x1b',
+        szm46: '0x08',
+        aic: '0x0e 0x1b',
+        rls_ds2: '0x0e 0x1b',
+        alc_ds2: '0x08 0x0e 0x1b',
+        xenon_l: '0x0e',
+        xenon_r: '0x0e',
+        cvm_ii: '0x08 0x0e 0x1b',
+        ihka46: '0x08 0x0e',
+        ihka46_2: '0x08 0x0e',
+        ihka46_3: '0x08 0x0e',
+        pdce38: '0x1b',
+        pdcact: '0x08 0x0e 0x1b',
+        shd46: '0x0e',
+        shd46_2: '0x0e',
+        sm46_4: '0x08 0x0e 0x1b',
+        sm46c_5: '0x0e',
+        b_sm46_4: '0x08 0x0e 0x1b',
+        spm46ft: '0x08 0x0e',
+        spm46bt: '0x08 0x0e',
+        radio: '0x08 0x0e 0x24 0x25 0x63 0xfb',
+        bmbt46rn: '0x0e 0x1b',
+        bmbt46tn: '0x0e 0x1b',
+        bmbt_mir: '0x0e 0x1b',
+        bm46wide: '0x0e',
+        cdc_46: '0x63',
+        navmk3: '0x08 0x0e 0x11 0x40 0x9a',
+        navmk4: '0x08 0x0e 0x11 0x1d 0x40 0x9a 0x9c',
+        navmk4_2: '0x08 0x0e 0x11 0x1d 0x35 0x37 0x40 0x9a 0x9c',
+        telefon: '0x1b',
+        videomod: '0x0e 0x1b',
+        dws: '0x0e',
+        ekp_ds2: '0x08 0x0e',
+        gr2: '0x08',
+    };
+    const UNVOUCHED = ["shd46.COD_LESEN 0x8", "shd46_2.COD_LESEN 0x8"];
 
-    const found = new Map<number, string[]>();
+    const found: string[] = [];
+    const learned: Record<string, string> = {};
     for (const [id, p] of profiles) {
         const table = telegrams.get(id)!;
-        // KWP-on-DS2 (DSC MK60): the third byte is the tester, not a control byte. Its two frames are
-        // reads by their service byte, and the app sends them by their own path (lib/kwpOnDs2).
+        const l = learnedReadControls(id);
+        if (l.length) learned[id] = l.map((c) => `0x${c.toString(16).padStart(2, '0')}`).join(' ');
+        // KWP-on-DS2 (DSC MK60): the third byte is the tester, not a control byte. Its frames are read by
+        // their service byte (runGate.KWP_READ_ONLY_SERVICES).
         if ((table as { framing?: string }).framing === 'kwp-ds2') continue;
         for (const j of p.jobs) {
             if (j.class !== 'read') continue;
             const entries = table.jobs[j.id] ?? [];
             if (entries.length !== 1 || entries[0].confidence !== 'single') continue;
             const control = Number.parseInt(entries[0].hex.split(' ')[2], 16);
-            // A module's own read (runGate.MODULE_READ_ONLY_CONTROLS: SMG II's 0x40) is vouched for there.
-            if (isReadOnlyControl(control, id)) continue;
-            if (!found.has(control)) found.set(control, []);
-            found.get(control)!.push(`${id}.${j.id}`);
+            if (!isReadOnlyControl(control, id)) found.push(`${id}.${j.id} 0x${control.toString(16)}`);
         }
     }
 
-    it('names every one of the command bytes involved', () => {
-        const surprises = [...found.keys()].filter((c) => !UNVOUCHED.has(c));
-        expect(surprises.map((c) => `0x${c.toString(16)}`)).toEqual([]);
+    it('learns from each module’s own SGBD the bytes it reads with', () => {
+        expect(learned).toEqual(LEARNED);
     });
 
-    it('pins nothing that has since disappeared', () => {
-        const gone = [...UNVOUCHED.keys()].filter((c) => !found.has(c));
-        expect(gone.map((c) => `0x${c.toString(16)}`)).toEqual([]);
+    it('names every read still unvouched', () => {
+        expect(found.sort()).toEqual(UNVOUCHED);
     });
 
-    it('covers 64 jobs', () => {
-        // 47 until the non-M3 DMEs and GS20 arrived (2026-11-11).
-        expect([...found.values()].reduce((n, a) => n + a.length, 0)).toBe(64);
-    });
-
-    it('sends none of them as a read, rather than trusting the name', () => {
-        // `_LESEN` is German for read. It does not mean the byte on the wire is
-        // a read, and this is the assertion that keeps those two apart. Since the owner's plan of
-        // 2026-11-29 (仮の置き場) such a job goes, if at all, as a drive goes: parked, read back, with its
-        // terms and permit, and never on a moving car.
-        const byId = new Map(profiles.map(([id, p]) => [id, new Map(p.jobs.map((j) => [j.id, j]))]));
-        for (const [, list] of found) {
-            for (const ref of list) {
-                const mid = ref.slice(0, ref.indexOf('.'));
-                const jid = ref.slice(ref.indexOf('.') + 1);
-                const job = byId.get(mid)!.get(jid)!;
-                const tel = bestTelegram(agreed.get(mid)!, jid);
-                const v = mayRun(job, tel, EMPTY_LEDGER, { moduleId: mid, motion: 'parked' });
-                if (v.allowed && !v.local) expect(v, ref).toMatchObject({ requires: 'parked', actuation: { provisional: true } });
-                expect(mayRun(job, tel, EMPTY_LEDGER, { moduleId: mid, motion: 'moving' }).allowed && !isReadOnlyControl(v.allowed ? v.control : -1, mid), ref).toBe(false);
-            }
+    it('sends none of the unvouched as a read, rather than trusting the name', () => {
+        // `_LESEN` is German for read. It does not mean the byte on the wire is a read. Such a job goes,
+        // if at all, as a drive goes: parked, read back, with its terms and permit (仮の置き場).
+        for (const key of UNVOUCHED) {
+            const mid = key.slice(0, key.indexOf('.'));
+            const jid = key.slice(key.indexOf('.') + 1).split(' ')[0];
+            const j = profiles.find(([id]) => id === mid)![1].jobs.find((x) => x.id === jid)!;
+            const tel = bestTelegram(agreed.get(mid)!, jid);
+            const v = mayRun(j, tel, EMPTY_LEDGER, { moduleId: mid, motion: 'parked' });
+            if (v.allowed && !v.local) expect(v, key).toMatchObject({ requires: 'parked', actuation: { provisional: true } });
+            expect(mayRun(j, tel, EMPTY_LEDGER, { moduleId: mid, motion: 'moving' }).allowed, key).toBe(false);
         }
     });
 });

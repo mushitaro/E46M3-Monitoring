@@ -100,7 +100,9 @@ export const NATURES: ReadonlyArray<{ nature: Nature; ja: string; en: string }> 
 export const OWNER_DECISION: Readonly<Record<Nature, Decision>> = {
     r_ident: { when: 'moving', how: 'run', who: 'ai' },
     r_status: { when: 'moving', how: 'run', who: 'ai' },
-    r_misc: { when: 'parked', how: 'run', who: 'ai' },
+    // Reads filed with the writes: a provisional place. They go while moving when their frames read, and
+    // parked, read back, when not (運営者の計画 2026-11-29、仮の置き場; runGate.mayRun).
+    r_misc: { when: 'moving', how: 'run', who: 'ai' },
     a_disp: { when: 'parked', how: 'run', who: 'ai' },
     a_av: { when: 'parked', how: 'run', who: 'ai' },
     a_comfort: { when: 'parked', how: 'run', who: 'ai' },

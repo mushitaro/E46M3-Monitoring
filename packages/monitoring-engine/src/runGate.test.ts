@@ -8,6 +8,8 @@ import {
     READ_ONLY_CONTROLS,
     clearFaultsCommand,
     isReadOnlyControl,
+    learnReadControls,
+    ownReadControls,
     mayRun,
     mayRunProtocolRead,
     permitCovers,
@@ -92,16 +94,27 @@ describe('the run gate', () => {
         const tele = bestTelegram(telegrams('mss54'), 'STATUS_DIGITAL');
         expect(mayRun(base, tele, EMPTY_LEDGER, ctx('mss54')).allowed).toBe(true);
 
-        // Named as a read: a read filed away (policy r_misc), parked, and its frame must read.
+        // Named as a read: a read filed away (policy r_misc). Its frame reads, so it goes while moving
+        // too (運営者の計画 2026-11-29、仮の置き場).
         const unclassified: CatalogJob = { ...base, class: 'unclassified' };
-        expect(mayRun(unclassified, tele, EMPTY_LEDGER, ctx('mss54'))).toMatchObject({ allowed: true, requires: 'parked' });
-        expect(mayRun(unclassified, tele, EMPTY_LEDGER, { moduleId: 'mss54', motion: 'moving' })).toEqual({ allowed: false, reason: 'run_block_moving' });
+        expect(mayRun(unclassified, tele, EMPTY_LEDGER, ctx('mss54'))).toMatchObject({ allowed: true, requires: 'none' });
+        expect(mayRun(unclassified, tele, EMPTY_LEDGER, { moduleId: 'mss54', motion: 'moving' })).toMatchObject({ allowed: true, requires: 'none' });
+        expect(mayRun(unclassified, tele, EMPTY_LEDGER, ctx('mss54'))).not.toHaveProperty('actuation');
         // Named as a mode change: runs (owner, 2026-11-16; shown only before), so like every job
-        // that drives something it goes parked, with its terms and the screen's confirmation — never as
-        // a read. PRACTICE first is the build's (owner, 2026-11-26: src/lib/practiceEveryItem.test.ts).
+        // that drives something it goes parked, with its terms and the screen's confirmation. PRACTICE
+        // first is the build's (owner, 2026-11-26: src/lib/practiceEveryItem.test.ts).
         const mode: CatalogJob = { ...base, id: 'SLEEP_MODE', class: 'unclassified' };
-        expect(mayRun(mode, tele, EMPTY_LEDGER, ctx('mss54'))).toMatchObject({ allowed: true, requires: 'parked', actuation: {} });
-        expect(mayRun(mode, tele, EMPTY_LEDGER, { moduleId: 'mss54', motion: 'moving' })).toEqual({ allowed: false, reason: 'run_block_moving' });
+        const sleep: Telegram = { ...tele!, hex: '12 05 9b 01 8d', cmd: 0x9b, sequence: undefined };
+        expect(mayRun(mode, sleep, EMPTY_LEDGER, ctx('mss54'))).toMatchObject({ allowed: true, requires: 'parked', actuation: {} });
+        expect(mayRun(mode, sleep, EMPTY_LEDGER, { moduleId: 'mss54', motion: 'moving' })).toEqual({ allowed: false, reason: 'run_block_moving' });
+        // The same name with a frame that only reads, from a run that went through: its place is
+        // provisional and the frame is what the car receives, so it goes as a read (仮の置き場).
+        expect(mayRun(mode, { ...tele!, endedOkay: true }, EMPTY_LEDGER, { moduleId: 'mss54', motion: 'moving' })).toMatchObject({ allowed: true, requires: 'none' });
+        // A run that stopped on its own SGBD's condition sent only what it checks first: not a read.
+        expect(mayRun(mode, { ...tele!, endedOkay: undefined }, EMPTY_LEDGER, ctx('mss54'))).toMatchObject({ allowed: true, requires: 'parked', actuation: {} });
+        // A clear stays a clear whatever it sends.
+        const clear: CatalogJob = { ...base, id: 'FS_SELEKTIV_LOESCHEN', class: 'calibration' };
+        expect(mayRun(clear, { ...tele!, endedOkay: true }, EMPTY_LEDGER, { moduleId: 'mss54', motion: 'moving' })).toEqual({ allowed: false, reason: 'run_block_moving' });
     });
 
     it('does not ship a single job that claims to be a read without an operation kind', () => {
@@ -404,15 +417,43 @@ describe('the car, as the gate sees it', () => {
         }
     });
 
-    it('lets a read filed with the writes go only to a stationary car, and says the link must measure that first', () => {
-        const filed: CatalogJob = { ...READ, id: 'READ_CODING_DATA', class: 'unclassified' };
-        expect(mayRun(filed, T, EMPTY_LEDGER, { moduleId: 'mss54', motion: 'parked' })).toMatchObject({ allowed: true, requires: 'parked' });
-        // Unknown is not a refusal at render time — the preflight at the wire decides — and it is
-        // never treated as parked: the requirement still says measure.
-        expect(mayRun(filed, T, EMPTY_LEDGER, { moduleId: 'mss54', motion: 'unknown' })).toMatchObject({ allowed: true, requires: 'parked' });
-        expect(mayRun(filed, T, EMPTY_LEDGER, { moduleId: 'mss54', motion: 'moving' })).toEqual({ allowed: false, reason: 'run_block_moving' });
-        const cleared: Ledger = { version: 1, records: { 'mss54:READ_CODING_DATA': { id: 'mss54:READ_CODING_DATA', status: 'moving-ok' } } };
-        expect(mayRun(filed, T, cleared, { moduleId: 'mss54', motion: 'moving' })).toMatchObject({ allowed: true, requires: 'none' });
+    it('lets a read filed with the writes go while moving when its frame reads, and parked, read back, when not', () => {
+        // 運営者の計画 2026-11-29、仮の置き場: 「分類が仮の行は、読む電文なら走行中も、そうでなければ停車中に読み返して」.
+        const filed: CatalogJob = { ...READ, id: 'READ_CODING_DATA', class: 'unclassified', preconditions: [] } as CatalogJob;
+        for (const motion of ['parked', 'moving', 'unknown'] as const) {
+            expect(mayRun(filed, T, EMPTY_LEDGER, { moduleId: 'mss54', motion })).toMatchObject({ allowed: true, requires: 'none' });
+        }
+        const writesFrame = tel('12 06 07 00 01 12');
+        expect(mayRun(filed, writesFrame, EMPTY_LEDGER, { moduleId: 'mss54', motion: 'parked' })).toMatchObject({ allowed: true, requires: 'parked', actuation: { provisional: true } });
+        expect(mayRun(filed, writesFrame, EMPTY_LEDGER, { moduleId: 'mss54', motion: 'moving' })).toEqual({ allowed: false, reason: 'run_block_moving' });
+    });
+
+    it('learns the bytes a module reads with from its own SGBD, and never one a job that drives sends', () => {
+        const jobs = [
+            { id: 'PRUEFSTEMPEL_LESEN', class: 'read' },
+            { id: 'FG_LESEN', class: 'read' },
+            { id: 'C_FG_AUFTRAG', class: 'identity' },
+            { id: 'STEUERN_X', class: 'test' },
+            { id: 'STATUS_Y', class: 'read' },
+        ] as CatalogJob[];
+        const frames: [string, string][] = [
+            ['PRUEFSTEMPEL_LESEN', '68 04 0e 62'],
+            ['FG_LESEN', '68 04 0e 62'],
+            // The write reads the stamp first with the read's own frame, then writes it with 0x0f.
+            ['C_FG_AUFTRAG', '68 04 0e 62'],
+            ['C_FG_AUFTRAG', '68 07 0f 00 00 00 60'],
+            // 0x1b is sent by a read and by a job that drives, in a frame of its own: not learned.
+            ['STATUS_Y', '68 05 1b 00 76'],
+            ['STEUERN_X', '68 05 1b 01 77'],
+            // A clear is never learned, whoever sends it.
+            ['STATUS_Y', '68 04 05 69'],
+        ];
+        expect(ownReadControls('radio', jobs, 'comm', frames)).toEqual([0x0e]);
+        learnReadControls('zz_test', [0x0e, 0x05, 0x0c]);
+        expect(isReadOnlyControl(0x0e, 'zz_test')).toBe(true);
+        expect(isReadOnlyControl(0x05, 'zz_test')).toBe(false);
+        expect(isReadOnlyControl(0x0c, 'zz_test')).toBe(false);
+        expect(isReadOnlyControl(0x0e, 'radio')).toBe(false);
     });
 
     it('refuses a withdrawn read whatever the car is doing', () => {

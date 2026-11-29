@@ -8,7 +8,7 @@ import type { Arming } from '../../hooks/useActuatorArming';
 import { mayActuate, telegramOfAgreed, type ActuationMode, type ActuationPermit } from '@tsunagi/monitoring-engine';
 import { startActuation } from '../../lib/actuation';
 import { loadChoices, type AgreedChoice } from '../../lib/agreedChoices';
-import { operationFor } from '@tsunagi/monitoring-engine';
+import { nameStatus, operationFor } from '@tsunagi/monitoring-engine';
 import type { Phase } from '../../lib/actuatorArgs';
 import type { CatalogJob, EcuProfile } from '@tsunagi/monitoring-engine';
 import { execStyleOf } from '../../lib/execStyle';
@@ -420,8 +420,11 @@ function Row({
                 </>
             }
             name={humanName(part ? `${name} · ${part}` : name)}
+            nameTag={t.name_tag[nameStatus(job)]}
             state={
-                <span className="flex shrink-0 items-center gap-3">
+                // On a head unit's width the choice and the presses take the row's second line, and shrink
+                // or wrap there rather than run past the pane's edge (the STOP has to stay in sight).
+                <span className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
                     {/* Why it cannot run, in a word, beside the control it disables; touching the word
                         says the sentence (views/shared/RunReason). */}
                     {reason && <ReasonTag reason={reason} />}
@@ -499,7 +502,7 @@ function ChoiceSelect({
         return n ? `— ${lang === 'ja' ? n.ja : n.en}（${part}）` : `— ${part}`;
     };
     return (
-        <span className="max-w-[15rem] rounded bg-slate-800 px-1.5 py-0.5">
+        <span className="min-w-0 max-w-[15rem] shrink rounded bg-slate-800 px-1.5 py-0.5">
             <select
                 aria-label={label}
                 title={label}

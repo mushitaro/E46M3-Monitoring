@@ -727,18 +727,18 @@ function JobRowFrame({ job, name, selected = false, onSelect, leading, when, act
         </>
     );
     return (
-        <li data-row={job} data-part={kind} className="flex items-center gap-x-3 px-2 py-1.5" style={{ contentVisibility: 'auto', containIntrinsicSize: 'auto 32px' }}>
+        <li data-row={job} data-part={kind} className="flex flex-wrap items-center gap-x-3 gap-y-1 px-2 py-1.5" style={{ contentVisibility: 'auto', containIntrinsicSize: 'auto 32px' }}>
             {onSelect ? (
                 <button
                     type="button"
                     onClick={onSelect}
                     aria-pressed={selected}
-                    className={`flex min-w-0 flex-1 items-baseline gap-x-3 py-0.5 text-left transition-colors ${selected ? 'bg-blue-500/10' : 'hover:bg-slate-800/40'}`}
+                    className={`flex min-w-0 flex-1 basis-40 items-baseline gap-x-3 py-0.5 text-left transition-colors ${selected ? 'bg-blue-500/10' : 'hover:bg-slate-800/40'}`}
                 >
                     {nameLine}
                 </button>
             ) : (
-                <span className="flex min-w-0 flex-1 items-baseline gap-x-3 py-0.5">{nameLine}</span>
+                <span className="flex min-w-0 flex-1 basis-40 items-baseline gap-x-3 py-0.5">{nameLine}</span>
             )}
             {middle}
             {when !== undefined && <span className="shrink-0">{when}</span>}
@@ -770,7 +770,7 @@ export function PickReadRow({ picker, value, ...p }: JobRowProps & { picker: Rea
 
 /** Switches a part on and off: what is on and its seconds left sit in `state`, the STOP in `action`. */
 export function OutputRow({ state, ...p }: JobRowProps & { state?: React.ReactNode }) {
-    return <JobRowFrame {...p} kind="output" middle={state !== undefined ? <span className="flex shrink-0 items-center gap-3">{state}</span> : undefined} />;
+    return <JobRowFrame {...p} kind="output" middle={state !== undefined ? <span className="flex min-w-0 max-w-full items-center gap-3">{state}</span> : undefined} />;
 }
 
 /** Runs once or in steps: its steps (or 「›」 to open them) before the press. */

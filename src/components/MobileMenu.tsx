@@ -11,7 +11,7 @@ import { useLang } from '../lib/i18n';
 import { REPOSITORY } from '../lib/links';
 import { SAVE_TONE, SYNC_TONE, type StatusLook } from '../lib/sync/status';
 import type { Tab } from '../lib/tabs';
-import { APP_VERSION } from '../lib/version';
+import { buildStamp } from '../lib/version';
 
 /**
  * The M menu: what this app keeps behind the footer's M button below 900px.
@@ -543,7 +543,3 @@ function SessionCell({
     );
 }
 
-/** The version, and the build stamp when there is one — a dev server is never stamped. */
-function buildStamp(buildId: string): string {
-    return buildId ? `${APP_VERSION} · ${buildId}` : APP_VERSION;
-}

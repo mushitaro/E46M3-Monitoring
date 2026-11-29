@@ -76,6 +76,8 @@ jobs:
           cp -r ../E46M3-Monitoring-data/ecu-data/. public/ecu-data/
           cp -r ../E46M3-Monitoring-data/terms/. tools/terms/
           cp -r ../E46M3-Monitoring-data/recordings/. recordings/
+          # The J5 names page: SGBD-derived like ecu-data, so served only behind the owner gate (operator, 2026-11-29).
+          mkdir -p public/review && cp ../E46M3-Monitoring-data/labels/review.html public/review/names.html
           # The canonical owner gate, where scripts/gate-verify.mjs looks for it.
           git clone --depth 1 --filter=blob:none --sparse "https://x-access-token:${TOKEN}@github.com/mushitaro/tsunagi-m3.git" ../tsunagi-m3
           git -C ../tsunagi-m3 sparse-checkout set tools/owner-gate

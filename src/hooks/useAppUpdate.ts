@@ -341,16 +341,22 @@ export function useAppUpdate(pollMs = 2 * 60 * 1000, enabled = true) {
             const served = new Set(html.match(CHUNK) ?? []);
             if (!served.size) return;
             const running = loadedChunks();
+            // A build that changed only the data (the names, the tables) ships the same chunks, so the
+            // chunks alone never announced it (2026-11-29: the names were redeployed and the open tab
+            // said nothing). The stamp says it: a different build-id is a different build.
+            const servedId = html.match(BUILD_ID)?.[1] ?? '';
+            const runningId = document.querySelector<HTMLMetaElement>('meta[name="build-id"]')?.content ?? '';
+            const newStamp = servedId !== '' && runningId !== '' && servedId !== runningId;
             // Only ever set it true. A flaky response must not un-announce an update the user has
             // already been told about, and once it is true a reload is the only thing that clears it.
-            if ([...served].some(c => !running.has(c))) {
+            if (newStamp || [...served].some(c => !running.has(c))) {
                 setUpdateAvailable(true);
                 // The same stamp `scripts/build-id.mjs` writes into every document and the
                 // diagnostics store records, taken from the document the server just served. The
                 // overlay names the build that is arriving with it, so "did it take the one I
                 // pushed" is answerable from the phone rather than only from the desk.
                 setProgress({ incoming: html.match(BUILD_ID)?.[1] });
-                const build = [...served].sort().join('|');
+                const build = `${servedId}|${[...served].sort().join('|')}`;
                 if (primed.current !== build) {
                     primed.current = build;
                     void primeWorker();

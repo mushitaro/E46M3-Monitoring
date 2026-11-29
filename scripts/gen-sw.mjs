@@ -55,7 +55,9 @@ const isAsset = (url) =>
     url !== '/kill-list.json' &&
     !PAGES_CONFIG.has(url) &&
     !url.endsWith('.map') &&
-    !url.startsWith('/.well-known/');
+    !url.startsWith('/.well-known/') &&
+    // The owner's review pages (J5): opened by their own address, never cached for offline use.
+    !url.startsWith('/review/');
 
 /**
  * Where the worker FETCHES a document from, which is not where it is stored.

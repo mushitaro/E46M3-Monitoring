@@ -15,8 +15,8 @@
  * same entry twice is the same entry. Never throws; best effort, like every send this build makes
  * by itself, and nothing at all before the notice is acknowledged (`canSync`).
  */
-import { mergeEntries, type NotebookEntry } from '@/lib/notebook/rules';
-import { addEntries, listAllEntries } from '@/lib/notebook/store';
+import { mergeEntries, STALE_PLAN, type NotebookEntry } from '@/lib/notebook/rules';
+import { addEntries, dropStalePlans, listAllEntries, listEntries } from '@/lib/notebook/store';
 import { sendableEntry, sendableRun } from '@/lib/investigation/share';
 import { listRuns, type StoredRun } from '@/lib/probe/runStore';
 import { canSync } from './cloud';
@@ -30,9 +30,53 @@ export interface InvestigationSync {
     sent: number;
     /** Entries the account refused, with its reason — a rule refuses the same entry every time. */
     refused: { id: unknown; reason: string }[];
+    /** Plans this device wrote on an older version than the account held, taken off the device (#15). */
+    dropped: NotKept[];
 }
 
-const NONE: InvestigationSync = { pulled: 0, sent: 0, refused: [] };
+/** A plan the device wrote that did not stand: the account already held a newer version. */
+export interface NotKept {
+    record: string;
+    v: number;
+    by: NotebookEntry['by'];
+    purpose: string;
+    at: number;
+    reason: string;
+}
+
+const NONE: InvestigationSync = { pulled: 0, sent: 0, refused: [], dropped: [] };
+
+/**
+ * The plans this page took off the device, newest last, so the assistant hears that its plan did not
+ * stand (monitoring_cowork) rather than finding a desk plan where it left its own. This page only.
+ */
+const notKept: NotKept[] = [];
+export function plansNotKept(record?: string): NotKept[] {
+    return notKept.filter((x) => !record || x.record === record);
+}
+
+/**
+ * The plans to take off the device after a send: those the account refused as written on an older
+ * version, with every plan of this device that was written on one of them — a later version built on
+ * a plan that did not stand did not stand either.
+ */
+export function stalePlans(local: readonly NotebookEntry[], refused: readonly { id: unknown; reason: string }[]): NotebookEntry[] {
+    const out = new Map<string, NotebookEntry>();
+    for (const r of refused) {
+        const e = local.find((x) => x.id === r.id);
+        if (e && e.body.kind === 'plan' && r.reason.startsWith(STALE_PLAN)) out.set(e.id, e);
+    }
+    for (let grew = true; grew; ) {
+        grew = false;
+        for (const e of local) {
+            if (e.body.kind === 'plan' && e.body.re && out.has(e.body.re) && !out.has(e.id)) {
+                out.set(e.id, e);
+                grew = true;
+            }
+        }
+    }
+    return [...out.values()];
+}
 
 /** How long after a mandate ends a record still gets rounds: the tail written offline goes, and so does a withdrawal. */
 export const TAIL_MS = 7 * 24 * 60 * 60 * 1000;
@@ -69,7 +113,7 @@ async function pull(local: readonly NotebookEntry[], remote: readonly NotebookEn
     // One at a time: a desk entry the device's rules refuse must not hold back the ones after it.
     for (const e of remote.filter((x) => !here.has(x.id))) {
         try {
-            await addEntries([e]);
+            await addEntries([e], { fromAccount: true });
             n++;
         } catch {
             /* refused here: the device keeps what its rules allow */
@@ -85,6 +129,7 @@ async function round(record: string, local: NotebookEntry[], out: InvestigationS
     out.pulled += await pull(local, remote);
 
     const entries = toSend(local, remote);
+    const refused: InvestigationSync['refused'] = [];
     for (let i = 0; i < entries.length; i += 100) {
         const r = await api<{ stored: number; refused: InvestigationSync['refused'] }>('/api/notebook', {
             method: 'POST',
@@ -92,7 +137,24 @@ async function round(record: string, local: NotebookEntry[], out: InvestigationS
         });
         if (!r.ok || !r.data) return;
         out.sent += r.data.stored;
-        out.refused.push(...(r.data.refused ?? []));
+        refused.push(...(r.data.refused ?? []));
+    }
+    out.refused.push(...refused);
+
+    // A plan the device wrote while the desk wrote the same version (#15): the account's stands, the
+    // device's goes, and what the desk wrote comes down now — so both hold one line of versions.
+    const stale = stalePlans(local, refused);
+    if (stale.length > 0) {
+        await dropStalePlans(stale.map((e) => e.id));
+        for (const e of stale) {
+            if (e.body.kind !== 'plan') continue;
+            const why = refused.find((r) => r.id === e.id)?.reason ?? `${STALE_PLAN} it was written on a plan that did not stand`;
+            const x: NotKept = { record, v: e.body.v, by: e.by, purpose: e.body.purpose, at: e.at, reason: why };
+            notKept.push(x);
+            out.dropped.push(x);
+        }
+        notKept.splice(0, Math.max(0, notKept.length - 20));
+        out.pulled += await pull(await listEntries(record), remote);
     }
 
     const whole = mergeEntries(local, remote);
@@ -126,7 +188,7 @@ let inFlight: Promise<InvestigationSync> | null = null;
 export function syncInvestigations(): Promise<InvestigationSync> {
     if (!canSync()) return Promise.resolve(NONE);
     inFlight ??= (async () => {
-        const out: InvestigationSync = { pulled: 0, sent: 0, refused: [] };
+        const out: InvestigationSync = { pulled: 0, sent: 0, refused: [], dropped: [] };
         try {
             const all = await listAllEntries();
             for (const record of delegatedRecords(all, appNow())) {

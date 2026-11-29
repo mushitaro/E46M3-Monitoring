@@ -506,9 +506,12 @@ const scenario = {
             check: {
                 desc: 'AI は取る条件だけを計画に書く：「3 速で 3,800〜4,500 回転を通ったら取る」',
                 run: async (page, st) => {
+                    // The plan is one line of versions: written on the one the record holds (#15).
+                    const on = (await tool(page, 'monitoring_cowork', { record: st.record }))?.nextPlan?.on ?? 0;
                     const p = await tool(page, 'monitoring_plan', {
                         record: st.record,
                         mandate: st.mandate,
+                        on,
                         purpose: '3 速 4,000 回転のトルク抜け（再現）',
                         steps: [
                             { n: 1, do: '3 速で踏む（3,000→6,000 回転）', kind: 'sample', channels: FIVE },

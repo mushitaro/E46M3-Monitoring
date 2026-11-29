@@ -11,7 +11,7 @@ import { text as resolveText, type EcuProfile } from '@tsunagi/monitoring-engine
 import { normCode } from '@/lib/faultCode';
 import { useLang } from '@/lib/i18n';
 import { currentPlan } from '@/lib/notebook/rules';
-import { type Part, type PartKind } from '@tsunagi/monitoring-engine';
+import { boardPicture, plannedChannels as plannedChannelsOf, type BoardPicture, type Part, type PartKind, type ProbeSample } from '@tsunagi/monitoring-engine';
 import { ComparePanel } from './ComparePanel';
 import { channelStats, compareRuns, type Comparison } from '@tsunagi/monitoring-engine';
 import { ProbeGraph } from './ProbeGraph';
@@ -294,18 +294,12 @@ function PartBody({ part: p, s, data }: { part: Part; s: ProbeSessions; data: Bo
  * name a whole read. With no plan to go by, everything recorded.
  */
 function plannedChannels(s: ProbeSessions, live: Pick<ProbeLive, 'samples'>): string[] {
-    const recorded = [...channelStats(live)].map(([k]) => k);
-    const plan = s.current ? currentPlan(s.entries.filter((e) => e.sessionId === s.current)).plan : null;
-    if (!plan) return recorded;
-    const named = new Set<string>();
-    for (const st of plan.body.steps) {
-        if (st.kind === 'sample') st.channels.forEach((c) => named.add(c));
-        if (st.kind === 'capture') st.condition.forEach((c) => named.add(c.channel));
-    }
-    for (const j of plan.body.judge ?? []) named.add(j.channel);
-    const wanted = (k: string) => named.has(k) || [...named].some((c) => c.endsWith(':*') && k.startsWith(c.slice(0, -1)));
-    const out = recorded.filter(wanted);
-    return out.length > 0 ? out : recorded;
+    return plannedChannelsOf(planOf(s), [...channelStats(live)].map(([k]) => k));
+}
+
+/** The session's current plan's form, or null. */
+function planOf(s: ProbeSessions) {
+    return s.current ? (currentPlan(s.entries.filter((e) => e.sessionId === s.current)).plan?.body ?? null) : null;
 }
 
 /** The record's readings (the assistant's and the desk's), each with how sure it is: 確か・可能性・未確認. */
@@ -343,73 +337,88 @@ export function GraphPart({ part, s, live, large = false }: { part: Part; s: Pro
 }
 
 /**
- * PROBE's MULTI: the picture of the board. The first open graph part, large; otherwise the first
- * open compare part, as bars of how far each value moved for its own spread; otherwise the
- * assistant's latest words; otherwise nothing.
+ * PROBE's MULTI: the picture of the board, as the engine's `boardPicture` decides it — the same
+ * answer monitoring_status gives the assistant.
  */
+/**
+ * What PROBE's MULTI draws for the session on the screen, and the samples its numbers come from:
+ * the one decision the picture and monitoring_status both use (the engine's `boardPicture`; #16).
+ */
+export function pictureOf(s: ProbeSessions, live: ProbeLive | null | undefined): { picture: BoardPicture; samples: ProbeSample[] | null } {
+    const recording = live && live.sessionId === s.current && live.samples.length > 0 ? live : null;
+    const picture = boardPicture(s.board, {
+        recording,
+        plan: planOf(s),
+        compares: (p) => (compareOf(s, p)?.channels.length ?? 0) > 0,
+        hasRun: (p) => sourceOf(s, p, live).run !== null,
+    });
+    if (picture.kind === 'auto') return { picture, samples: recording!.samples };
+    if (picture.kind === 'graph' || picture.kind === 'values') {
+        const src = sourceOf(s, picture.part, live);
+        return { picture, samples: src.live || src.run ? samplesOf(src) : null };
+    }
+    return { picture, samples: null };
+}
+
 export function BoardViz({ s, live }: { s: ProbeSessions; live?: ProbeLive | null }) {
     const { t } = useLang();
-    const parts = (s.board?.parts ?? []).filter((p) => p.open);
-    // A graph is what a driver glances at: the first open one, large.
-    const graph = parts.find((p) => p.kind === 'graph');
-    if (graph) return <GraphPart part={graph} s={s} live={live} large />;
-    const compare = parts.find((p) => p.kind === 'compare');
-    const c = compare ? compareOf(s, compare) : null;
-    if (c && c.channels.length > 0) {
-        const rows = c.channels.slice(0, 8);
-        return (
-            <div className="flex h-full flex-col justify-center gap-2">
-                <p className="font-mono text-[11px] text-slate-500">
-                    {t.compare_runs(`${t.run_tag} ${c.a.n} · v${c.a.planV}`, `${t.run_tag} ${c.b.n} · v${c.b.planV}`)}
-                </p>
-                {rows.map((x) => (
-                    <div key={x.channel} className="grid grid-cols-[6rem_minmax(0,1fr)] items-center gap-2">
-                        <span className="truncate font-mono text-[11px] text-slate-400">{x.channel}</span>
-                        <div className="h-1.5 bg-slate-900">
-                            <div className="h-full bg-blue-500/70" style={{ width: `${Math.min(100, Math.round((x.relative ?? 0) * 100))}%` }} />
-                        </div>
-                    </div>
-                ))}
-            </div>
-        );
-    }
-    // A run in progress with no graph placed: its own channels, a graph of the first and the rest as
-    // cards (operator, 2026-11-12: VISU went black while recording). Nothing to draw is said, not black.
     const recording = live && live.sessionId === s.current && live.samples.length > 0 ? live : null;
-    if (recording) {
-        // The plan's values only: a block is read whole, but what it was read for is what is shown (D2-4).
-        const channels = plannedChannels(s, recording);
-        const first = channels[0];
-        const auto = { id: 'auto', kind: 'graph', open: true, at: 0, channels: [first] } as Part;
-        // The graph keeps half the pane; a glance takes in six values, not a whole block's worth.
-        return (
-            <div className="flex h-full flex-col gap-3">
-                <div className="h-1/2 min-h-0 shrink-0">
-                    <GraphPart part={auto} s={s} live={recording} large />
+    const { picture: pic } = pictureOf(s, live);
+    switch (pic.kind) {
+        case 'graph':
+            // A graph is what a driver glances at: the first open one, large.
+            return <GraphPart part={pic.part} s={s} live={live} large />;
+        case 'compare': {
+            const c = compareOf(s, pic.part)!;
+            const rows = c.channels.slice(0, 8);
+            return (
+                <div className="flex h-full flex-col justify-center gap-2">
+                    <p className="font-mono text-[11px] text-slate-500">
+                        {t.compare_runs(`${t.run_tag} ${c.a.n} · v${c.a.planV}`, `${t.run_tag} ${c.b.n} · v${c.b.planV}`)}
+                    </p>
+                    {rows.map((x) => (
+                        <div key={x.channel} className="grid grid-cols-[6rem_minmax(0,1fr)] items-center gap-2">
+                            <span className="truncate font-mono text-[11px] text-slate-400">{x.channel}</span>
+                            <div className="h-1.5 bg-slate-900">
+                                <div className="h-full bg-blue-500/70" style={{ width: `${Math.min(100, Math.round((x.relative ?? 0) * 100))}%` }} />
+                            </div>
+                        </div>
+                    ))}
                 </div>
-                {channels.length > 1 ? (
-                    <div className="min-h-0 flex-1 overflow-hidden">
-                        <ValueCards source={recording} only={channels.slice(1, 7)} />
+            );
+        }
+        case 'auto': {
+            // A run in progress with no graph placed: its own channels, a graph of the first and the rest
+            // as cards (operator, 2026-11-12: VISU went black while recording).
+            const auto = { id: 'auto', kind: 'graph', open: true, at: 0, channels: [pic.graph] } as Part;
+            // The graph keeps half the pane.
+            return (
+                <div className="flex h-full flex-col gap-3">
+                    <div className="h-1/2 min-h-0 shrink-0">
+                        <GraphPart part={auto} s={s} live={recording} large />
                     </div>
-                ) : null}
-            </div>
-        );
+                    {pic.cards.length > 0 ? (
+                        <div className="min-h-0 flex-1 overflow-hidden">
+                            <ValueCards source={recording!} only={pic.cards} />
+                        </div>
+                    ) : null}
+                </div>
+            );
+        }
+        case 'message':
+            return (
+                <div className="flex h-full flex-col justify-center gap-2">
+                    <p className="whitespace-pre-line text-base leading-relaxed text-slate-200">{pic.part.text}</p>
+                    <Provenance>{t.board_aiWords}</Provenance>
+                </div>
+            );
+        case 'values':
+            return <ValueCards source={sourceOf(s, pic.part, live).run!} only={pic.part.channels} large />;
+        default:
+            return (
+                <div className="flex h-full items-center justify-center">
+                    <p className="text-sm text-slate-500">{t.board_vizEmpty}</p>
+                </div>
+            );
     }
-    const message = [...parts].reverse().find((p) => p.kind === 'message');
-    if (message) {
-        return (
-            <div className="flex h-full flex-col justify-center gap-2">
-                <p className="whitespace-pre-line text-base leading-relaxed text-slate-200">{message.text}</p>
-                <Provenance>{t.board_aiWords}</Provenance>
-            </div>
-        );
-    }
-    const values = parts.find((p) => p.kind === 'values');
-    const run = values ? sourceOf(s, values, live).run : null;
-    if (values && run) return <ValueCards source={run} only={values.channels} large />;
-    return (
-        <div className="flex h-full items-center justify-center">
-            <p className="text-sm text-slate-500">{t.board_vizEmpty}</p>
-        </div>
-    );
 }

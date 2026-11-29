@@ -64,7 +64,7 @@ import { RowFilter, type RowValue } from '@/components/JobRows';
 import type { AgreedChoice } from '@/lib/agreedChoices';
 import { loadSmg2Workflows, type Smg2Workflows } from '@/lib/smg2Workflows';
 import { MODE_HOME, TAB_MODE, TAB_ORDER, type Mode, type Tab } from '@/lib/tabs';
-import { addEntries } from '@/lib/notebook/store';
+import { addEntries, watchNotebookClock } from '@/lib/notebook/store';
 import { currentPlan, type NotebookEntry } from '@/lib/notebook/rules';
 import { bestTelegram, loadTelegrams, type TelegramTable } from '@tsunagi/monitoring-engine';
 import { moduleProtocol, noProtocol } from '@tsunagi/monitoring-engine';
@@ -318,13 +318,20 @@ export default function Home() {
     const probe = useProbe({ enabled: probeEnabled, link, index: ecuIndex, ledger });
     // A delegated investigation kept level with the owner's account, both ways (lib/sync/investigations).
     const syncInvestigations = useInvestigationSync({ enabled: sessionsEnabled, onPulled: probe.refresh, lastRun: probe.lastRun });
+    // CO-WORK written before the page heard the server's time carries the head unit's 2007: put right
+    // once it is heard, so a mandate given then stands (lib/notebook/clock, #15).
+    const refreshProbe = useRef(probe.refresh);
+    useEffect(() => {
+        refreshProbe.current = probe.refresh;
+    });
+    useEffect(() => watchNotebookClock(() => void refreshProbe.current()), []);
     // PROBE's sessions and boards (STARTUP, PROBE). What the screen writes — NEXT — goes through the
     // same store and rules as the assistant's entries, and to the account the same way.
     const writeEntries = useCallback(
         async (es: NotebookEntry[]) => {
             await addEntries(es);
             await probe.refresh();
-            syncInvestigations();
+            void syncInvestigations();
         },
         [probe, syncInvestigations],
     );

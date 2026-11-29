@@ -22,23 +22,23 @@ export function useInvestigationSync(input: { enabled: boolean; onPulled: () => 
         onPulledRef.current = input.onPulled;
     });
 
-    const kick = useCallback(() => {
-        if (!enabled) return;
-        void syncInvestigations().then((r) => {
-            if (r.pulled > 0) onPulledRef.current();
+    const kick = useCallback((): Promise<void> => {
+        if (!enabled) return Promise.resolve();
+        return syncInvestigations().then((r) => {
+            if (r.pulled > 0 || r.dropped.length > 0) onPulledRef.current();
         });
     }, [enabled]);
 
     useEffect(() => {
         if (!enabled) return;
-        kick();
-        const id = setInterval(kick, INVESTIGATION_SYNC_MS);
+        void kick();
+        const id = setInterval(() => void kick(), INVESTIGATION_SYNC_MS);
         return () => clearInterval(id);
     }, [enabled, kick]);
 
     // A run that ended is the newest thing the desk would want.
     useEffect(() => {
-        if (lastRun) kick();
+        if (lastRun) void kick();
     }, [lastRun, kick]);
 
     return kick;

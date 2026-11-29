@@ -97,7 +97,7 @@ export function lineage(entries: readonly NotebookEntry[], record: string): stri
     return chain;
 }
 
-export type NextRefusal = 'no-mandate' | 'no-plan' | 'forked' | 'no-data';
+export type NextRefusal = 'no-mandate' | 'no-plan' | 'no-data';
 
 /**
  * What NEXT writes: a new record whose mandate carries the session's on — the same words, modules,
@@ -118,9 +118,8 @@ export function nextSession(
     const r = entries.filter((e) => e.sessionId === from);
     const m = lastMandate(r);
     if (!m) return { ok: false, reason: 'no-mandate' };
-    const { plan, forked } = currentPlan(r);
+    const { plan } = currentPlan(r);
     if (!plan) return { ok: false, reason: 'no-plan' };
-    if (forked) return { ok: false, reason: 'forked' };
     if (runs < 1) return { ok: false, reason: 'no-data' };
     const record = ctx.newId();
     const span = Math.min(NOTEBOOK_LIMITS.mandateMs, Math.max(86_400_000, m.body.until - m.at));

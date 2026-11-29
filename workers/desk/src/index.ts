@@ -24,7 +24,7 @@
  *
  * Routes:
  *   GET  /investigations                        the records whose mandate stands
- *   GET  /investigations/:record                its entries, runs (listed) and read records
+ *   GET  /investigations/:record                its entries, runs (listed) and read records, and the plan to write on
  *   GET  /investigations/:record/runs/:n        one run, with its samples and exchanges
  *   POST /investigations/:record/entries        `{ entries: [{ body }] }`, written as the desk
  *
@@ -32,7 +32,7 @@
  * by the platform's ticket, never by a desk token (./inbox.ts):
  *   POST /inbox/engine-report                   a Mainstay's engine error, handed on by the engine door
  */
-import { insertEntries, recordEntries } from '../../../functions/_lib/investigation';
+import { insertEntries, planLine, recordEntries } from '../../../functions/_lib/investigation';
 import { blobBytes, type D1Database } from '../../../functions/_lib/sync';
 import { openAsks, type NotebookBody, type NotebookEntry } from '../../../src/lib/notebook/rules';
 import { redactDeep, redactResponse, redactRun, redactText } from '../../../packages/monitoring-engine/src/investigation/redact';
@@ -114,7 +114,8 @@ async function investigation(db: D1Database, d: { owner: string; entries: Notebo
             reads.push({ ...r, response: red.response, reason: r.reason === null ? null : redactText(r.reason), ...(red.note ? { redacted: red.note } : {}) });
         }
     }
-    return { record, entries: redactDeep(d.entries), runs, reads, readsTruncated: truncated };
+    // The plan to write on: one line of versions, so the next plan carries `next` (#15).
+    return { record, ...planLine(d.entries), entries: redactDeep(d.entries), runs, reads, readsTruncated: truncated };
 }
 
 async function oneRun(db: D1Database, owner: string, record: string, n: number) {

@@ -399,7 +399,7 @@ describe('PROBE sessions: NEW SESSION, the owner’s words, NEXT', () => {
         // The new session's first run is compared with the last run of the one it follows; an
         // item added in between is said, not set beside nothing.
         const mandate2 = mandate!.id;
-        await h.monitoring_plan({ mandate: mandate2, purpose: '定点 + 油温', steps: SAMPLE(['3:n', '3:tmot', '3:toel']) });
+        await h.monitoring_plan({ mandate: mandate2, on: 1, purpose: '定点 + 油温', steps: SAMPLE(['3:n', '3:tmot', '3:toel']) });
         runs.set(next.record, [kept(next.record, 1, 2, [{ '3:n': 810, '3:tmot': 92, '3:toel': 95 }])]);
         const c = (await h.monitoring_compare({})) as { a: { record: string }; b: { record: string }; items: { added: Array<{ label: string }>; removed: unknown[] } };
         expect(c.a.record).toBe(m.record);
@@ -414,9 +414,39 @@ describe('PROBE sessions: NEW SESSION, the owner’s words, NEXT', () => {
         const m = (await h.monitoring_investigate({ words: 'w', modules: [], days: 7 })) as { record: string; mandate: string };
         await h.monitoring_plan({ mandate: m.mandate, purpose: 'p', steps: SAMPLE(['3:n']) });
         runs.set(m.record, [kept(m.record, 1, 1, [{ '3:n': 1 }])]);
-        const v2 = (await h.monitoring_plan({ mandate: m.mandate, purpose: 'p2', steps: SAMPLE(['3:n', '19:v']) })) as { v: number; form?: string };
+        const v2 = (await h.monitoring_plan({ mandate: m.mandate, on: 1, purpose: 'p2', steps: SAMPLE(['3:n', '19:v']) })) as { v: number; form?: string };
         expect(v2.v).toBe(2);
         expect(v2.form).toMatch(/run 2/);
+    });
+
+    it('writes a plan on the version read, and refuses one written on an older one (T15)', async () => {
+        const pulls: number[] = [];
+        const { h, f } = tab({ pullShared: async () => void pulls.push(1) });
+        const m = (await h.monitoring_investigate({ words: 'w', modules: [], days: 7 })) as { record: string; mandate: string };
+        await h.monitoring_plan({ mandate: m.mandate, on: 0, purpose: 'p1', steps: SAMPLE(['3:n']) });
+        // With a plan there, the assistant says which version it read.
+        await expect(h.monitoring_plan({ mandate: m.mandate, purpose: 'p2', steps: SAMPLE(['3:n']) })).rejects.toThrow(/plan is v1 .*on: 1/);
+        const cw = (await h.monitoring_cowork({ record: m.record })) as { nextPlan: { on: number; v: number } };
+        expect(cw.nextPlan).toEqual({ on: 1, v: 2 });
+        await h.monitoring_plan({ mandate: m.mandate, on: 1, purpose: 'p2', steps: SAMPLE(['3:n']) });
+        // Another writer got v2 in first: a plan written on v1 is refused, with what the plan is now.
+        await expect(h.monitoring_plan({ mandate: m.mandate, on: 1, purpose: 'p2 again', steps: SAMPLE(['3:n']) })).rejects.toThrow(/^stale plan: the plan is now v2 .* v 3$/);
+        await expect(h.monitoring_plan({ mandate: m.mandate, on: 7, purpose: 'x', steps: SAMPLE(['3:n']) })).rejects.toThrow(/no plan v7/);
+        // Each write first brought the record level with the account.
+        expect(pulls.length).toBe(5);
+        expect((await f.entries()).filter((e) => e.body.kind === 'plan').map((e) => (e.body as { v: number }).v)).toEqual([1, 2]);
+    });
+});
+
+describe('monitoring_status: what PROBE\'s picture shows (T16, #16)', () => {
+    it('returns the board\'s own graph and cards with their numbers, beside the placed parts', async () => {
+        const shown = { record: 'rec-00000001', kind: 'auto' as const, run: 1, graph: { channel: '3:n', value: 900, mean: 850, min: 800, max: 900, n: 2 }, cards: [] };
+        const { h } = tab({ picture: () => shown });
+        const st = (await h.monitoring_status({})) as { shown?: unknown; board: unknown[] };
+        expect(st.shown).toEqual(shown);
+        expect(st.board).toEqual([]);
+        const none = (await tab({ picture: () => null }).h.monitoring_status({})) as { shown?: unknown };
+        expect(none.shown).toBeUndefined();
     });
 });
 

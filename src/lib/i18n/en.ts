@@ -199,6 +199,7 @@ export const en: Localised = {
     gate_needs: 'Preconditions (confirm each)',
     gate_stopsAfter: (s) => `Stops by itself after ${s} s. STOP ends it at any time.`,
     gate_once: 'Sent once; the ECU ends it itself.',
+    gate_alsoTo: (part, address, n) => `It also sends ${n === 1 ? 'one frame' : `${n} frames`} to the ${part} (${address}), only if that address answers as the ${part}.`,
     gate_onPress: (start) => (start ? 'Pressing measures speed, battery and engine, then sends.' : 'Pressing measures speed, battery and engine, then sends it once.'),
     credits_title: 'What this is built on',
     credits_lede:

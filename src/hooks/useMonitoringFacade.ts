@@ -33,7 +33,7 @@ import type { ChannelId } from '@tsunagi/ds2-mss54';
 import { listLocal } from '@/lib/sync/sessionStore';
 import type { Mode, Tab } from '@/lib/tabs';
 import type { ProbeSessions } from '@/views/probe/useProbeSessions';
-import { PROCEDURE_PREFIX, agreedCases, agreedFrame, bestTelegram, decisionFor, isReadNature, isVinResult, loadTelegrams, readFramesOf, telegramOfAgreed, type AgreedFrame, type CatalogJob } from '@tsunagi/monitoring-engine';
+import { PROCEDURE_PREFIX, agreedCases, agreedFrame, bestTelegram, decisionFor, isReadNature, isVinResult, loadTelegrams, readFramesOf, telegramOfAgreed, type AgreedFrame, type CatalogJob, type Telegram } from '@tsunagi/monitoring-engine';
 import { assistantPick, loadChoices } from '@/lib/agreedChoices';
 import { LAUNCHER_QUERY, deviceLabel, isHeadUnit, type DeviceKind } from '@/hooks/useAssistantBridge';
 import type { Datalog } from '@/views/datalog/useDatalog';
@@ -403,8 +403,10 @@ export function useMonitoringFacade(input: {
     };
 
     /** What the assistant reads back before a job starts: the part in the owner's words, how long, and what it needs (SC07, F34). */
-    const readBackOf = (module: string, job: CatalogJob, args?: readonly string[]) => {
-        const terms = actuationTerms(job, decisionFor(module, job, catalog?.group, args));
+    const readBackOf = (module: string, job: CatalogJob, args?: readonly string[], telegram?: Telegram | null) => {
+        const terms = actuationTerms(job, decisionFor(module, job, catalog?.group, args), telegram, module);
+        // What else it sends to another module's address (D1), from its own frames.
+        const others = terms.others ?? [];
         const hold = operationFor(job).kind === 'hold' && !!operationFor(job).stopJob;
         const part = partName(module, job, args, input.workflows);
         const seconds = hold ? terms.timeoutS : null;
@@ -417,7 +419,10 @@ export function useMonitoringFacade(input: {
                 (seconds ? `${seconds} 秒動かします。` : '一度動かします。') +
                 `停車中、電圧 ${MIN_RUN_VOLTAGE} V 以上が前提です` +
                 (terms.engine === 'off' ? '（エンジン停止）' : terms.engine === 'run' ? '（エンジン始動）' : '') +
-                '。いいですか？',
+                '。' +
+                others.map((o) => `${o.part.ja}（0x${o.address.toString(16).toUpperCase().padStart(2, '0')}）にも ${o.frames.length} 通送ります。`).join('') +
+                'いいですか？',
+            ...(others.length ? { alsoTo: others.map((o) => ({ address: `0x${o.address.toString(16).padStart(2, '0')}`, part: o.part.en, partJa: o.part.ja, onlyIfIdentSays: o.modules, frames: o.frames })) } : {}),
         };
     };
 
@@ -633,7 +638,7 @@ export function useMonitoringFacade(input: {
                         ...(runWith(module, j) ? { runWith: runWith(module, j) } : {}),
                         ledger: rec ? { status: rec.status, observations: rec.observations ?? 0, practiced: rec.practiced ?? 0 } : null,
                         ...(named.length ? { parts: named } : {}),
-                        ...(drives && module === ecuId ? { readBack: readBackOf(module, j as CatalogJob) } : {}),
+                        ...(drives && module === ecuId ? { readBack: readBackOf(module, j as CatalogJob, undefined, bestTelegram(table, j.id)) } : {}),
                     };
                 });
             // SMG II's procedures are not SGBD jobs (one job, TESTPRG_STARTEN, with a program number):
@@ -777,7 +782,7 @@ export function useMonitoringFacade(input: {
             if (v.actuation)
                 return {
                     ...refusal('route', `${job.id} is read by its name, but its frame does not carry a read control byte: it goes parked, read back first, after the owner's OK.`, 'Read back what it sends, wait for the OK, then monitoring_actuate.'),
-                    readBack: readBackOf(module, job, values),
+                    readBack: readBackOf(module, job, values, telegram),
                 };
             const r = await link.runRead(job.id, v.telegram.hex, v.requires, undefined, readFramesOf(v));
             if (!r) {
@@ -852,7 +857,7 @@ export function useMonitoringFacade(input: {
                 group: catalog?.group,
                 ...(choice ? { args, agreed: choice.start } : {}),
             });
-            if (!v.allowed) return { ...gateRefusal(v.reason), refused: v.reason, readBack: readBackOf(module, job, args) };
+            if (!v.allowed) return { ...gateRefusal(v.reason), refused: v.reason, readBack: readBackOf(module, job, args, choice ? telegramOfAgreed(choice.start) : bestTelegram(telegrams, job.id)) };
             if (!v.actuation) return refusal('route', `${job.id} reads; it is read with the read tools (monitoring_read and the rest), not started.`, `monitoring_read ${job.id}.`);
             // Everything the app decides has passed: the job's row is put on the screen with its set, so
             // the owner sees it measured and started there — or, if the car refuses at the wire, why.
@@ -900,6 +905,7 @@ export function useMonitoringFacade(input: {
                 stopsByItselfAfterS: r.timeoutS,
                 ownerSaid,
                 reason: null,
+                ...(v.actuation.others?.length ? { alsoSentTo: v.actuation.others.map((o) => ({ address: `0x${o.address.toString(16).padStart(2, '0')}`, part: o.part.en, partJa: o.part.ja })) } : {}),
                 ...(r.armed
                     ? { say: `${part.ja}を動かしました。${r.timeoutS} 秒で止まります。` }
                     : { say: `${part.ja}に一度送りました。モジュールが答え、自分で終えます。`, note: 'Sent once: the job ends by itself in the module (its SGBD gives no stop), so nothing stays on and there is no STOP.' }),

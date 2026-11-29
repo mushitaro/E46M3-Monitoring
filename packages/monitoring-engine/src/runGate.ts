@@ -69,6 +69,7 @@
  * `clearFaultsCommand`.
  */
 
+import { otherAddressFor } from './otherAddress.ts';
 import { Ds2Control } from '@tsunagi/ds2-core';
 import type { CatalogJob } from './ecuCatalog.ts';
 import { mayReadWhileMoving, withdrawn, type Ledger } from './ledger.ts';
@@ -306,6 +307,17 @@ export interface ActuationTerms {
     stopJob: string | null;
     /** A read by its name whose frame is not a read: its place is provisional, so it goes as a drive does. */
     provisional?: true;
+    /** What it sends to other modules' addresses (D1), read back before it runs. */
+    others?: OtherSends[];
+}
+
+/** Frames a job sends to another module's address (otherAddress, D1). */
+export interface OtherSends {
+    address: number;
+    part: { ja: string; en: string };
+    /** The modules whose IDENT there lets them go. */
+    modules: readonly string[];
+    frames: string[];
 }
 
 export type RunVerdict =
@@ -577,7 +589,28 @@ function framesOnlyRead(job: CatalogJob, telegram: Telegram | null, ctx: RunCont
 /** Every frame reads on the module (its own job's access frames allowed before them), and one at least reads. */
 function readsOnly(telegram: Telegram, moduleId: string): boolean {
     const frames = (telegram.sequence && telegram.sequence.length > 1 ? telegram.sequence : [telegram.hex]).map(telegramBytes);
-    return frames.length > 0 && frames.every((b) => !!b && frameReadsInJob(b, moduleId)) && frames.some((b) => !!b && frameReads(b, moduleId));
+    return frames.length > 0 && frames.every((b) => !!b && frameReadsInJob(b, readerOf(b, moduleId))) && frames.some((b) => !!b && frameReads(b, readerOf(b, moduleId)));
+}
+
+/**
+ * The module whose own SGBD reads a frame's command byte: the sender's, or for a frame to another
+ * module's address (otherAddress, D1) the module that answers there.
+ */
+export function readerOf(bytes: Uint8Array, moduleId: string): string {
+    return otherAddressFor(moduleId, bytes[0])?.expect[0] ?? moduleId;
+}
+
+/** What a job's frames send to other modules' addresses (D1), for the read-back: by address, in order. */
+export function othersOf(telegram: Telegram, moduleId: string): OtherSends[] {
+    const out: OtherSends[] = [];
+    for (const hex of telegram.sequence && telegram.sequence.length > 1 ? telegram.sequence : [telegram.hex]) {
+        const b = telegramBytes(hex);
+        const o = b ? otherAddressFor(moduleId, b[0]) : null;
+        if (!b || !o) continue;
+        const at = out.find((x) => x.address === o.address) ?? out[out.push({ address: o.address, part: o.part, modules: o.expect, frames: [] }) - 1];
+        at.frames.push(hex);
+    }
+    return out;
 }
 
 /**
@@ -603,11 +636,13 @@ function mayDrive(job: CatalogJob, telegram: Telegram | null, ledger: Ledger, ct
     if (withdrawn(ledger, id) || withdrawn(ledger, runId)) return { allowed: false, reason: 'run_block_revoked' };
     // A job whose own SGBD asks for the car stationary goes parked whatever is decided
     // (OWNER_RULES.sgbdStationaryWins): measured again at the wire before it is sent.
-    return { allowed: true, telegram, control: frameCommand(bytes).command, requires: 'parked', actuation: actuationTerms(job, decision), ...(job.args.length ? { args: [...(ctx.args ?? [])] } : {}) };
+    return { allowed: true, telegram, control: frameCommand(bytes).command, requires: 'parked', actuation: actuationTerms(job, decision, telegram, ctx.moduleId), ...(job.args.length ? { args: [...(ctx.args ?? [])] } : {}) };
 }
 
 /** The terms a job that drives something runs on: its decision, and its own SGBD's engine state, limit and stop. */
-export function actuationTerms(job: CatalogJob, decision: { nature: Nature; who: PolicyWho }): ActuationTerms {
+/** The terms a job that drives something runs under; with its telegram, what it sends to other modules' addresses (D1). */
+export function actuationTerms(job: CatalogJob, decision: { nature: Nature; who: PolicyWho }, telegram?: Telegram | null, moduleId?: string): ActuationTerms {
+    const others = telegram && moduleId ? othersOf(telegram, moduleId) : [];
     const engine = job.preconditions.includes('engine_off') ? 'off' : job.preconditions.includes('engine_running') ? 'run' : null;
     // The ECU's own time-out first (SMG II: "Steuergeraete-Timeout: 10s"): the app stops a hold when the
     // module itself would drop it unattended, not at the longest it can be held by keeping diagnosis up
@@ -621,6 +656,7 @@ export function actuationTerms(job: CatalogJob, decision: { nature: Nature; who:
         timeoutS: typeof sgbdTimeout === 'number' && sgbdTimeout > 0 ? sgbdTimeout : DEFAULT_RUN_TIMEOUT_S,
         stopJob: job.op?.stopJob ?? null,
         ...(isReadNature(decision.nature) ? { provisional: true as const } : {}),
+        ...(others.length ? { others } : {}),
     };
 }
 

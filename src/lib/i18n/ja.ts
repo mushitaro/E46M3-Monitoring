@@ -198,6 +198,7 @@ export const ja: Localised = {
     gate_needs: '前提（すべて確認）',
     gate_stopsAfter: (s) => `${s} 秒で自動的に止まります。STOP でいつでも止められます。`,
     gate_once: '一度だけ送ります。ECU が自分で終えます。',
+    gate_alsoTo: (part, address, n) => `${part}（${address}）にも ${n} 通送ります。そのアドレスが${part}だと答えたときだけです。`,
     gate_onPress: (start) => (start ? '押すと、車速・電圧・エンジンの状態を測ってから送ります。' : '押すと、車速・電圧・エンジンの状態を測ってから一度送ります。'),
     credits_title: 'このアプリが載っているもの',
     credits_lede:

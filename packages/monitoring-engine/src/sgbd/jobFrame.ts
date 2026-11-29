@@ -26,7 +26,7 @@ export function hasJobCode(table: SgbdResultsTable | null, jobId: string): boole
 }
 
 /** The frame the job builds for these values, from a loaded table. Pure. */
-export function jobFrameFrom(table: SgbdResultsTable | null, address: number, jobId: string, args: readonly string[]): JobFrame {
+export function jobFrameFrom(table: SgbdResultsTable | null, address: number, jobId: string, args: readonly string[], also?: ReadonlySet<number>): JobFrame {
     const entry = table?.jobs[jobId];
     if (!table || !entry) return { ok: false, why: `the code of ${jobId} is not carried` };
     const job: SgbdJobCode = { code: fromBase64(entry.code), base: entry.base };
@@ -38,7 +38,7 @@ export function jobFrameFrom(table: SgbdResultsTable | null, address: number, jo
     }
     const req = run.request;
     if (!req) return { ok: false, why: run.stopped ? `the job stopped before sending: ${run.stopped.reason}` : 'the job sent nothing' };
-    const f = finishFrame(req, address);
+    const f = finishFrame(req, address, also);
     return run.usedClock ? { ...f, usedClock: true } : f;
 }
 
@@ -62,14 +62,16 @@ export function initialShm(table: SgbdResultsTable | null): Map<string, Uint8Arr
 /**
  * A frame as the interface sends it: the job's bytes and the XOR checksum the interface appends. DS2
  * counts every byte in its second; KWP on DS2 (the DSC MK60: `B8 <target> F1 <LL> …`, ../kwpOnDs2)
- * counts the data in its fourth. Either way it must be to this module and its length must be its own.
+ * counts the data in its fourth. Either way it must be to this module (or to an address `also` lists) and
+ * its length must be its own.
  */
-export function finishFrame(req: Uint8Array, address: number): JobFrame {
-    if (req.length < 3 || req[0] !== address) return { ok: false, why: `the job would send ${hexOf(req)}, not to this module` };
+export function finishFrame(req: Uint8Array, address: number, also?: ReadonlySet<number>): JobFrame {
+    // `also`: another module's address this module's own jobs send to (../otherAddress, D1).
+    if (req.length < 3 || (req[0] !== address && !also?.has(req[0]))) return { ok: false, why: `the job would send ${hexOf(req)}, not to this module` };
     const bytes = new Uint8Array(req.length + 1);
     bytes.set(req);
     bytes[req.length] = req.reduce((x, b) => x ^ b, 0);
-    const kwp = address === 0xb8;
+    const kwp = req[0] === 0xb8;
     const whole = kwp ? (bytes.length >= 5 ? bytes[3] + 5 : -1) : bytes[1];
     if (whole !== bytes.length) return { ok: false, why: `the job built ${hexOf(bytes)}, whose length byte is not its length` };
     return { ok: true, hex: hexOf(bytes), bytes };

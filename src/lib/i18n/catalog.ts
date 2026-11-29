@@ -207,6 +207,8 @@ export interface Localised {
     gate_needs: string;
     gate_stopsAfter: (s: number) => string;
     gate_once: string;
+    /** What else the job sends to another module's address (D1): the part, the address, how many frames. */
+    gate_alsoTo: (part: string, address: string, frames: number) => string;
     gate_onPress: (start: boolean) => string;
     /** The credits dialog. Reachable always; never inside the disclaimer. */
     credits_title: string;

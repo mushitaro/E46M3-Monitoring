@@ -72,7 +72,7 @@
 import { Ds2Control } from '@tsunagi/ds2-core';
 import type { CatalogJob } from './ecuCatalog.ts';
 import { mayReadWhileMoving, withdrawn, type Ledger } from './ledger.ts';
-import { DEFAULT_RUN_TIMEOUT_S, OWNER_DECISION, decisionFor, isReadNature, type Nature, type PolicyWho } from './policy.ts';
+import { DEFAULT_RUN_TIMEOUT_S, OWNER_DECISION, decisionFor, isReadNature, natureOf, type Nature, type PolicyWho } from './policy.ts';
 import { isAgreedFor, runName, type AgreedFrame } from './sgbd/agreedFrame.ts';
 import { telegramIsCertain, type Telegram } from './telegrams.ts';
 import type { Motion } from './vehicleState.ts';
@@ -144,9 +144,97 @@ export function mayJobSend(moduleId: string, address: number, frame: Uint8Array)
     return { ok: true, control, payload: frame.slice(3) };
 }
 
-/** A read on this module: in the common list, or in the module's own. */
+/** A read on this module: in the common list, in the module's own, or what its own SGBD reads with. */
 export function isReadOnlyControl(control: number, moduleId: string): boolean {
-    return READ_ONLY_CONTROLS.has(control) || (MODULE_READ_ONLY_CONTROLS[moduleId]?.has(control) ?? false);
+    return READ_ONLY_CONTROLS.has(control) || (MODULE_READ_ONLY_CONTROLS[moduleId]?.has(control) ?? false) || (learned.get(moduleId)?.has(control) ?? false);
+}
+
+/**
+ * DS2 control bytes that change something on every module that uses them, by the convention every
+ * E46 SGBD follows: 0x05 and 0x43 clear the fault memory, 0x07 and 0x6c write memory, 0x0c drives an
+ * output, 0x32, 0x33 and 0x60 start and stop a routine. A module's own SGBD can never make one of these
+ * a read (`ownReadControls`).
+ */
+export const NON_READ_CONTROLS: ReadonlySet<number> = new Set([0x05, 0x07, 0x0c, 0x32, 0x33, 0x43, 0x60, 0x6c]);
+
+/**
+ * DS2 control bytes that change the diagnostic session rather than read: 0x90 and 0x91 (a login, a
+ * speed or mode for the session), 0x9e (keep diagnosis up) and 0x9f (end it). Never learned as reads,
+ * whoever sends them; the airbag's own login goes inside its own read jobs only
+ * (MODULE_JOB_ACCESS_CONTROLS).
+ */
+export const SESSION_CONTROLS: ReadonlySet<number> = new Set([0x90, 0x91, 0x9e, 0x9f]);
+
+/**
+ * The control bytes a module's own SGBD reads with, beyond the common list (運営者の計画 2026-11-29、
+ * 穴 3: the gate refused a module's own read bytes, 0x0e, 0x1b, 0x08 …, so its reads went parked).
+ *
+ * A control byte means what the module's own SGBD makes it mean (MODULE_READ_ONLY_CONTROLS). Here the
+ * SGBD says it by use: a byte is a read on this module when at least one of its jobs sends it and every
+ * job of the module that sends it — in any frame EdiabasLib sent for it, or the offline scrape found in
+ * its code, to any address — is a read by its name and class (`natureOf`), or sends it only in a frame
+ * one of the module's reads sends too (the read a write does first). One job that writes, drives, sets
+ * up or clears with it in a frame of its own, and it is not. A byte in NON_READ_CONTROLS or
+ * SESSION_CONTROLS never comes in. KWP-shaped frames are read by
+ * their service (KWP_READ_ONLY_SERVICES), never learned.
+ */
+export function ownReadControls(
+    moduleId: string,
+    jobs: readonly Pick<CatalogJob, 'id' | 'class'>[],
+    group: string | undefined,
+    frames: Iterable<readonly [jobId: string, hex: string]>,
+): number[] {
+    const nature = new Map(jobs.map((j) => [j.id, natureOf(moduleId, j, group)]));
+    const isRead = (jobId: string) => {
+        const n = nature.get(jobId);
+        return n !== undefined && isReadNature(n);
+    };
+    const all = [...frames].map(([jobId, hex]) => ({ jobId, hex: hex.trim().toLowerCase().replace(/\s+/g, ' '), b: telegramBytes(hex) }));
+    // The frames the module's reads send. A job that writes often reads first, with the same frame
+    // (C_FG_AUFTRAG reads the stamp its read job reads, then writes it with 0x0f): that frame is the read.
+    const readFrames = new Set(all.filter((f) => isRead(f.jobId)).map((f) => f.hex));
+    const ok = new Map<number, boolean>();
+    for (const { jobId, hex, b } of all) {
+        if (!b || frameCommand(b).kwp) continue;
+        const c = b[2];
+        if (READ_ONLY_CONTROLS.has(c) || NON_READ_CONTROLS.has(c) || SESSION_CONTROLS.has(c) || MODULE_JOB_ACCESS_CONTROLS[moduleId]?.has(c)) continue;
+        ok.set(c, (ok.get(c) ?? true) && (isRead(jobId) || readFrames.has(hex)));
+    }
+    return [...ok].filter(([, v]) => v).map(([c]) => c).sort((a, b) => a - b);
+}
+
+/** Every frame a module's jobs send: the offline scrape's, and EdiabasLib's for each set of values tried. */
+export function framesOfModule(moduleId: string, scraped: Readonly<Record<string, readonly { hex: string; sequence?: readonly string[] }[]>> | null, oracle: { jobs: Readonly<Record<string, { cases: readonly { sends: readonly string[] }[] }>> } | null): [string, string][] {
+    const out: [string, string][] = [];
+    for (const [jobId, list] of Object.entries(scraped ?? {})) for (const t of list) for (const h of [t.hex, ...(t.sequence ?? [])]) if (h) out.push([jobId, h]);
+    const prefix = `${moduleId}:`;
+    for (const [k, e] of Object.entries(oracle?.jobs ?? {})) {
+        if (!k.startsWith(prefix)) continue;
+        for (const c of e.cases) for (const h of c.sends) out.push([k.slice(prefix.length), h]);
+    }
+    return out;
+}
+
+const learned = new Map<string, ReadonlySet<number>>();
+
+/** What the module's own SGBD reads with (`ownReadControls`), for the gate and the link alike. */
+export function learnReadControls(moduleId: string, controls: readonly number[]): void {
+    learned.set(moduleId, new Set(controls.filter((c) => !NON_READ_CONTROLS.has(c) && !SESSION_CONTROLS.has(c) && !READ_ONLY_CONTROLS.has(c))));
+}
+
+/** The bytes learned for a module (for the screen and the tests). */
+export function learnedReadControls(moduleId: string): readonly number[] {
+    return [...(learned.get(moduleId) ?? [])];
+}
+
+/**
+ * A frame a module's own read job may carry: a read on that module, or one of the access frames its own
+ * job sends first (MODULE_JOB_ACCESS_CONTROLS: the airbag's login), as INPA's read does.
+ */
+export function frameReadsInJob(bytes: Uint8Array, moduleId: string): boolean {
+    if (frameReads(bytes, moduleId)) return true;
+    const { kwp, command } = frameCommand(bytes);
+    return !kwp && (MODULE_JOB_ACCESS_CONTROLS[moduleId]?.has(command) ?? false);
 }
 
 /**
@@ -419,7 +507,11 @@ export function mayRun(
         if (decision.how === 'show') return { allowed: false, reason: 'run_block_policyShow' };
         return { allowed: true, telegram, control: -1, requires: 'none', local: true };
     }
-    if (!isReadNature(decision.nature)) return mayDrive(job, telegram, ledger, ctx, decision);
+    // A job its name files with the things that drive (a check, a simulation, a setup) whose every frame
+    // reads: its place is provisional (運営者の計画 2026-11-29、仮の置き場: 「分類が仮の行は、読む電文なら
+    // 走行中も」). The frames are what the car receives, so it goes as a read, while moving too.
+    const readByName = isReadNature(decision.nature);
+    if (!readByName && !framesOnlyRead(job, telegram, ctx, decision.nature)) return mayDrive(job, telegram, ledger, ctx, decision);
 
     // PRACTICE is NOT a reason to refuse.
     //
@@ -452,7 +544,7 @@ export function mayRun(
     // asked with 0x2B, a manufacturer's data block): its classification is provisional (運営者の計画
     // 2026-11-29、仮の置き場). It goes the most careful way the table has: parked, read back, the yes on the
     // screen or in words, with its permit, as a job that drives something goes.
-    if (!frames.every((b) => frameReads(b!, ctx.moduleId))) return mayDrive(job, telegram, ledger, ctx, decision);
+    if (!readsOnly(telegram, ctx.moduleId)) return mayDrive(job, telegram, ledger, ctx, decision);
 
     // A withdrawal applies to reads too. The ledger used to be consulted only for non-reads, so a
     // kill list could not stop a read whose frame turned out to be wrong.
@@ -463,9 +555,29 @@ export function mayRun(
     // goes only to a car measured stationary, and a car measured moving is refused here so the
     // screen can say so. Unknown is left to the preflight at the wire.
     const args = job.args.length ? { args: [...(ctx.args ?? [])] } : {};
-    if (decision.when === 'moving' || mayReadWhileMoving(ledger, id)) return { allowed: true, telegram, control, requires: 'none', ...args };
+    if (decision.when === 'moving' || !readByName || mayReadWhileMoving(ledger, id)) return { allowed: true, telegram, control, requires: 'none', ...args };
     if (ctx.motion === 'moving') return { allowed: false, reason: 'run_block_moving' };
     return { allowed: true, telegram, control, requires: 'parked', ...args };
+}
+
+/** Whether every frame a job would send, as its own code and EdiabasLib build it, reads on its module. */
+/**
+ * Whether a job filed with the things that drive sends only reads, as its own code and EdiabasLib build
+ * it, for a run that went through (`endedOkay`: one that stopped on an unmet condition, a pedal not
+ * pressed, sent only what it checks first). A clear is a clear whatever it found to clear: never this.
+ */
+function framesOnlyRead(job: CatalogJob, telegram: Telegram | null, ctx: RunContext, nature: Nature): boolean {
+    if (nature === 'c_clear' || !telegramIsCertain(telegram) || telegram.local) return false;
+    const endedOkay = job.args.length > 0 ? !!ctx.agreed?.endedOkay : !!telegram.endedOkay;
+    if (!endedOkay) return false;
+    if (job.args.length > 0 && !isAgreedFor(ctx.agreed, ctx.moduleId, job.id, ctx.args, telegram.hex)) return false;
+    return readsOnly(telegram, ctx.moduleId);
+}
+
+/** Every frame reads on the module (its own job's access frames allowed before them), and one at least reads. */
+function readsOnly(telegram: Telegram, moduleId: string): boolean {
+    const frames = (telegram.sequence && telegram.sequence.length > 1 ? telegram.sequence : [telegram.hex]).map(telegramBytes);
+    return frames.length > 0 && frames.every((b) => !!b && frameReadsInJob(b, moduleId)) && frames.some((b) => !!b && frameReads(b, moduleId));
 }
 
 /**

@@ -9,7 +9,7 @@
  */
 import { loadEcuIndex } from './ecuCatalog.ts';
 import { moduleProtocol } from './moduleProtocol.ts';
-import { loadTelegrams } from './telegrams.ts';
+import { loadProtocolTelegrams } from './telegrams.ts';
 import { identAddresses, loadVariantRules, NO_RULES, type VariantRules } from './variants.ts';
 
 export interface Identity {
@@ -23,7 +23,7 @@ export const EMPTY_IDENTITY: Identity = { rules: NO_RULES, modules: [], identOk:
 export async function loadIdentity(): Promise<Identity> {
     try {
         const [rules, index] = await Promise.all([loadVariantRules(), loadEcuIndex()]);
-        const protocols = await Promise.all(index.modules.map(async (m) => moduleProtocol(m.id, m.address, await loadTelegrams(m.id))));
+        const protocols = await Promise.all(index.modules.map(async (m) => moduleProtocol(m.id, m.address, await loadProtocolTelegrams(m.id))));
         return {
             rules,
             modules: index.modules.map((m) => ({ id: m.id, sgbd: m.sgbd, address: m.address, group: m.group })),

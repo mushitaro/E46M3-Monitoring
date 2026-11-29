@@ -14,7 +14,7 @@
 |---|---|---|---|---|---|
 | 識別と故障メモリを読む | 走行中も | 実行 | AI も | できる（走行中も） | `monitoring_faults`、`monitoring_scan`、`monitoring_probe` |
 | 状態の値を読む | 走行中も | 実行 | AI も | できる（走行中も） | `monitoring_probe`、`monitoring_log_channels`、`monitoring_start_log` |
-| 読取（書き込み側に分けられていたもの） | 停車中だけ | 実行 | AI も | できる（停車中） | `monitoring_probe` |
+| 読取（書き込み側に分けられていたもの） | 走行中も | 実行 | AI も | できる（走行中も） | `monitoring_probe` |
 | メーター・警告灯・チャイム・表示を点ける | 停車中だけ | 実行 | AI も | できる（停車中、読み返して「いいよ」のあと） | `monitoring_actuate` |
 | オーディオ・ナビを操作する | 停車中だけ | 実行 | AI も | できる（停車中、読み返して「いいよ」のあと） | `monitoring_actuate` |
 | 快適装備を動かす | 停車中だけ | 実行 | AI も | できる（停車中、読み返して「いいよ」のあと） | `monitoring_actuate` |

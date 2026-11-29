@@ -48,8 +48,18 @@ import { capabilitiesNow } from './capabilities';
  * module's SGBD code ships (lib/sgbd/results). What went on the wire is what the assistant reasons
  * from; a count of outcomes alone could not say which frame a module refused.
  */
+/**
+ * The last `n` exchanges of a run, and the last of every step that is not among them: a step whose read
+ * sends many frames (SMG II's own FS_LESEN sends 16) must not push the other steps' answers out of view.
+ * In the order they happened.
+ */
 function recentExchanges(xs: readonly ProbeExchange[], n = 12) {
-    return xs.slice(-n).map((x) => ({
+    const keep = new Set<number>();
+    for (let i = Math.max(0, xs.length - n); i < xs.length; i++) keep.add(i);
+    const lastOfStep = new Map<number, number>();
+    xs.forEach((x, i) => lastOfStep.set(x.step, i));
+    for (const i of lastOfStep.values()) keep.add(i);
+    return [...keep].sort((a, b) => a - b).map((i) => xs[i]).map((x) => ({
         t: Math.round(x.t * 10) / 10,
         step: x.step,
         module: x.module,

@@ -79,8 +79,8 @@ MSS54 の表と解読は `packages/ds2-mss54`。エンジンはこの二つに�
 | React（`/react`） | `useLinkSession({ target, onFailure?, onObserved?, onRead? })` → `{ session, snapshot }` |
 | 非公開データ | `configureEcuData`、`readEcuData`、`fetchEcuDataFromPage`、型 `EcuDataLoader`・`EcuDataResponse` |
 | カタログ | `loadEcuIndex`、`loadEcuCatalog`、`label`・`text`・`description`、`jobIndex`、`jobRiskOf`、`verdictFor`、`facetCounts`、`humanName` |
-| 電文 | `loadTelegrams`、`bestTelegram`、`moduleProtocol`、`noProtocol`、`hasIdent`、`hasFaultRead`、`mayTryFaultRead`、`kwpFrameOf`、`kwpExchange`、`parseDtcsByStatus` |
-| 送るかの判断 | `mayRun`、`mayRunProtocolRead`、`mayJobSend`、`telegramBytes`、`clearFaultsCommand`、`READ_ONLY_CONTROLS`、`isReadOnlyControl`、`mayActuate`、`whyNotSendable`、`permitFor`、`stopPermit`、`permitCovers`、`actuationTerms` |
+| 電文 | `loadTelegrams`、`loadProtocolTelegrams`、`bestTelegram`、`moduleProtocol`、`protocolJobs`、`noProtocol`、`hasIdent`、`hasFaultRead`、`mayTryFaultRead`、`kwpFrameOf`、`kwpExchange`、`parseDtcsByStatus` |
+| 送るかの判断 | `mayRun`、`mayRunProtocolRead`、`mayJobSend`、`telegramBytes`、`clearFaultsCommand`、`READ_ONLY_CONTROLS`、`isReadOnlyControl`、`ownReadControls`、`learnReadControls`、`frameReadsInJob`、`mayActuate`、`whyNotSendable`、`permitFor`、`stopPermit`、`permitCovers`、`actuationTerms` |
 | 運営者の決定 | `OWNER_DECISION`、`OWNER_RULES`、`natureOf`、`decisionFor`、`isReadNature`、`NATURES`、`MIN_RUN_VOLTAGE`、`DEFAULT_RUN_TIMEOUT_S` |
 | 能力の答えと断り（2026-11-27、GREN BLUE の頼み 2-1・2-2） | `moduleRoster`・型 `ModuleCapability`（`chosenBy`：`ident`・`profile-default`・`owner`・`ident-only`）、`ownerRules({ stopTool, wordsArg })`、`assistantMay`・`assistantLine`・`assistantLineJa`・`ownerTable(toolsFor)`、`stopList`・`refusalKinds`、`refusal`・型 `Refusal`・`RefusalKind`。道具の名前は持たず、使う側が渡す（WORKS は `monitoring_*`、SUITE は `maintenance_*`）。WORKS の `monitoring_capabilities` と `docs/CAPABILITIES.md` はこれで組む |
 | SGBD のジョブ | `loadSgbdResults`、`runSgbdJob`、`decodeRead`、`decodeFaultRead`（ジョブのコードで故障の答えを読む）、`readFaultsByJob`、`hasFaultJob`、`moduleLogReads`・`moduleChannels`・`moduleLogGate` |
@@ -112,10 +112,23 @@ MSS54 の表と解読は `packages/ds2-mss54`。エンジンはこの二つに�
 - **何も送らないジョブ（INFO の類）はアプリが答える。** EdiabasLib もジョブ自身のコードも何も送らず、エラーなく終わる
   ものは、電文が `local: true` で、門は車を測らずに開け（読む性質のものと INFO だけ）、リンクはジョブのコードを
   手元で動かして SGBD の表から答える（`answerLocally`）。INITIALISIERUNG は回線の支度なのでリンクが自分でする。
+- **電文が読む形かは、命令のバイトがそのモジュール自身の SGBD で読むものかで見る**（運営者の計画 2026-11-29、監査の穴 3）。
+  共通の読み（`READ_ONLY_CONTROLS`）のほか、そのモジュールのジョブのうちそのバイトを送るものが全部読み取りか、読み取りと同じ
+  電文でしか送らない（書き込みの前に読むもの）なら、そのモジュールでは読み（`ownReadControls`。0x0E・0x1B・0x08 など）。
+  消去・書き込み・作動・手順のバイト（`NON_READ_CONTROLS`）と、診断の開始・終了のバイト（`SESSION_CONTROLS`）は覚えない。
+  電文の表を読むとき（`withAgreedFrames` にジョブの一覧を渡す。`loadTelegrams` が渡す）に覚え、門もリンクも同じものを見る。
+- **モジュールの決まった電文（IDENT・故障読取・消去・ハートビート・メーターの AIF）は、合意した電文があればそれ、無ければ
+  そのモジュールの表の電文を完全一致で取る**（`moduleProtocol`。表の写しは `TelegramTable.scraped`）。MSS54 の FS_LESEN は
+  合意した電文が無く、専用の解読器で 04 00 と 04 01 を読む。全モジュールの決まった電文が要るところ（識別・全モジュールの読取）は
+  `loadProtocolTelegrams` で、決まった電文のジョブだけを合意する（全ジョブを組み直すと SMG II だけで数秒かかり、つなぐのが待たされる）。
 - **名前は読むのに、電文が読む形でないもの（仮の置き場）は、動かすジョブと同じ道を通る**（運営者の計画 2026-11-29）。
-  システムチェックの結果を 0x2B で問うもの、メーカーのデータを 0x08 で問うものなど。分類が仮なので、表で一番慎重な行に
-  置く：停車中に、何を送るかを読み返し、画面の確認か「いいよ」のあとで、`permitFor` の許可をつけて送る。走行中は出ない。
-  `mayRun` は `mayDrive` に回し、`actuation.provisional` が付く。AI は `monitoring_read` ではなく `monitoring_actuate` で始める。
+  分類が仮なので、表で一番慎重な行に置く：停車中に、何を送るかを読み返し、画面の確認か「いいよ」のあとで、`permitFor` の
+  許可をつけて送る。走行中は出ない。`mayRun` は `mayDrive` に回し、`actuation.provisional` が付く。AI は `monitoring_actuate` で始める。
+- **名前は動かす側でも、電文が全部読むものは読み取りとして送る（仮の置き場）。** 「分類が仮の行は、読む電文なら走行中も」。
+  EdiabasLib の模擬が最後まで走った（`OKAY`、`endedOkay`）ものだけで、条件で止まったもの（ペダルを踏んでいないなど）は
+  先に確かめる電文しか送っていないので数えない。消去は何を送っても消去。書き込み側に分けられていた読取（`r_misc`）も走行中も。
+- **VIN を返すジョブ**（その SGBD が VIN と名付ける結果を返す 74 件、`jobReturnsVin`）は、リンクが答えを伏せる：画面には VIN の
+  下 7 桁だけ、`>_`・台帳・CO-WORK・記録・e2e の報告には答えのバイトを残さない（`session.ts` の `vinJob`、`withoutVin`）。
 - 読むジョブのコードはすべて載せる（`tools/gen_sgbd_results.py` の `is_read`。書き込みの名前のものは載せない）。
   EdiabasLib の記録も読むジョブ全部を回す（`tools/sgbd/gen_job_frames.py` の `is_read`）。
 - 画面の文は使う側の言葉で書く。エンジンが返すのは英語のログと拒否の文で、そのまま人に見せる文ではない。

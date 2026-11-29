@@ -62,6 +62,17 @@ export interface ModuleProtocol {
     kwp: { ident: KwpFrame | null; faults: KwpFrame[] } | null;
 }
 
+/** The jobs whose frames moduleProtocol takes: what `loadProtocolTelegrams` agrees, and nothing else. */
+export const protocolJobs = (moduleId: string): string[] => [
+    'IDENT',
+    'FS_LESEN',
+    'FS_LOESCHEN',
+    'DIAGNOSE_AUFRECHT',
+    'DIAGNOSE_ENDE',
+    ...(CLUSTER_VIN_JOBS[moduleId] ?? []),
+    ...(CLUSTER_ODOMETER_JOBS[moduleId] ?? []),
+];
+
 const C = { IDENT: 0x00, READ_FAULTS: 0x04, CLEAR_FAULTS: 0x05, KEEP_ALIVE: 0x9e, END_SESSION: 0x9f } as const;
 
 /**
@@ -79,13 +90,17 @@ const MEASURED_KEEP_ALIVE: Readonly<Record<string, string>> = { mss54: '12 04 9e
  */
 export function moduleProtocol(moduleId: string, address: number, table: TelegramTable | null): ModuleProtocol {
     const jobs = table?.jobs ?? {};
+    const scraped = table?.scraped ?? {};
     const find = (jobNames: readonly string[], control: number, maxPayload: number): ProtocolFrame[] => {
         const out: ProtocolFrame[] = [];
         const seen = new Set<string>();
         for (const job of jobNames) {
             // Each frame the job sends, not only its first: a job that sends two (MRS's IDENT opens with
             // its own 0x90 frame, then the common IDENT) still holds the exact frame asked for.
-            for (const hex of (jobs[job] ?? []).flatMap((t) => t.sequence ?? [t.hex])) {
+            // The agreed frames where the job has them; otherwise the module's own frames as its table
+            // holds them (the MSS54's FS_LESEN has none agreed: its quick test and entries go by its own decoder).
+            const held = jobs[job]?.length ? jobs[job] : (scraped[job] ?? []);
+            for (const hex of held.flatMap((t) => t.sequence ?? [t.hex])) {
                 const t = { hex };
                 const bytes = telegramBytes(t.hex);
                 if (!bytes) continue;

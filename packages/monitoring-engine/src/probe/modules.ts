@@ -10,7 +10,7 @@
 import { jobIndex, loadEcuCatalog, text, type EcuIndex } from '../ecuCatalog.ts';
 import { moduleProtocol } from '../moduleProtocol.ts';
 import { loadSgbdResults } from '../sgbd/results.ts';
-import { bestTelegram, loadTelegrams } from '../telegrams.ts';
+import { bestTelegram, loadProtocolTelegrams, loadTelegrams } from '../telegrams.ts';
 import type { ProbeModule } from './executor.ts';
 import { modulesOf, type ProbeStep } from './plan.ts';
 import { scanTargets, type ScanTarget } from './scan.ts';
@@ -47,6 +47,6 @@ export async function loadProbeModules(steps: readonly ProbeStep[], index: EcuIn
  * with no frame, its address says it was not asked rather than disappearing from the answer.
  */
 export async function loadScanTargets(index: EcuIndex): Promise<ScanTarget[]> {
-    const protocols = await Promise.all(index.modules.map(async (m) => moduleProtocol(m.id, m.address, await loadTelegrams(m.id))));
+    const protocols = await Promise.all(index.modules.map(async (m) => moduleProtocol(m.id, m.address, await loadProtocolTelegrams(m.id))));
     return scanTargets(protocols);
 }

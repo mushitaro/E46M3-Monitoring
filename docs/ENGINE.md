@@ -235,6 +235,11 @@ m3 も GREN BLUE と同じ、土台の上の Mainstay で、特別な入口を�
  M の土台  GET /engine/data/_bundle（index.json を求められたときだけ、一分に一度まで「変わった？」）
 ```
 
+- **土台の口がまだ運ばないもの：** エンジンが読む `job-frames.oracle.json`（値を取るジョブと 2 通以上のジョブを開く）は、
+  土台の契約の `ENGINE_DATA_FILE`（`door.ts`）に無い。`scripts/outside-the-door.json` に名前があり、その間は
+  `npm run deploy -- --data-from-door` が止まる（その配信ではこのファイルが 404 になり、それが開くジョブが全部閉じるから）。
+  GREN BLUE の鍵で SUITE が読めるようにするのも同じ所で、土台が契約と束を広げ、`door.ts` を写し直したら名前を外す
+  （`src/lib/outsideTheDoor.test.ts` が、新しく口の外を読むものと、外し忘れを止める）。
 - **一つだけ GREN BLUE と違う：** 車の中で使う道具なので、ゲートの内側の端末に、版が同じ間だけ置いてよい（土台の
   `docs/design.md` §10、S5 の「写さない、残さない」の例外）。だから答えは `no-store` ではなく `private, no-cache` で、
   版（`x-m-dataset-version`）を名乗る。Service Worker は、新しい版のファイルが来たら古い版のキャッシュを消し、ゲートに

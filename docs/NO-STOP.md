@@ -88,7 +88,7 @@
   SERVICE の止めのボタン（`src/app/page.tsx`）と DSC の油圧の止め（`src/components/DscHydraulics.tsx`）が、押せない
   ボタンにこの文を出している。
 - `run_block_notVerified`（`runGate.ts` の型と i18n）：どこからも返らない理由。消す。
-- SERVICE の各行の「実車未確認」：送れるかとは関係しない（`ServicePane.tsx` の `VerifiedBadge`）が、全行に出て止めの
+- SERVICE の各行の「実車未確認」：送れるかとは関係しない（旧 `ServicePane.tsx` の `VerifiedBadge`。2026-11-29 の PR 4 で行の部品に置き換え、札は無くなった）が、全行に出て止めの
   札に見える。実車で動かした回数があるときだけ出す形にする。
 - `ledger.ts` の冒頭（「書き込みの道は無い」）、`public/guide/faults.md` の「MK60 は PROBE の手順にまだ入れられない」
   （実行器は MK60 の故障読取を持つ）。

@@ -56,6 +56,9 @@ MSS54 の表と解読は `packages/ds2-mss54`。エンジンはこの二つに�
   （`probe/sessions`・`runStore`・`boardStore`。比べはエンジンの `probe/compare`・`items`・`runStats`、盤の部品とグラフはエンジンの `probe/board`・`graph`）、CO-WORK
   （`notebook/`）、調査の委任（`investigation/share.ts`）、SYNC（`sync/` のうち `session.ts` 以外）、
   ファイルを渡す `download.ts`（文の形はエンジンの `logText.ts` を再輸出）。
+- ジョブをどのタブの行にするか（`src/lib/surface.ts` の `placeOf`）と、その行（`src/lib/rows.ts` の `rowsOf`。
+  2026-11-29）。タブは画面の言葉なのでエンジンに入れない。エンジンが言うのは性質（`natureOf`・`decisionFor`）と門の
+  答え（`mayRun`・`mayActuate`）で、GREN BLUE SUITE は同じ性質から自分の画面に置く。
 
 ### 境目を守るもの
 

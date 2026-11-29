@@ -86,15 +86,17 @@ const scenario = {
         },
         {
             check: {
-                desc: '手順は画面に置くだけ：SERVICE に選ばれ、実行はされない',
+                desc: '手順は画面に置くだけ：そのジョブの行があるタブで選ばれ、実行はされない',
                 run: async (page, st) => {
                     if (!st.job) return 'catalog に手順が無い';
                     const r = await tool(page, 'monitoring_stage', { module: 'mss54', job: st.job });
                     st.staged = r;
                     if (!r || r.staged === undefined) return JSON.stringify(r).slice(0, 300);
-                    // Put on the screen, never run: the comms log shows no actuator frame.
-                    const log = await page.evaluate(() => document.body.innerText);
-                    return /SERVICE/.test(log) ? true : 'SERVICE に出ていない';
+                    // Put on the screen, never run: its own row, selected, on the tab stage named.
+                    if (!r.tab) return `stage がタブを言わない: ${JSON.stringify(r).slice(0, 200)}`;
+                    await page.waitForTimeout(500);
+                    const on = await page.locator(`li[data-row="${st.job}"]`).count();
+                    return on > 0 ? true : `${r.tab} に ${st.job} の行が出ていない`;
                 },
             },
         },

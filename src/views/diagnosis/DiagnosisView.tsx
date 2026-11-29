@@ -7,6 +7,7 @@ import {
     DataList,
     DataRow,
     Field,
+    LABEL,
     ListControls,
     MicroLabel,
     Pane,
@@ -19,6 +20,7 @@ import type { ErrorMemoryEntry } from '@tsunagi/ds2-mss54';
 import type { RawFaultRead } from '@tsunagi/monitoring-engine';
 import { normCode } from '../../lib/faultCode';
 import { useLang } from '../../lib/i18n';
+import { JobRows, type JobRowsProps } from '../../components/JobRows';
 import { text as resolveText, type EcuProfile } from '@tsunagi/monitoring-engine';
 import { Awaiting } from '../shared/Awaiting';
 import { CountReadout } from '../shared/CountReadout';
@@ -57,9 +59,17 @@ export const DiagnosisView = memo(function DiagnosisView({
     faults,
     rawFaults,
     catalog,
-}: FaultRead & { catalog: EcuProfile | null }) {
+    jobRows,
+}: FaultRead & { catalog: EcuProfile | null; jobRows?: JobRowsProps | null }) {
     const { lang, t } = useLang();
     const [query, setQuery] = useState('');
+    // The job rows' fold: shut by default (the faults come first), open for a row chosen or placed here
+    // and while the filter looks for rows — until someone shuts it for that row or that filter.
+    const [foldOpen, setFoldOpen] = useState(false);
+    const [shutFor, setShutFor] = useState<string | null>(null);
+    const foldKey = `${jobRows?.selectedId ?? ''}|${jobRows?.filter ?? ''}`;
+    const forced = (!!jobRows?.selectedId && jobRows.rows.some((r) => r.job === jobRows.selectedId)) || !!jobRows?.filter.trim();
+    const folded = !(foldOpen || (forced && shutFor !== foldKey));
 
     // Code-keyed now. The old table was an unindexed bag of strings scraped by
     // XOR-ing the .prg and truncated at exactly 250, so a fault could be looked
@@ -92,6 +102,26 @@ export const DiagnosisView = memo(function DiagnosisView({
                         <p className="break-all font-mono text-xs text-slate-300">{ident.hex}</p>
                     </Well>
                 </Section>
+            )}
+
+            {/* The module's own jobs on DIAGNOSIS (its identity, coding and fault reads, the clear), folded
+                under the faults: the faults are what this tab is for (audit H6, canvas M2). Opened, they are
+                the same rows the assistant reads (lib/rows). The fold opens by itself for a row someone
+                chose or put here (monitoring_stage), and while the filter is on: a row looked for is shown. */}
+            {jobRows && (
+                <details
+                    data-rows-fold="diagnosis"
+                    open={!folded}
+                    onToggle={(e) => {
+                        const open = e.currentTarget.open;
+                        if (open === !folded) return;
+                        setFoldOpen(open);
+                        setShutFor(open ? null : foldKey);
+                    }}
+                >
+                    <summary className={`cursor-pointer select-none py-1 ${LABEL} text-slate-500`}>{t.rows_title.diagnosis}</summary>
+                    <JobRows tab="diagnosis" {...jobRows} />
+                </details>
             )}
 
             {/* The ECU's learned values used to be a section here, read from a

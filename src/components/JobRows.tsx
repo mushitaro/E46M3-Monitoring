@@ -1,0 +1,189 @@
+'use client';
+
+/**
+ * One tab's job rows, from `rowsOf()` (lib/rows) — the same rows the assistant reads in
+ * `monitoring_status`, under the same filter (MAIN's head), with the same count at the head of the tab.
+ *
+ * Each row is one of the four parts in ui.tsx, chosen by lib/surface. The press at the end of a row
+ * asks the page to run it (`onRun`), which asks the same gate the row's word came from: a read goes
+ * straight away, while moving too where the gate says so; anything that does something opens the
+ * confirmation with its read-back first (GateDialog). A row whose values are chosen on it (PickReadRow)
+ * offers only the sets its own SGBD code and EdiabasLib build alike (lib/agreedChoices).
+ */
+import { useEffect, useMemo, useState } from 'react';
+import { humanName, type EcuProfile } from '@tsunagi/monitoring-engine';
+import { useLang } from '../lib/i18n';
+import { loadChoices, type AgreedChoice } from '../lib/agreedChoices';
+import type { JobRow } from '../lib/rows';
+import type { JobTab } from '../lib/surface';
+import { DataList, LABEL, OutputRow, PickReadRow, Pill, SearchInput, Section, StepRow, TextButton, ValueRow } from './ui';
+import { ReasonTag } from '../views/shared/RunReason';
+
+/** What a row last read, as the screen shows it: its first value, or how many bytes came back. */
+export interface RowValue {
+    text: string;
+    at: number;
+}
+
+/** What a tab hands its JobRows: everything but which tab it is (page.tsx `rowProps`). */
+export type JobRowsProps = Omit<Parameters<typeof JobRows>[0], 'tab' | 'title'>;
+
+export function JobRows({
+    tab,
+    profile,
+    rows,
+    total,
+    filter,
+    values,
+    selectedId,
+    onSelect,
+    onRun,
+    busy = false,
+    title,
+}: {
+    tab: JobTab;
+    profile: EcuProfile;
+    /** This tab's rows under the filter (lib/rows `rowsOn`). */
+    rows: readonly JobRow[];
+    /** This tab's rows without the filter: the head says shown of total. */
+    total: number;
+    filter: string;
+    values: ReadonlyMap<string, RowValue>;
+    selectedId: string | null;
+    onSelect: (job: string) => void;
+    onRun: (job: string, choice?: AgreedChoice) => void;
+    /** The link is busy: the presses wait. */
+    busy?: boolean;
+    title?: React.ReactNode;
+}) {
+    const { lang, t } = useLang();
+    const [choices, setChoices] = useState<ReadonlyMap<string, AgreedChoice[]>>(new Map());
+    const [chosen, setChosen] = useState<ReadonlyMap<string, number>>(new Map());
+
+    // The sets each row that takes values may read with: loaded for this tab's rows only.
+    const pickJobs = useMemo(() => rows.filter((r) => r.part === 'pick').map((r) => r.job), [rows]);
+    const pickKey = pickJobs.join(',');
+    useEffect(() => {
+        if (!pickJobs.length) return;
+        let live = true;
+        void Promise.all(
+            pickJobs.map(async (id) => {
+                const job = profile.jobs.find((j) => j.id === id);
+                return [id, job ? await loadChoices(profile.id, profile.address, job, profile.jobs).catch(() => []) : []] as const;
+            }),
+        ).then((list) => {
+            if (live) setChoices(new Map(list.filter(([, c]) => c.length > 0)));
+        });
+        return () => {
+            live = false;
+        };
+        // eslint-disable-next-line react-hooks/exhaustive-deps -- keyed by the jobs' names
+    }, [pickKey, profile.id, profile.address, profile.jobs]);
+
+    const when = (r: JobRow) =>
+        r.when === 'refused' && r.reason ? (
+            <ReasonTag reason={r.reason} />
+        ) : (
+            <span className={`${LABEL} ${r.when === 'moving' ? 'text-blue-400' : 'text-slate-500'}`}>{t.row_when[r.when as 'moving' | 'parked' | 'choose']}</span>
+        );
+    const risk = (r: JobRow) => (r.risk === 'high' ? <Pill tone="danger">{t.risk_label.high}</Pill> : r.risk === 'medium' ? <Pill tone="caution">{t.risk_label.medium}</Pill> : null);
+
+    return (
+        <Section title={title ?? t.rows_title[tab]} note={t.rows_count(rows.length, total)}>
+            {rows.length === 0 ? (
+                <p className="py-2 text-[11px] text-slate-500">{filter.trim() && total > 0 ? t.rows_noneFiltered(filter.trim()) : t.rows_none}</p>
+            ) : (
+                <DataList>
+                    {rows.map((r) => {
+                        const name = humanName(lang === 'en' ? r.name.en : r.name.ja);
+                        const value = values.get(r.job);
+                        const shown = value ? <span title={t.row_readAt(new Date(value.at).toLocaleTimeString())}>{value.text}</span> : undefined;
+                        const base = {
+                            job: r.job,
+                            name,
+                            selected: r.job === selectedId,
+                            onSelect: () => onSelect(r.job),
+                            leading: risk(r),
+                            when: when(r),
+                        };
+                        const go = r.when === 'moving' || r.when === 'parked';
+                        if (r.part === 'pick') {
+                            const list = choices.get(r.job) ?? [];
+                            const i = chosen.get(r.job);
+                            const choice = i === undefined ? undefined : list[i];
+                            return (
+                                <PickReadRow
+                                    key={r.job}
+                                    {...base}
+                                    value={shown}
+                                    picker={
+                                        list.length ? (
+                                            <select
+                                                aria-label={t.row_pick}
+                                                value={i ?? ''}
+                                                onChange={(e) => setChosen((m) => new Map(m).set(r.job, Number(e.target.value)))}
+                                                className="max-w-[12rem] rounded bg-slate-800 px-1 py-0.5 font-mono text-[11px] text-slate-200"
+                                            >
+                                                <option value="" disabled>
+                                                    {t.row_pick}
+                                                </option>
+                                                {list.map((c, k) => (
+                                                    <option key={c.label} value={k}>
+                                                        {c.label}
+                                                    </option>
+                                                ))}
+                                            </select>
+                                        ) : (
+                                            <span className="text-[11px] text-slate-600">—</span>
+                                        )
+                                    }
+                                    action={
+                                        <TextButton disabled={busy || !choice || r.when === 'refused'} onClick={() => choice && onRun(r.job, choice)}>
+                                            {t.hub_read}
+                                        </TextButton>
+                                    }
+                                />
+                            );
+                        }
+                        if (r.part === 'value') {
+                            return <ValueRow key={r.job} {...base} value={shown} action={<TextButton disabled={busy || !go} onClick={() => onRun(r.job)}>{t.hub_read}</TextButton>} />;
+                        }
+                        if (r.part === 'output') {
+                            return <OutputRow key={r.job} {...base} action={<TextButton disabled={busy || !go} onClick={() => onRun(r.job)}>{t.op_run}</TextButton>} />;
+                        }
+                        return (
+                            <StepRow
+                                key={r.job}
+                                {...base}
+                                steps={shown}
+                                action={
+                                    <TextButton tone={r.risk === 'high' ? 'destructive' : 'primary'} disabled={busy || !go} onClick={() => onRun(r.job)}>
+                                        {t.op_run}
+                                    </TextButton>
+                                }
+                            />
+                        );
+                    })}
+                </DataList>
+            )}
+        </Section>
+    );
+}
+
+/** The filter at the head of MAIN: one box for every job tab, the assistant's filter too. */
+export function RowFilter({ value, onChange }: { value: string; onChange: (v: string) => void }) {
+    const { t } = useLang();
+    return (
+        <div className="flex items-center gap-2 border-b border-slate-800 px-3 py-1.5" role="search">
+            <label className="flex min-w-0 flex-1 items-center gap-2">
+                <span className={`shrink-0 ${LABEL} text-slate-500`}>{t.filter_label}</span>
+                <SearchInput value={value} onChange={onChange} placeholder={t.filter_placeholder} className="min-w-0 flex-1" />
+            </label>
+            {value && (
+                <TextButton tone="neutral" onClick={() => onChange('')}>
+                    {t.filter_clear}
+                </TextButton>
+            )}
+        </div>
+    );
+}

@@ -477,6 +477,32 @@ export interface Localised {
     fault_stored: string;
     /** A code its module's own table does not name. */
     fault_unnamed: string;
+    /**
+     * One fault's six questions (要望 #14, PR 5): what, present now or stored, when, under what conditions,
+     * how many times, and what its SGBD marks it with. No severity: the SGBDs hold none (D5).
+     */
+    fault_q: { what: string; state: string; when: string; conditions: string; count: string; marks: string };
+    /** A question the read does not answer. */
+    fault_unknown: string;
+    /** Present now or stored is not said by the module's SGBD. */
+    fault_notSaid: string;
+    fault_times: (n: number) => string;
+    fault_lamp: (on: boolean) => string;
+    fault_sporadic: (on: boolean) => string;
+    /** One record of the conditions a fault was stored with (F_UW_SATZ, a freeze frame). */
+    fault_record: (n: number) => string;
+    /** The records after the first, folded. */
+    fault_moreRecords: (n: number, alike: boolean) => string;
+    /** A name the catalogue has no translation for: the SGBD's German is shown. */
+    fault_untranslated: string;
+    /** The fold that holds the answer's bytes (audit K4, U10: off the main screen, kept in the record). */
+    fault_bytes: string;
+    /** What else the read reported, by the SGBD's names, folded with the bytes. */
+    fault_other: string;
+    /** How the fault was read (engine FaultVia), said beside it. */
+    fault_via: Record<'mss54-decoder' | 'sgbd-job' | 'fault-layout' | 'kwp-iso14230', string>;
+    /** The reading is not yet confirmed on a car (layout, $58 estimate). */
+    fault_unverifiedTag: string;
     door_wifi: string;
     door_datetime: string;
     board_up: string;

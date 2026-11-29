@@ -76,7 +76,9 @@ Next.js 16 / React 19 / Tailwind v4、`output: 'export'` の静的書き出し�
   表の電文の答えは、MSS54 は専用の解読器、ほかはそのモジュール自身の SGBD の故障読取のコード（`sgbd/results.ts`）で読む。
   そのコードが無いモジュール（非 M3 の DME・GS20 ほか）は、そのモジュール自身の SGBD の FS_LESEN が読む場所から読む
   （`faultLayouts.ts`、`tools/sgbd/gen_fault_layouts.py` が EDIABAS の模擬で確かめた `fault-layouts.json`）。実車未確認と
-  画面と報告が言い、生のバイトは答えとして残す。それ以外はバイトのまま。
+  画面と報告が言い、生のバイトは答えとして残す。それ以外はバイトのまま。どの読み方の故障も `packages/monitoring-engine/src/faultEntry.ts` の一つの形（何が・今か過去か・いつ・条件・何回・印）にし、
+  画面は DIAGNOSIS・ALL MODULES・MEMORY とも `src/views/shared/FaultEntries.tsx` で描き、AI には `describeFault` の同じ形で渡す。
+  重要度は作らない（SGBD が言う印だけ。運営者の決定 D5、2026-11-29）。バイトは畳むが、記録と答えからは落とさない。
 - **どのモジュールがいるかは、そのアドレスの IDENT が決める。** 一覧は E46 M3 のもので、非 M3 の E46
   では同じアドレスに別のモジュールがいる（0x12 に MS43、0x32 に GS20）。共通の IDENT（`<addr> 04 00`）の
   答えから、グループファイル（`D_00xx.grp`）と同じ選び方で SGBD を選び（`packages/monitoring-engine/src/variants.ts`、規則は

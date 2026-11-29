@@ -592,6 +592,7 @@ export function DataRow({
     codeTone = 'neutral',
     trailing,
     detail,
+    below,
 }: {
     selected?: boolean;
     onSelect?: () => void;
@@ -611,6 +612,11 @@ export function DataRow({
     trailing?: React.ReactNode;
     /** Extra lines under the row. */
     detail?: React.ReactNode;
+    /**
+     * What the row opens to, under it and outside its press: a pressable row is a button, and what opens
+     * under it may hold its own presses (a fold of bytes, a fault's own rows), which a button may not.
+     */
+    below?: React.ReactNode;
 }) {
     // No human name exists for this row — some SGBD results genuinely have no
     // comment. Promote the identifier, but keep it looking like what it is.
@@ -642,7 +648,7 @@ export function DataRow({
         </>
     );
 
-    if (!onSelect) return <li className="px-2 py-2">{body}</li>;
+    if (!onSelect) return <li className="px-2 py-2">{body}{below && <div className="mt-1 space-y-1">{below}</div>}</li>;
     return (
         <li>
             <button
@@ -655,7 +661,26 @@ export function DataRow({
             >
                 {body}
             </button>
+            {below && <div className="space-y-1 px-2 pb-2">{below}</div>}
         </li>
+    );
+}
+
+/**
+ * Something kept and folded: the bytes of an answer, the records after the first. Shut until pressed,
+ * and said what it holds, so folding it away is not hiding it (audit K4, U10: the hex is off the main
+ * screen and still on it, one press away, and in the record).
+ */
+export function Fold({ label, note, children, open }: { label: React.ReactNode; note?: React.ReactNode; children: React.ReactNode; open?: boolean }) {
+    return (
+        <details open={open} className="group">
+            <summary className={`flex cursor-pointer select-none items-baseline gap-x-2 py-1 ${LABEL} text-slate-500`}>
+                <span aria-hidden className="transition-transform group-open:rotate-90">▸</span>
+                <span className="min-w-0 flex-1">{label}</span>
+                {note !== undefined && <span className="shrink-0 normal-case tracking-normal text-slate-600">{note}</span>}
+            </summary>
+            <div className="space-y-1 pb-1 pl-4">{children}</div>
+        </details>
     );
 }
 

@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import type { ErrorMemoryEntry } from '@tsunagi/ds2-mss54';
-import type { LinkMode, LinkState } from '@tsunagi/monitoring-engine';
+import type { LinkMode, LinkState, RawFaultRead } from '@tsunagi/monitoring-engine';
 import { KEEP_MS, episodes, expired, rebaseMeta, toSavedScan, unfound, type Episode, type JournalEvent, type ScanRun } from '@tsunagi/monitoring-engine';
 import type { FailureNote, SavedSession } from '@tsunagi/monitoring-engine';
 import { journalStore, type JournalMeta } from '../../lib/sync/journalStore';
@@ -89,7 +89,7 @@ export function useJournal(input: {
         error: string | null;
         ident: { hex: string; length: number } | null;
         faults: ErrorMemoryEntry[] | null;
-        rawFaults: Array<{ request: string; response: string; source: string }> | null;
+        rawFaults: RawFaultRead[] | null;
         /** The last all-modules scan (DIAGNOSIS's ALL MODULES): kept as its codes, every module's. */
         scan: ScanRun | null;
         adaptations: unknown;

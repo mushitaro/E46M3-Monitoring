@@ -90,15 +90,17 @@ const scenario = {
                     const why = [];
                     const shown = Object.entries(JA).filter(([, ja]) => t.includes(ja)).map(([c]) => c);
                     if (shown.length < 3) why.push(`日本語の名前が出ているのは ${shown.join(', ') || 'なし'}${/Sensor-Cluster/.test(t) ? '（DSC はドイツ語のまま）' : ''}`);
-                    // The conditions each fault's own SGBD recorded with it, as the answer carries them (the DME's
-                    // freeze frames; a module's own job's values that have a unit). Each must read on the screen
-                    // with its unit. A fault whose SGBD records none (MK60's 0x18 read holds code and status only)
-                    // has none to show.
+                    // The conditions each fault's own SGBD recorded with it, as the answer carries them in the
+                    // six questions' shape (PR 5: when, and conditions record by record, the same for the DME's
+                    // freeze frames and a module's own job). The first record's must read on the screen with
+                    // their units (later records the same as the first are folded). A fault whose SGBD records
+                    // none (MK60's 0x18 read holds code and status only) has none to show.
                     const mods = st.faults?.faults?.scan?.modules ?? [];
                     const recorded = [];
+                    const asShown = (c) => `${typeof c.value === 'number' ? c.value.toLocaleString('en-US', { maximumFractionDigits: 3 }) : c.value} ${c.unit}`;
                     for (const m of mods) {
-                        for (const f of m.faults ?? []) for (const set of f.conditions ?? []) for (const c of set) if (c.unit) recorded.push(`${c.value} ${c.unit}`);
-                        for (const f of m.sgbdRead?.faults ?? []) for (const v of f.values ?? []) if (v.unit && typeof v.value === 'number') recorded.push(`${v.value} ${v.unit}`);
+                        for (const f of [...(m.faults ?? []), ...(m.sgbdRead?.faults ?? [])])
+                            for (const c of [...(f.when ?? []), ...(f.conditions ?? [])]) if (c.unit && c.record === 1) recorded.push(asShown(c));
                     }
                     if (recorded.length === 0) why.push('答えに記録した条件が一つも無い（DME の故障は回転・負荷・車速・電圧を記録する）');
                     // A value and its unit stand apart by a no-break space (ui.tsx UNIT_GAP).

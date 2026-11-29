@@ -18,7 +18,9 @@
  *     a car, and said so where it is shown (`MSS54_PRESENT_SOURCE`).
  */
 import type { ErrorMemoryEntry } from '@tsunagi/ds2-mss54';
+import { faultSourceOfScan, type FaultSource } from './faultEntry.ts';
 import { readCutShort, scanFaultCount, type ScanResult, type ScanRun } from './probe/scan.ts';
+import { isCommonIdent } from './variants.ts';
 
 /** The MSS54 type byte's "present now" bit (FARTMATRIX A7, bit 6). */
 export const MSS54_PRESENT_BIT = 0x40;
@@ -67,12 +69,25 @@ export interface SavedScanModule {
     faults: Array<{ code: string; present: boolean | null }> | null;
     /** The read stopped part of the way: the list may be short. */
     cutShort?: true;
+    /**
+     * The faults as the reading that reached them gave them (faultEntry `FaultSource`), so the viewer asks
+     * the same questions of a kept fault as of a fresh one, and names it with the catalogue it has
+     * (PR 5, 要望 #14). Absent on scans kept before it was.
+     */
+    source?: FaultSource;
+    /**
+     * The fault read's frames as sent and the bytes that came back: the answer itself, folded on the
+     * screen and kept here (audit K4). Never the common IDENT the module was chosen by, never the
+     * cluster's VIN read (which is not a result).
+     */
+    reads?: Array<{ request: string; response: string | null }>;
 }
 
 /**
  * A scan in a saved session: every module's faults, not only the module on the screen (SC02: the DSC's
- * two and the engine's one, kept before a clear). No bytes and no identity: the codes and how each
- * read went. Never the cluster's VIN read.
+ * two and the engine's one, kept before a clear): the codes and how each read went, the faults as their
+ * reading gave them, and the fault read's bytes (audit K4: the screen folds them, the record keeps them).
+ * No identity — the common IDENT a module was chosen by is left out — and never the cluster's VIN read.
  */
 export interface SavedScan {
     at: number;
@@ -86,16 +101,24 @@ export function toSavedScan(run: ScanRun): SavedScan {
         end: run.end,
         modules: run.results.map((r) => {
             const moduleId = r.variant?.moduleId ?? r.sgbdFaults?.module ?? (r.modules.length === 1 ? r.modules[0] : null);
+            const source = faultSourceOfScan(r);
+            const reads = r.exchanges
+                .filter((x) => x.response !== null && !isCommonIdent(bytesOf(x.request)))
+                .map((x) => ({ request: x.request, response: x.response }));
             return {
                 address: r.address,
                 module: moduleId,
                 outcome: r.outcome,
                 faults: scanFaultCount(r) === null ? null : codesOf(r),
                 ...(readCutShort(r) ? { cutShort: true as const } : {}),
+                ...(source ? { source } : {}),
+                ...(reads.length ? { reads } : {}),
             };
         }),
     };
 }
+
+const bytesOf = (hex: string) => Uint8Array.from(hex.trim().split(/\s+/).filter(Boolean), (x) => parseInt(x, 16));
 
 function codesOf(r: ScanResult): Array<{ code: string; present: boolean | null }> {
     if (Array.isArray(r.decoded)) {

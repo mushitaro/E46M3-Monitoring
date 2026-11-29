@@ -1,11 +1,10 @@
 'use client';
 
-import { formatErrorCode, type ErrorMemoryEntry } from '@tsunagi/ds2-mss54';
+import type { ErrorMemoryEntry } from '@tsunagi/ds2-mss54';
 import type { RawFaultRead, useDs2Link } from '@/hooks/useDs2Link';
 import type { useProbe } from '@/hooks/useProbe';
 import type { FreshFaults, TabFacade } from '@/lib/bridge/handlers';
 import { jobRiskOf, loadEcuCatalog, text as resolveText, type DecodedFault, type EcuIndex, type EcuProfile, type JobClass } from '@tsunagi/monitoring-engine';
-import { normCode } from '@/lib/faultCode';
 import { CHROME } from '@/lib/i18n/chrome';
 import { LINE_LOST_MESSAGE } from '@tsunagi/monitoring-engine';
 import { en } from '@/lib/i18n/en';
@@ -17,9 +16,9 @@ import { addEntries, listAllEntries } from '@/lib/notebook/store';
 import { getBoard, putBoard } from '@/lib/probe/boardStore';
 import { listRuns } from '@/lib/probe/runStore';
 import { probeKept } from '@/lib/probeKept';
-import { MSS54_PRESENT_SOURCE, mss54Present, mss54Sporadic, presentFromKinds, readCutShort, scanCounts, scanSummary, type ScanRun, type SgbdFault } from '@tsunagi/monitoring-engine';
-import { codeText, faultName, freezeFrameConditions } from '@/lib/faultText';
-import { isUnnamedLocation, kindsJa } from '@/lib/faultKinds';
+import { MSS54_PRESENT_SOURCE, readCutShort, scanCounts, scanSummary, type ScanRun, type SgbdFault } from '@tsunagi/monitoring-engine';
+import { describeFault } from '@/lib/faultWords';
+import { faultEntries, type KwpDtc } from '@tsunagi/monitoring-engine';
 import type { RunBlockKey } from '@tsunagi/monitoring-engine';
 import { mayRun, mayRunProtocolRead, telegramBytes } from '@tsunagi/monitoring-engine';
 import { isCommonIdent } from '@tsunagi/monitoring-engine';
@@ -99,64 +98,27 @@ const GEAR_NOTE =
     "83:gang is the DME's own calculated gear (block 83), read beside the channels once a second; a moment's gear is the last read at most 1.5 s before it (`readS` says how long), null when none was.";
 
 /**
- * MSS54 entries as the assistant reads them: the code, its name from the SGBD's own table (English, the
- * Japanese the screen shows, and the German original), whether it is there now, how often, and the
- * conditions its freeze frames recorded, with units — what the screen's ALL MODULES row opens to (U3).
+ * MSS54 entries as the assistant reads them, in the one shape every fault takes (lib/faultWords
+ * `describeFault`, engine faultEntry): what (the SGBD's German, the Japanese the screen shows, English),
+ * present now or stored, when, the conditions its freeze frames recorded with units, how many times, and
+ * what its SGBD marks it with — what the screen's six questions say (U3, 要望 #14). No severity (D5).
  */
 function describeEntries(entries: readonly ErrorMemoryEntry[], profile: EcuProfile | null) {
-    const byCode = new Map((profile?.faultText ?? []).map((f) => [normCode(f.code), f]));
-    return entries.map((f) => {
-        const code = formatErrorCode(f.errorCode);
-        const known = byCode.get(normCode(code));
-        const ja = faultName(profile, code, 'ja');
-        const present = mss54Present(f.errorType);
-        return {
-            code,
-            type: formatErrorCode(f.errorType),
-            text: known && profile ? resolveText(profile, known.text, 'en').text : null,
-            textJa: ja?.text ?? null,
-            original: ja?.original ?? null,
-            inTable: !!known,
-            present,
-            state: present ? 'present now' : 'stored, not present now',
-            stateJa: present ? '今出ている' : '記録のみ（今は出ていない）',
-            sporadic: mss54Sporadic(f.errorType),
-            presentSource: MSS54_PRESENT_SOURCE,
-            frequency: f.frequencyCounter,
-            freezeFrames: f.environmentSets.length,
-            conditions: f.environmentSets.map((s) =>
-                (freezeFrameConditions(profile, code, [s.condition1, s.condition2, s.condition3, s.condition4], 'en') ?? [])
-                    .flatMap((c) => (c ? [{ name: c.name, value: c.value, unit: c.unit ?? null }] : [])),
-            ),
-        };
-    });
+    return faultEntries({ via: 'mss54-decoder', entries: [...entries] }, profile).map((e) => ({ ...describeFault(e), presentSource: MSS54_PRESENT_SOURCE }));
 }
 
 /**
- * Entries a module's own SGBD read (FS_LESEN), as the assistant reads them: the location number and the
- * code as its catalogue spells it, the SGBD's own German, the Japanese the screen shows, whether it is
- * there now in the SGBD's own words, and those words in Japanese.
+ * Entries a module's own SGBD read (FS_LESEN), in the same shape: its conditions (`F_UWn_*`) named from its
+ * own condition table with the SGBD's name beside each (`sgbd`), its count (`F_HFK`) — never the SGBD's
+ * result list where a person's words go.
  */
 function describeSgbdFaults(faults: readonly SgbdFault[], profile: EcuProfile | null) {
-    return faults.map((f) => {
-        const ja = faultName(profile, f.code, 'ja');
-        const en = faultName(profile, f.code, 'en');
-        const unnamed = !ja && isUnnamedLocation(f.text);
-        const present = presentFromKinds(f.kinds);
-        return {
-            location: f.code,
-            code: codeText(profile, f.code),
-            text: unnamed ? null : f.text,
-            textJa: ja?.text ?? (unnamed ? 'この場所の名前は SGBD に無い' : null),
-            textEn: en?.text ?? null,
-            ...(unnamed ? { unnamed: 'Its SGBD has no name for this location.' } : {}),
-            present,
-            ...(present === null ? {} : { stateJa: present ? '今出ている' : '記録のみ（今は出ていない）' }),
-            kinds: f.kinds,
-            kindsJa: kindsJa(f.kinds),
-            values: f.values,
-        };
-    });
+    return faultEntries({ via: 'sgbd-job', faults: [...faults] }, profile).map(describeFault);
+}
+
+/** DSC MK60 codes read as ISO 14230 lays a $58 answer out, in the same shape: an estimate, with its status byte as it came. */
+function kwpCodesOf(dtcs: readonly KwpDtc[], profile: EcuProfile | null) {
+    return faultEntries({ via: 'kwp-iso14230', dtcs: [...dtcs] }, profile).map((e, i) => ({ ...describeFault(e), status: `0x${dtcs[i].status.toString(16).padStart(2, '0')}` }));
 }
 
 /** Why a SYNC stopped, for the assistant (views/sessions/useSessions `SyncOutcome`). */
@@ -272,16 +234,7 @@ export function useMonitoringFacade(input: {
             const rows = raw as RawFaultRead[];
             const kwp = rows.flatMap((r) => r.kwpDtcs ?? []);
             if (rows.some((r) => r.kwpDtcs)) {
-                const byCode = new Map((catalog?.faultText ?? []).map((f) => [normCode(f.code), f]));
-                const codes = kwp.map((d) => {
-                    const known = byCode.get(normCode(d.code));
-                    return {
-                        code: d.code,
-                        status: `0x${d.status.toString(16).padStart(2, '0')}`,
-                        text: known && catalog ? resolveText(catalog, known.text, 'en').text : null,
-                        textJa: faultName(catalog, d.code, 'ja')?.text ?? null,
-                    };
-                });
+                const codes = kwpCodesOf(kwp, catalog);
                 return { module: ecuId, read: true, decoded: false, estimated: true, note: 'Codes read as ISO 14230 lays out a $58 answer; not yet confirmed on a MK60. The bytes are the answer.', codes, raw };
             }
             const job = rows.find((r) => r.jobFaults)?.jobFaults;
@@ -309,20 +262,8 @@ export function useMonitoringFacade(input: {
         return { module: ecuId, read: false, reason: 'Not read yet in this session.' };
     };
 
-    /** Decoded codes with their module's own fault text (FORTTEXTE), in English. */
-    const codesOf = (faults: readonly DecodedFault[], profile: EcuProfile | null) => {
-        const byCode = new Map((profile?.faultText ?? []).map((f) => [normCode(f.code), f]));
-        return faults.map((f) => {
-            const known = byCode.get(normCode(f.code));
-            return {
-                code: f.code,
-                text: known && profile ? resolveText(profile, known.text, 'en').text : null,
-                textJa: faultName(profile, f.code, 'ja')?.text ?? null,
-                count: f.count,
-                present: f.present,
-            };
-        });
-    };
+    /** Codes read where the module's own SGBD reads them (faultLayouts), in the same shape: not yet confirmed on a car. */
+    const codesOf = (faults: readonly DecodedFault[], profile: EcuProfile | null) => faultEntries({ via: 'fault-layout', faults: [...faults] }, profile).map(describeFault);
 
     /** A scan result's fault reads, without the IDENT that chose its module. */
     const reads = (x: ScanRun['results'][number]) => x.exchanges.filter((e) => !isCommonIdent(telegramBytes(e.request) ?? new Uint8Array(0)));
@@ -333,17 +274,7 @@ export function useMonitoringFacade(input: {
         // DSC MK60 (lib/kwpOnDs2): its codes with its own SGBD's text — an estimate, as on its screen.
         const kwpId = r.results.find((x) => x.kwpDtcs)?.modules[0];
         const kwpCatalog = !kwpId ? null : kwpId === ecuId && catalog ? catalog : await loadEcuCatalog(kwpId).catch(() => null);
-        const kwpText = new Map((kwpCatalog?.faultText ?? []).map((f) => [normCode(f.code), f]));
-        const kwpCodes = (dtcs: NonNullable<ScanRun['results'][number]['kwpDtcs']>) =>
-            dtcs.map((d) => {
-                const known = kwpText.get(normCode(d.code));
-                return {
-                    code: d.code,
-                    status: `0x${d.status.toString(16).padStart(2, '0')}`,
-                    text: known && kwpCatalog ? resolveText(kwpCatalog, known.text, 'en').text : null,
-                    textJa: faultName(kwpCatalog, d.code, 'ja')?.text ?? null,
-                };
-            });
+        const kwpCodes = (dtcs: NonNullable<ScanRun['results'][number]['kwpDtcs']>) => kwpCodesOf(dtcs, kwpCatalog);
         // The catalogue of each module whose codes were read from its own layout, for their text.
         const profiles = new Map<string, EcuProfile | null>();
         for (const x of r.results) {

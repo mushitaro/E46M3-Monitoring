@@ -1,14 +1,13 @@
 /**
  * A fault as the owner reads it (U5): its code in its module's own spelling, its name from the module's
- * own fault-text table (FORTTEXTE) in the reader's language with the SGBD's German beside it, and the
- * conditions its freeze frames recorded, with units a person reads.
+ * own fault-text table (FORTTEXTE) in the reader's language with the SGBD's German beside it. The
+ * conditions a fault was stored with are the engine's (faultEntry), worded in lib/faultWords.
  *
  * Shared by DIAGNOSIS (one module and ALL MODULES) and the assistant's answers, so the screen and the
  * assistant name a fault the same way (U3). Nothing here reads a byte the module's own tables do not
  * describe: a code the table lacks has no name, said as such, not a guessed one.
  */
 import { hexCode, text as resolveText, type EcuProfile, type HumanName } from '@tsunagi/monitoring-engine';
-import { normCode } from './faultCode';
 
 type Lang = 'ja' | 'en';
 
@@ -45,28 +44,4 @@ export function faultName(profile: EcuProfile | null, code: number | string | nu
     if (!known || !profile) return null;
     const t = resolveText(profile, known.text, lang);
     return t.original || t.text ? t : null;
-}
-
-/** One condition a freeze frame recorded, named and with its unit. */
-export interface Condition {
-    name: HumanName;
-    value: number;
-    unit: string | undefined;
-}
-
-/**
- * A freeze frame's four bytes as the conditions they record: the fields the fault names
- * (FORTTEXTE `UW_1..UW_4`), each scaled as FUMWELTTEXTE says. Null where the fault names no fields or
- * the profile has no table: the bytes stay the answer.
- */
-export function freezeFrameConditions(profile: EcuProfile | null, code: string, bytes: readonly number[], lang: Lang): Array<Condition | null> | null {
-    const known = profile?.faultText.find((f) => normCode(f.code) === normCode(code));
-    if (!profile || !known?.env) return null;
-    const env = new Map((profile.envFields ?? []).map((e) => [normCode(e.code), e]));
-    return bytes.map((b, i) => {
-        const e = known.env?.[i] ? env.get(normCode(known.env[i])) : undefined;
-        if (!e) return null;
-        const value = b * (e.scale ?? 1) + (e.add ?? 0);
-        return { name: resolveText(profile, e.text, lang).text, value: Number.isInteger(value) ? value : Number(value.toFixed(1)), unit: displayUnit(e.unit) };
-    });
 }

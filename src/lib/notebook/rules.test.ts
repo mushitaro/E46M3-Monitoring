@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { addProblem, currentPlan, entryProblem, liveMandate, mergeEntries, notebookLine, openAsks, runnablePlan, statusOf, type NotebookEntry } from './rules';
+import { addProblem, currentPlan, entryProblem, liveMandate, mergeEntries, notebookLine, openAsks, runnablePlan, STALE_PLAN, statusOf, type NotebookEntry } from './rules';
 import { ramSegment, stepsProblem, type ProbeStep } from '@tsunagi/monitoring-engine';
 
 const T0 = 1_800_000_000_000;
@@ -71,15 +71,10 @@ describe('TUNER’s rules, kept', () => {
         expect(entryProblem(entry('desk', { kind: 'fact', text: 'x' } as never))).toMatch(/evidence is required/);
     });
 
-    it('keeps a disagreement beside what it disagrees with, and a fork for the driver', () => {
+    it('keeps a disagreement beside what it disagrees with', () => {
         const a = entry('desk', { kind: 'read', text: 'LWS offset', sure: 'mid' });
         const b = entry('chat', { kind: 'read', text: 'tyre size', sure: 'low', re: a.id });
         expect(statusOf([a, b], a.id)).toBe('disputed');
-        const p1 = plan('owner');
-        const p2 = { ...plan('owner'), body: { ...(plan('owner').body as object), re: p1.id } } as NotebookEntry;
-        const p3 = { ...plan('owner'), body: { ...(plan('owner').body as object), re: p1.id } } as NotebookEntry;
-        expect(currentPlan([p1, p2, p3]).forked).toBe(true);
-        expect(notebookLine([p1, p2, p3])).toMatch(/×2/);
     });
 
     it('merges two copies of the same record without duplicates, in time order', () => {
@@ -137,10 +132,11 @@ describe('the plan the tab runs', () => {
         expect(r.ok && r.entry.id).toBe(p.id);
     });
 
-    it('leaves a fork to the driver', () => {
+    it('runs a record that forked before plans were one line: the plan written last', () => {
         const p1 = plan('owner');
         const p2 = plan('owner');
-        expect(runnablePlan([p1, p2], T0 + 1000)).toEqual({ ok: false, reason: 'forked' });
+        const r = runnablePlan([p1, p2], T0 + 1000);
+        expect(r.ok && r.entry.id).toBe(p2.id);
     });
 
     it('takes the record whose plan was written last', () => {
@@ -174,3 +170,53 @@ describe('a mandate names what kind of investigation it is', () => {
     });
 });
 
+
+/** A plan written on `on` (an entry, or nothing for the first), as the version given. */
+const planOn = (by: NotebookEntry['by'], v: number, on: NotebookEntry | null, m?: string, at?: number): NotebookEntry =>
+    entry(by, { kind: 'plan', v, ...(on ? { re: on.id } : {}), mandate: m, purpose: `v${v}`, steps: STEPS }, at);
+
+describe('a record’s plans are one line of versions (T15, #15)', () => {
+    it('takes each plan as the next version of the current one', () => {
+        const m = mandate();
+        const v1 = planOn('chat', 1, null, m.id);
+        expect(addProblem(v1, [m])).toBeNull();
+        const v2 = planOn('desk', 2, v1, m.id);
+        expect(addProblem(v2, [m, v1])).toBeNull();
+        expect(currentPlan([m, v1, v2]).plan?.id).toBe(v2.id);
+        expect(notebookLine([m, v1, v2])).toBe('PLAN v2');
+    });
+
+    it('refuses the later of two writers on the same version, saying what the plan is now', () => {
+        const m = mandate();
+        const v1 = planOn('owner', 1, null);
+        const desk = planOn('desk', 2, v1, m.id);
+        const device = planOn('chat', 2, v1, m.id);
+        // The desk got there first; the device wrote on v1 too, and is told to read v2 and write on it.
+        expect(addProblem(device, [m, v1, desk])).toBe(`${STALE_PLAN} the plan is now v2 (${desk.id}, by desk); read it again and write on it: re ${desk.id}, v 3`);
+        expect(addProblem(planOn('chat', 3, desk, m.id), [m, v1, desk])).toBeNull();
+        // The version is the current one's plus one, even when re is right.
+        expect(addProblem(planOn('chat', 5, desk, m.id), [m, v1, desk])).toMatch(/^stale plan:.*v 3$/);
+        // The owner on the screen keeps the line too.
+        expect(addProblem(planOn('owner', 2, v1), [m, v1, desk])).toMatch(/^stale plan:/);
+    });
+
+    it('starts a record at any version above those in it, and takes the same entry again', () => {
+        const v3 = planOn('owner', 3, null);
+        expect(addProblem(v3, [])).toBeNull(); // NEXT carries a form on with its version
+        expect(addProblem(v3, [v3])).toBeNull();
+        expect(addProblem(planOn('owner', 1, { id: 'entry-none-0000' } as NotebookEntry), [])).toMatch(/not a plan of this record/);
+    });
+
+    it('reads a record that forked before as one line: the plan written last, the others folded in', () => {
+        const p1 = planOn('owner', 1, null, undefined, T0 + 1);
+        const a = planOn('desk', 2, p1, undefined, T0 + 2);
+        const b = planOn('chat', 3, p1, undefined, T0 + 3);
+        const c = currentPlan([p1, b, a]);
+        expect(c.plan?.id).toBe(b.id);
+        expect(c.folded.map((x) => x.id)).toEqual([a.id]);
+        expect(notebookLine([p1, a, b])).toBe('PLAN v3');
+        // The next plan writes on the one written last.
+        expect(addProblem(planOn('owner', 4, b), [p1, a, b])).toBeNull();
+        expect(addProblem(planOn('owner', 4, a), [p1, a, b])).toMatch(/^stale plan:/);
+    });
+});

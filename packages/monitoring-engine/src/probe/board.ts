@@ -13,6 +13,10 @@
  * Pure: the bridge and the view apply the same rules.
  */
 
+import type { ProbeSample } from './criteria.ts';
+import type { Judge, ProbeStep } from './plan.ts';
+import { channelStats } from './compare.ts';
+
 export const PART_KINDS = ['message', 'faults', 'scan', 'plan', 'judges', 'compare', 'values', 'graph'] as const;
 export type PartKind = (typeof PART_KINDS)[number];
 
@@ -215,4 +219,137 @@ export function move(board: Board, id: string, by: -1 | 1): Board {
 /** The board as the assistant reads it back: what is on it, in the owner's order, and what is open. */
 export function boardLine(board: Board): Array<{ id: string; kind: PartKind; title: string | null; open: boolean; show?: Readout[] }> {
     return board.parts.map((p) => ({ id: p.id, kind: p.kind, title: p.title ?? null, open: p.open, ...(p.kind === 'graph' ? { show: p.show ?? defaultReadouts(p.channels) } : {}) }));
+}
+
+
+/**
+ * The channels a plan reads, out of those a run recorded: a block is read whole, but what it was read
+ * for is what is shown (D2-4). Every recorded channel when the plan names none of them, or there is
+ * no plan.
+ */
+export function plannedChannels(plan: { steps: readonly ProbeStep[]; judge?: readonly Judge[] } | null, recorded: readonly string[]): string[] {
+    if (!plan) return [...recorded];
+    const named = new Set<string>();
+    for (const st of plan.steps) {
+        if (st.kind === 'sample') st.channels.forEach((c) => named.add(c));
+        if (st.kind === 'capture') st.condition.forEach((c) => named.add(c.channel));
+    }
+    for (const j of plan.judge ?? []) named.add(j.channel);
+    const wanted = (k: string) => named.has(k) || [...named].some((c) => c.endsWith(':*') && k.startsWith(c.slice(0, -1)));
+    const out = recorded.filter(wanted);
+    return out.length > 0 ? out : [...recorded];
+}
+
+/** How many value cards PROBE's picture shows beside its own graph: a glance takes in six, not a whole block. */
+export const AUTO_CARDS = 6;
+
+/**
+ * What PROBE's MULTI (the board's picture) shows — one answer for the screen and for the assistant
+ * (#16, 2026-11-28: the screen drew its own graph and cards while the assistant was told the board
+ * was empty). In this order: the first open graph part, large; the first open compare part that has
+ * something to compare; a run in progress with no graph placed, as its own graph of the first planned
+ * channel and cards of the next six (operator, 2026-11-12); the assistant's latest words; the first
+ * open values part with a run to draw; otherwise nothing.
+ */
+export type BoardPicture =
+    | { kind: 'graph'; part: Part }
+    | { kind: 'compare'; part: Part }
+    | { kind: 'auto'; run: number; graph: string; cards: string[] }
+    | { kind: 'message'; part: Part }
+    | { kind: 'values'; part: Part }
+    | { kind: 'empty' };
+
+export function boardPicture(
+    board: Pick<Board, 'parts'> | null,
+    ctx: {
+        /** This session's run in progress, if one is. */
+        recording: { n: number; samples: readonly ProbeSample[] } | null;
+        /** The session's current plan, whose channels the picture draws. */
+        plan: { steps: readonly ProbeStep[]; judge?: readonly Judge[] } | null;
+        /** Whether a compare part has anything to compare (the view's own reading of the runs). */
+        compares?: (p: Part) => boolean;
+        /** Whether a values part has a run to draw. */
+        hasRun?: (p: Part) => boolean;
+    },
+): BoardPicture {
+    const parts = (board?.parts ?? []).filter((p) => p.open);
+    const graph = parts.find((p) => p.kind === 'graph');
+    if (graph) return { kind: 'graph', part: graph };
+    const compare = parts.find((p) => p.kind === 'compare');
+    if (compare && (ctx.compares?.(compare) ?? false)) return { kind: 'compare', part: compare };
+    const rec = ctx.recording && ctx.recording.samples.length > 0 ? ctx.recording : null;
+    if (rec) {
+        const channels = plannedChannels(ctx.plan, [...channelStats({ samples: rec.samples as ProbeSample[] })].map(([k]) => k));
+        if (channels.length > 0) return { kind: 'auto', run: rec.n, graph: channels[0], cards: channels.slice(1, 1 + AUTO_CARDS) };
+    }
+    const message = [...parts].reverse().find((p) => p.kind === 'message');
+    if (message) return { kind: 'message', part: message };
+    const values = parts.find((p) => p.kind === 'values');
+    if (values && (ctx.hasRun?.(values) ?? false)) return { kind: 'values', part: values };
+    return { kind: 'empty' };
+}
+
+/** The newest number of each channel in a run's samples. */
+export function newestValues(samples: readonly ProbeSample[]): Map<string, number> {
+    const out = new Map<string, number>();
+    for (let i = samples.length - 1; i >= 0; i--) {
+        for (const [k, v] of Object.entries(samples[i].values)) if (!out.has(k) && typeof v === 'number' && Number.isFinite(v)) out.set(k, v);
+    }
+    return out;
+}
+
+/** One value as the picture shows it: the newest, and the run's mean, low, high and count so far. */
+export interface PictureValue {
+    channel: string;
+    value: number | null;
+    mean: number | null;
+    min: number | null;
+    max: number | null;
+    n: number;
+}
+
+const round3 = (v: number) => Math.round(v * 1000) / 1000;
+
+function valuesOf(channels: readonly string[], samples: readonly ProbeSample[]): PictureValue[] {
+    const stats = channelStats({ samples: samples as ProbeSample[] });
+    const newest = newestValues(samples);
+    return channels.map((channel) => {
+        const s = stats.get(channel);
+        const v = newest.get(channel);
+        return {
+            channel,
+            value: v === undefined ? null : round3(v),
+            mean: s ? round3(s.mean) : null,
+            min: s ? round3(s.min) : null,
+            max: s ? round3(s.max) : null,
+            n: s?.n ?? 0,
+        };
+    });
+}
+
+/**
+ * The picture as the assistant reads it back, with the numbers the screen draws: for its own graph
+ * and cards, each channel's newest value and the run's mean, low and high so far. A placed part is
+ * named by its id (the board lists it); `samples` are the run the picture draws, when it is the one
+ * in progress or a stored run the caller found.
+ */
+export function pictureLine(
+    pic: BoardPicture,
+    samples: readonly ProbeSample[] | null,
+): { kind: BoardPicture['kind']; part?: string; run?: number; graph?: PictureValue; cards?: PictureValue[]; values?: PictureValue[] } {
+    switch (pic.kind) {
+        case 'auto': {
+            const [graph, ...cards] = valuesOf([pic.graph, ...pic.cards], samples ?? []);
+            return { kind: 'auto', run: pic.run, graph, cards };
+        }
+        case 'graph':
+            return { kind: 'graph', part: pic.part.id, ...(samples ? { values: valuesOf(pic.part.channels ?? [], samples) } : {}) };
+        case 'values':
+            return { kind: 'values', part: pic.part.id, ...(samples ? { values: valuesOf(pic.part.channels ?? [...channelStats({ samples: samples as ProbeSample[] }).keys()], samples).slice(0, BOARD_LIMITS.channels) } : {}) };
+        case 'compare':
+        case 'message':
+            return { kind: pic.kind, part: pic.part.id };
+        default:
+            return { kind: 'empty' };
+    }
 }

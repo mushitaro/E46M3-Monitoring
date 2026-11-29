@@ -155,6 +155,23 @@ describe('what the desk writes', () => {
     });
 });
 
+describe('the desk keeps the record\'s one line of plans (T15)', () => {
+    it('says the plan to write on, and refuses a plan written on an older version with what the plan is now', async () => {
+        const w = await world();
+        const got = await w.call('GET', `/investigations/${REC}`);
+        expect(got.body.plan).toEqual({ id: plan.id, v: 1, by: 'chat', at: plan.at });
+        expect(got.body.next).toEqual({ re: plan.id, v: 2 });
+        // The device wrote v2 on v1 after the desk read; the desk's own v2 on v1 is then refused.
+        const device = entry('plan-00000002', NOW - 10, 'chat', { kind: 'plan', v: 2, re: plan.id, mandate: mandate.id, purpose: 'device v2', steps: STEPS });
+        w.put(device);
+        const r = await w.call('POST', `/investigations/${REC}/entries`, { entries: [{ body: { kind: 'plan', v: 2, re: plan.id, mandate: mandate.id, purpose: 'desk v2', steps: STEPS } }] });
+        expect(r.status).toBe(422);
+        expect(String(r.body.reason)).toBe(`stale plan: the plan is now v2 (${device.id}, by chat); read it again and write on it: re ${device.id}, v 3`);
+        const again = await w.call('POST', `/investigations/${REC}/entries`, { entries: [{ body: { kind: 'plan', v: 3, re: device.id, mandate: mandate.id, purpose: 'desk v3', steps: STEPS } }] });
+        expect(again.status).toBe(200);
+    });
+});
+
 describe('the record of what the desk did', () => {
     it('is a row per call answered, refusals included', async () => {
         const w = await world();

@@ -208,7 +208,7 @@ describe('the preview, before its notice is acknowledged', () => {
         expect(await records.flushErrorRecords()).toBe(0);
         expect(await records.waitingErrorRecords()).toBe(0);
         expect(await reads.flushReadRecords()).toBe(0);
-        expect(await investigations.syncInvestigations()).toEqual({ pulled: 0, sent: 0, refused: [] });
+        expect(await investigations.syncInvestigations()).toEqual({ pulled: 0, sent: 0, refused: [], dropped: [] });
 
         expect(fetch).not.toHaveBeenCalled();
     });

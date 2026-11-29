@@ -76,9 +76,9 @@ export type NotebookBody =
       }
     | {
           kind: 'plan';
-          /** 1, 2, 3 … in the order plans were written in this session. */
+          /** 1, 2, 3 … in the order plans were written in this session: the current plan's, plus one. */
           v: number;
-          /** The plan this one rewrites. Two plans rewriting the same one is a fork, put to the driver. */
+          /** The plan this one rewrites: the record's current plan (`versionProblem`). */
           re?: string;
           /** The mandate entry this plan acts under. Required unless the driver or the owner wrote it. */
           mandate?: string;
@@ -251,7 +251,8 @@ export function addProblem(e: unknown, existing: readonly NotebookEntry[]): stri
     if (own) return own;
     const x = e as NotebookEntry;
     if (existing.some((y) => y.id === x.id)) return null; // the same entry again: merging is idempotent
-    if (x.body.kind !== 'plan' || x.by === 'driver' || x.by === 'owner') return null;
+    if (x.body.kind !== 'plan') return null;
+    if (x.by === 'driver' || x.by === 'owner') return versionProblem(x.body, existing);
     if (!x.body.mandate) {
         return 'a plan by the assistant or the desk acts under a mandate (plan.mandate); without one, ask the owner (kind "ask")';
     }
@@ -263,7 +264,7 @@ export function addProblem(e: unknown, existing: readonly NotebookEntry[]): stri
             return `the mandate covers ${m.body.modules.join(', ')}; ${outside.join(', ')} is outside it — ask the owner (kind "ask")`;
         }
     }
-    return null;
+    return versionProblem(x.body, existing);
 }
 
 /** Both sets, each entry once, in the order written. Entries never change, so which copy is kept does not matter. */
@@ -274,16 +275,46 @@ export function mergeEntries(...sets: readonly (readonly NotebookEntry[])[]): No
 }
 
 /**
- * The plan to run, and whether there is more than one.
+ * The plan to run. A record's plans are one line of versions (owner, 2026-11-28, #15): each new one
+ * rewrites the current one (`re`) as the next version, and a write from an older version is refused
+ * (`versionProblem`), so two writers cannot leave two plans.
  *
- * A head is a plan no later plan rewrites. Two or more is a fork, and the driver chooses; the tab
- * never picks. `plan` is then the newest head, for display only.
+ * A record written before that rule may still hold more than one plan no later plan rewrites (a
+ * fork). It is read as one line too: the one written last is the plan, and the others are earlier
+ * versions it carries on from (`folded`). Nothing is rewritten; the next plan rewrites the one
+ * written last.
  */
-export function currentPlan(entries: readonly NotebookEntry[]): { plan: PlanEntry | null; heads: PlanEntry[]; forked: boolean } {
+export function currentPlan(entries: readonly NotebookEntry[]): { plan: PlanEntry | null; folded: PlanEntry[] } {
     const plans = entries.filter(isPlan);
     const rewritten = new Set(plans.map((p) => p.body.re).filter((x): x is string => !!x));
-    const heads = plans.filter((p) => !rewritten.has(p.id) && statusOf(entries, p.id) !== 'withdrawn').sort((a, b) => a.at - b.at);
-    return { plan: heads[heads.length - 1] ?? null, heads, forked: heads.length > 1 };
+    const heads = plans
+        .filter((p) => !rewritten.has(p.id) && statusOf(entries, p.id) !== 'withdrawn')
+        .sort((a, b) => a.at - b.at || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+    return { plan: heads[heads.length - 1] ?? null, folded: heads.slice(0, -1) };
+}
+
+/** The start of every refusal of a plan written from an older version: the tab's sync knows it by this. */
+export const STALE_PLAN = 'stale plan:';
+
+/**
+ * Whether a plan carries the record's line on: it rewrites the current plan (`re`) and takes the next
+ * version. A plan written from an older version — the desk and the device each writing on v2, the
+ * later of them finds v3 there — is refused with what the plan is now, so its writer reads it again
+ * and writes on it. The first plan of a record, or the first after the last was withdrawn, may take
+ * any version above those there (NEXT carries a form on with its version).
+ */
+export function versionProblem(b: Extract<NotebookBody, { kind: 'plan' }>, existing: readonly NotebookEntry[]): string | null {
+    const { plan: head } = currentPlan(existing);
+    const next = nextPlanVersion(existing);
+    if (head) {
+        if (b.re !== head.id || b.v !== next) {
+            return `${STALE_PLAN} the plan is now v${head.body.v} (${head.id}, by ${head.by}); read it again and write on it: re ${head.id}, v ${next}`;
+        }
+        return null;
+    }
+    if (b.re !== undefined && !existing.some((e) => e.id === b.re && isPlan(e))) return `plan.re ${b.re} is not a plan of this record`;
+    if (b.v < next) return `${STALE_PLAN} v${b.v} is taken in this record; the next plan is v${next}`;
+    return null;
 }
 
 /** The version the next plan written in this session takes. */
@@ -312,9 +343,9 @@ export function openAsks(entries: readonly NotebookEntry[]): NotebookEntry[] {
 
 /** The record in a line, for a readout that has one: `PLAN v3 · ASK 2`. Null when there is nothing. */
 export function notebookLine(entries: readonly NotebookEntry[]): string | null {
-    const { plan, forked } = currentPlan(entries);
+    const { plan } = currentPlan(entries);
     const parts: string[] = [];
-    if (plan) parts.push(forked ? `PLAN v${plan.body.v} ×2` : `PLAN v${plan.body.v}`);
+    if (plan) parts.push(`PLAN v${plan.body.v}`);
     const asks = openAsks(entries).length;
     if (asks) parts.push(`ASK ${asks}`);
     return parts.length ? parts.join(' · ') : null;
@@ -322,32 +353,27 @@ export function notebookLine(entries: readonly NotebookEntry[]): string | null {
 
 export type RunnablePlan =
     | { ok: true; sessionId: string; entry: PlanEntry }
-    | { ok: false; reason: 'none' | 'forked' | 'mandate-ended' };
+    | { ok: false; reason: 'none' | 'mandate-ended' };
 
 /**
  * The plan the tab may run now, across every record on the device.
  *
- * A record's current plan, when it has exactly one head — a fork is the driver's to settle, never
- * the tab's. A plan the assistant or the desk wrote runs only while its mandate stands: an expired
- * or withdrawn mandate stops the plan as well as further writing. Of several runnable records, the
- * one whose plan was written last — or the one `only` names, when the assistant starts a run of a
- * particular investigation.
+ * A record's current plan. A plan the assistant or the desk wrote runs only while its mandate
+ * stands: an expired or withdrawn mandate stops the plan as well as further writing. Of several
+ * runnable records, the one whose plan was written last — or the one `only` names, when the
+ * assistant starts a run of a particular investigation.
  */
 export function runnablePlan(entries: readonly NotebookEntry[], now: number, only?: string): RunnablePlan {
     const bySession = new Map<string, NotebookEntry[]>();
     for (const e of entries) if (!only || e.sessionId === only) bySession.set(e.sessionId, [...(bySession.get(e.sessionId) ?? []), e]);
     let best: { sessionId: string; entry: PlanEntry } | null = null;
-    let reason: 'none' | 'forked' | 'mandate-ended' = 'none';
+    let reason: 'none' | 'mandate-ended' = 'none';
     for (const [sessionId, record] of bySession) {
-        const { plan, forked } = currentPlan(record);
+        const { plan } = currentPlan(record);
         if (!plan) continue;
-        if (forked) {
-            reason = 'forked';
-            continue;
-        }
         const own = plan.by === 'driver' || plan.by === 'owner';
         if (!own && !(plan.body.mandate && liveMandate(record, plan.body.mandate, now))) {
-            if (reason === 'none') reason = 'mandate-ended';
+            reason = 'mandate-ended';
             continue;
         }
         if (!best || plan.at > best.entry.at) best = { sessionId, entry: plan };

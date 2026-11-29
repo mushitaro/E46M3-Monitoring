@@ -59,7 +59,7 @@ export const MONITORING_TOOLS = {
     monitoring_status: {
         scope: 'read',
         description:
-            'The tab now: the device name, the module the screen has selected (module; with ALL MODULES chosen on DIAGNOSIS it is ALL MODULES with id null and all: true, and showing is all-modules — say that, not a module name), the one module the link opens on and single-module tools act on (linkModule), the link (practice or vehicle, connected, recording), the speed the DME last reported and whether the car is measured stationary, PROBE (running, plan version, progress), the mode (manual or probe), the session on the screen and its CO-WORK line (plan version, open questions), and its PROBE board as the owner left it (part ids, kinds, titles, open or closed, in their order). crashes: the pages of this app that died without closing (落ちた記録), found when the next page opened; how many, and the time of the newest, what was running (kind and job name), the screen and module, and how heavy the page was (longest task, JS heap); and the weight of this page now. rows: the job rows on the screen (see tab). No VIN, no bytes.',
+            'The tab now: the device name, the module the screen has selected (module; with ALL MODULES chosen on DIAGNOSIS it is ALL MODULES with id null and all: true, and showing is all-modules — say that, not a module name), the one module the link opens on and single-module tools act on (linkModule), the link (practice or vehicle, connected, recording), the DME\'s last speed and whether the car is measured stationary, PROBE (running, plan version, progress), the mode (manual or probe), the session on the screen and its CO-WORK line (plan version, open questions), and its PROBE board as the owner left it (part ids, kinds, titles, open or closed, in order); shown: PROBE\'s picture now, with its numbers. crashes: the pages of this app that died without closing (落ちた記録), found by the next page; how many, and the time of the newest, what was running (kind and job name), the screen and module, and its weight (longest task, JS heap); and this page\'s weight now. rows: the job rows on the screen (see tab). No VIN, no bytes.',
         inputSchema: obj({
             tab: str(
                 "rows: the job rows of a job tab (diagnosis, datalog, adaptation, service, actuator) from the same function the screen draws them with, under the same filter: each row's job, its name in the screen's language, its part (value: read; pick: read with a value chosen on the row; output: switch a part on and off; step: run once or in steps) and the gate's word for now (moving: goes while driving too; parked: goes parked, after the read-back where it does something; choose: its values first; refused: why, with its stop S1–S7); the count at the tab's head (shown of total) and every job tab's count; how many jobs have no row and why (writes, safety devices, the app's own traffic, the immobiliser sync). 80 at a time (next); unchanged: true when they are the ones this call sent last. Without tab: the tab on the screen. With it: that tab, the screen unchanged.",
@@ -158,7 +158,8 @@ export const MONITORING_TOOLS = {
             {
                 record: RECORD,
                 mandate: str('The mandate entry id it acts under.'),
-                re: str('The plan entry this one rewrites (default: the current plan, as a new version of it).'),
+                on: num('The plan version you read and write on (monitoring_cowork: plan.v, or nextPlan.on): 0 for a record with no plan yet. Required once the record has a plan. A record\'s plans are one line of versions: if a newer version was written since you read (the desk, the screen), the tab refuses and says what the plan is now — read it again and write on it.', { minimum: 0 }),
+                re: str('The plan entry this one rewrites, instead of on (it must be the current plan).'),
                 purpose: str('One line.'),
                 hypotheses: { type: 'array', items: { type: 'object' }, description: '{id, text, refutedBy}' },
                 criteria: str('The pass criteria, in words.'),
@@ -216,7 +217,7 @@ export const MONITORING_TOOLS = {
     monitoring_probe: {
         scope: 'control',
         description:
-            "Start a PROBE run: the record's current plan, under its standing mandate, on the open link (connected and idle). Reads only, every frame through the gate; parked-only steps wait for the car to stop. Answers once the run has begun (record, plan version, run number) or why not (no runnable plan, a fork, the mandate ended, already running). It runs until its steps are done or it is stopped (monitoring_stop_log, after a read-back).",
+            "Start a PROBE run: the record's current plan, under its standing mandate, on the open link (connected and idle). Reads only, every frame through the gate; parked-only steps wait for the car to stop. Answers once the run has begun (record, plan version, run number) or why not (no runnable plan, the mandate ended, already running). It runs until its steps are done or it is stopped (monitoring_stop_log, after a read-back).",
         inputSchema: obj({ record: RECORD }),
     },
     monitoring_compare: {

@@ -444,7 +444,7 @@ export interface Localised {
     startup_ended: string;
     startup_new_title: string;
     startup_next_title: string;
-    next_why: Record<'no-mandate' | 'no-plan' | 'forked' | 'no-data', string>;
+    next_why: Record<'no-mandate' | 'no-plan' | 'no-data', string>;
     series_info: string;
     series_none: string;
     board_session: (date: string) => string;

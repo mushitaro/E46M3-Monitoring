@@ -894,4 +894,24 @@ export const ja: Localised = {
     compare_runs: (a, b) => `${a} → ${b}`,
     compare_common: (n) => `両方で測った ${n} 項目`,
     probe_notRunnable: 'このセッションには、いま走らせられる計画がありません。',
+    crash_title: '落ちた記録',
+    crash_info:
+        '画面が閉じずに消えたとき（タブが落ちた、ナビのブラウザが落ちた、メモリが足りなくなった）、次に開いたときに見つけてここに残します。開いている間、何をしていたかだけを数秒ごとに端末に書いています。車のバイトや VIN は書きません。新しいほうから 20 件まで残ります。',
+    crash_empty: '落ちた記録はありません。',
+    crash_activity: (kind) =>
+        ({
+            actuator: '作動テスト',
+            procedure: '手順',
+            probe: 'PROBE の実行',
+            scan: 'READ（全モジュール）',
+            datalog: 'DATALOG の記録',
+            read: '読み取り',
+            connected: '接続中（何も動かしていない）',
+            idle: '未接続',
+        })[kind],
+    crash_notice: (when, doing) => `前回ページが落ちました（${when}、${doing}）。MEMORY の「落ちた記録」に残しています。`,
+    crash_logLine: (when, what) => `落ちた記録 ${when} ${what}`,
+    crash_detail: (running, open, gap, down) => `動いていた時間 ${running}・開いてから ${open}・最後の足跡の間隔 ${gap}・次に開くまで ${down}`,
+    crash_weight: (task, heap) => `いちばん長い処理 ${task}・JS ヒープ ${heap}`,
+    crash_duration: (s) => (s < 60 ? `${s} 秒` : s < 3600 ? `${Math.floor(s / 60)} 分 ${s % 60} 秒` : `${Math.floor(s / 3600)} 時間 ${Math.floor((s % 3600) / 60)} 分`),
 };

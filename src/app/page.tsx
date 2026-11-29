@@ -85,6 +85,8 @@ import { SyncPanel } from '@/views/sessions/SyncPanel';
 import { useJournal } from '@/views/sessions/useJournal';
 import { useE2EDoor } from '@/lib/e2e';
 import { useFailureNotes, useSessions } from '@/views/sessions/useSessions';
+import { useCrashRecord } from '@/hooks/useCrashRecord';
+import { crashText } from '@/lib/crashText';
 import { readSpeedSourcesSeen, writeSpeedSourcesSeen } from '@/lib/speedSourcesSeen';
 
 /** Below 900, the window that is not up: still laid out, neither seen nor touched. From 900 all are up. */
@@ -859,7 +861,20 @@ export default function Home() {
         [ecuIndex, ecuId, variantOf],
     );
 
-    const facade = useMonitoringFacade({ link, ecuId, ecuIndex, catalog, target, ledger, datalog, sessions, probe, probeSessions, mode, tab, changeTab, showPane: setPane, selectJob, arming, startProcedure, workflows, switchModule, startScan, updateWaiting, allModules: scopeAll, syncInvestigations, defaultDevice: t.assistant_defaultDevice, noteSentOnce, pickSet, variantUnconfirmed, recordVariant, leftRunning, lastProcedure });
+    // 落ちた記録 (lib/crashRecord): footprints while this page lives, and the pages before it that died
+    // without closing, found once as it opens. WORKS only, like the failure notes: production keeps nothing.
+    const crash = useCrashRecord(sessionsEnabled, {
+        screen: tab,
+        module: ecuId,
+        practice: link.mode === 'practice',
+        build: buildId,
+        linkState: link.state,
+        scanning: link.scanProgress !== null,
+        probing: probe.progress !== null,
+        procedure: wizardOpen && selectedJob ? selectedJob.id : null,
+        armedJob: [...arming.armed.values()][0]?.jobId ?? null,
+    });
+    const facade = useMonitoringFacade({ link, ecuId, ecuIndex, catalog, target, ledger, datalog, sessions, probe, probeSessions, mode, tab, changeTab, showPane: setPane, selectJob, arming, startProcedure, workflows, switchModule, startScan, updateWaiting, allModules: scopeAll, syncInvestigations, defaultDevice: t.assistant_defaultDevice, noteSentOnce, pickSet, variantUnconfirmed, recordVariant, leftRunning, lastProcedure, crashes: crash.summary });
     // The end-to-end scenarios' door to the same tools (lib/e2e): a test build only.
     useE2EDoor(facade);
     const assistant = useAssistantBridge({
@@ -947,6 +962,17 @@ export default function Home() {
           })()
         : null;
     const sentLine = sentOnce ? t.actuation_sentOnce(partJa(sentOnce.moduleId, sentOnce.jobId, sentOnce.args ?? undefined)) : null;
+    // A page before this one died without closing: said once, until the owner moves to another tab or connects.
+    const [crashSeenOn, setCrashSeenOn] = useState<Tab | null>(null);
+    if (crash.notice) {
+        if (crashSeenOn === null) setCrashSeenOn(tab);
+        else if (crashSeenOn !== tab || link.state === 'connected') {
+            crash.dismiss();
+            setCrashSeenOn(null);
+        }
+    }
+    const crashLine = crash.notice ? (({ when, doing }) => t.crash_notice(when, doing))(crashText(crash.notice, t)) : null;
+    const crashPinned = crash.found.length ? (({ when, what }) => t.crash_logLine(when, what))(crashText(crash.found[crash.found.length - 1], t)) : null;
     const leftLine = leftRunning.length ? t.actuation_leftRunning(partJa(leftRunning[0].moduleId ?? undefined, leftRunning[0].jobId, leftRunning[0].args ?? undefined), leftRunning[0].timeoutS ?? 10) : null;
     const shownNotice = screenNotice
         ? { text: screenNotice, tone: 'warn' as const }
@@ -962,7 +988,9 @@ export default function Home() {
                   ? { text: sentLine, tone: 'info' as const }
                 : leftLine
                   ? { text: leftLine, tone: 'warn' as const }
-                  : notice;
+                  : crashLine
+                    ? { text: crashLine, tone: 'warn' as const }
+                    : notice;
 
     // The open CO-WORK record's plan, shown beside a recording on DATALOG (its captures watched there too).
     const { entries: probeEntries, current: probeCurrent } = probeSessions;
@@ -1037,7 +1065,7 @@ export default function Home() {
         ),
         // Rendered only where the registry opens it: a production build never mounts it, so it
         // never opens the device store or asks the network for anything.
-        memory: sessionsEnabled ? <SessionsView sessions={sessions} catalog={catalog} ecuId={ecuId} onOpenSync={() => setSyncOpen(true)} /> : null,
+        memory: sessionsEnabled ? <SessionsView sessions={sessions} catalog={catalog} ecuId={ecuId} onOpenSync={() => setSyncOpen(true)} crashes={crash.records} /> : null,
         // PROBE's two, WORKS only like the rest of PROBE.
         startup: probeEnabled ? <StartupView s={probeSessions} /> : null,
         probe: probeEnabled ? (
@@ -1121,6 +1149,7 @@ export default function Home() {
                 >
                     <TabBar tab={tab} enabled={modeTabs} onChange={changeTab}>
                         <LogPopover
+                            pinned={crashPinned}
                             log={link.log}
                             onClear={link.clearLog}
                             onExport={() => exportCommsLog(link.log)}
@@ -1330,7 +1359,7 @@ export default function Home() {
                 (tsunagi-m-mobile §16.5). */}
             <DiagnosticFooter pane={pane} setPane={setPane} listId="narrow-list" visuId="narrow-visu"
                 menuOpen={menuOpen} openMenu={from => { setMenuOpen(true); setMenuDrag(from); }}
-                log={link.log} onClear={link.clearLog} onExport={() => exportCommsLog(link.log)} />
+                log={link.log} pinned={crashPinned} onClear={link.clearLog} onExport={() => exportCommsLog(link.log)} />
 
             {menuOpen && (
                 <MobileMenu

@@ -16,6 +16,8 @@ import { StatusButton } from './StatusButton';
 import type { StatusLook } from '../../lib/sync/status';
 
 import { SavedValues } from './SavedValues';
+import type { CrashRecord } from '../../lib/crashRecord';
+import { crashText } from '../../lib/crashText';
 
 const NOTICE_TONE = {
     info: 'text-slate-400',
@@ -50,8 +52,11 @@ export const SessionsView = memo(function SessionsView({
     catalog,
     ecuId,
     onOpenSync,
+    crashes = [],
 }: {
     sessions: MemoryViewState;
+    /** 落ちた記録 (lib/crashRecord): the pages of this app that died without closing, oldest first. */
+    crashes?: readonly CrashRecord[];
     /** Opens SESSION SYNC (SyncPanel), which the shell owns so the menu sheet opens the same one. */
     onOpenSync: () => void;
     /** The loaded module's catalogue, used to name a saved fault when the session is for the same module. */
@@ -215,10 +220,46 @@ export const SessionsView = memo(function SessionsView({
                 )}
             </Section>
 
+            <CrashRecords records={crashes} />
+
             {dialog}
         </Pane>
     );
 });
+
+/** 落ちた記録: newest first, each with when, what was running, and how heavy the page was. */
+function CrashRecords({ records }: { records: readonly CrashRecord[] }) {
+    const { t } = useLang();
+    return (
+        <Section title={t.crash_title} count={records.length} info={t.crash_info}>
+            {records.length === 0 ? (
+                <p className="py-2 text-xs text-slate-500">{t.crash_empty}</p>
+            ) : (
+                <DataList>
+                    {[...records].reverse().map((r) => {
+                        const x = crashText(r, t);
+                        return (
+                            <DataRow
+                                key={r.page}
+                                name={humanName(x.what)}
+                                trailing={<span className="shrink-0 font-mono text-[11px] text-slate-500">{x.when}</span>}
+                                detail={
+                                    <>
+                                        <p className="font-mono text-[11px] text-slate-500">{x.detail}</p>
+                                        <p className="font-mono text-[11px] text-slate-500">
+                                            {x.weight}
+                                            {r.build ? ` · BUILD ${r.build}` : ''}
+                                        </p>
+                                    </>
+                                }
+                            />
+                        );
+                    })}
+                </DataList>
+            )}
+        </Section>
+    );
+}
 
 /** The last recording an episode holds (lib/journal: an episode's datalog is its last). */
 function lastDatalog(ep: { events: readonly JournalEvent[] }): SavedSession['datalog'] {

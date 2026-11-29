@@ -498,6 +498,16 @@ export interface Localised {
     compare_runs: (a: string, b: string) => string;
     compare_common: (n: number) => string;
     probe_notRunnable: string;
+    /** 落ちた記録 (lib/crashRecord): MEMORY's section, the notice line once, the first row of `>_`. */
+    crash_title: string;
+    crash_info: string;
+    crash_empty: string;
+    crash_activity: (kind: 'actuator' | 'procedure' | 'probe' | 'scan' | 'datalog' | 'read' | 'connected' | 'idle') => string;
+    crash_notice: (when: string, doing: string) => string;
+    crash_logLine: (when: string, what: string) => string;
+    crash_detail: (running: string, open: string, gap: string, down: string) => string;
+    crash_weight: (task: string, heap: string) => string;
+    crash_duration: (s: number) => string;
     /** The physical checklist for an electrical fault. Safety copy lives here,
      *  in the reader's language — not as English literals at the call site. */
     error_electrical_steps: string[];

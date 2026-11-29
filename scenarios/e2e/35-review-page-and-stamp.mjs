@@ -1,26 +1,29 @@
+import { readFileSync } from 'node:fs';
+
+const VERSION = JSON.parse(readFileSync(new URL('../../package.json', import.meta.url), 'utf-8')).version;
+
 /**
  * 運営者 2026-11-29：「アプリを更新しましたが、新版が配信されているように見えません。アプリのバージョンはいつまで 0.1.0 なのですか？」
- * と、名前の確認ページ（J5）を「ワークス版の中に置く」。
+ * 「バージョンの出し方や上げ方、記述はTUNERとあわせて」と、名前の確認ページ（J5）を「ワークス版の中に置く」。
  *
- * 見出しは手で決めた 0.1.0 だけを出していたので、配信ごとに変わる番号（scripts/build-id.mjs）を添える。
+ * 版は TUNER と同じく、配信のたびに上げる semver を「V0.2.0 β」の形で見出しに出す（package.json と同じ数）。
  * 確認ページは public/review/names.html（データ repo の labels/review.html、配信のときに置く）で、
  * オーナーのゲートの内側にあり、service worker はアプリの画面で答えずに、そのページを開く。
  */
 const scenario = {
     id: 'S35',
-    title: '見出しに配信の番号が出る・名前の確認ページがアプリの中から開ける',
+    title: '見出しに版が TUNER と同じ形で出る・名前の確認ページがアプリの中から開ける',
     story:
-        'オーナーが見出しの版を見ると、0.1.0 のあとに配信ごとに変わる番号が並ぶ。' +
+        'オーナーが見出しの版を見ると、TUNER と同じ形（V0.2.0 β）で今の版が出ている。' +
         '名前の確認ページの住所（/review/names.html）を開くと、アプリの画面ではなく確認ページが出て、「書き出す」がある。',
     steps: [
         {
             check: {
-                desc: '見出しの版に、配信の番号（build-id）が並ぶ',
+                desc: '見出しに版が TUNER と同じ形で出る（package.json の版）',
                 run: async (page) => {
-                    const id = await page.evaluate(() => document.querySelector('meta[name="build-id"]')?.getAttribute('content') ?? '');
-                    if (!id) return 'build-id が無い（このビルドに番号が付いていない）';
-                    const text = await page.evaluate(() => document.body.textContent ?? '');
-                    return text.includes(`0.1.0 · ${id}`) ? true : `「0.1.0 · ${id}」が無い`;
+                    const label = `V${VERSION} β`;
+                    const shown = await page.locator('header').first().getByText(label, { exact: true }).isVisible().catch(() => false);
+                    return shown ? true : `見出しに「${label}」が見えない`;
                 },
             },
         },

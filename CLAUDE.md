@@ -173,3 +173,8 @@ Cloudflare Pages の `e46m3-monitoring-preview`（ワークス版）ひとつだ
 BMW SGBD 由来＋逆コンパイル由来で、`THIRD-PARTY-NOTICES.md` §3 が配信を閉じた内側と定めている）。
 Access の内側にあった旧本番 `e46m3-monitoring` と staging の `e46m3-diagnosis` は 2026-10-02 に
 削除した。GitHub Pages は採らない。`npm run deploy`。デプロイ後はビルドログではなく**配信物**を確認する。
+
+**版は TUNER と同じ形（運営者 2026-11-29）。** `package.json` の `version`（`src/lib/version.ts` の `APP_VERSION` と
+同じ数。`versionLabel.test.ts` が見る）を、アプリが変わる配信のたびに上げる（新しいものは minor、直しは patch）。
+PR とリリースの題は版で始める（「0.2.0 — …」）。画面は「V0.2.0 β」と書く。配信ごとの番号（`scripts/build-id.mjs`）は
+版ではなく、文書の `build-id` に置いて、新しい版の知らせと診断が読む。

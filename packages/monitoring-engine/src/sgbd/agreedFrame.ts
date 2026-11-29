@@ -27,6 +27,7 @@ import { loadSgbdResults, type SgbdResultsTable } from './results.ts';
 import { traceSgbdJob, type SgbdTables } from './vm.ts';
 import type { CatalogJob } from '../ecuCatalog.ts';
 import { framesOfModule, learnReadControls, ownReadControls } from '../runGate.ts';
+import { otherAddressesOf } from '../otherAddress.ts';
 import type { Telegram, TelegramTable } from '../telegrams.ts';
 
 /** How gen_job_frames.py tried an argument: every choice, a spread of numbers, or not at all (free text, bytes). */
@@ -88,6 +89,8 @@ const key = (moduleId: string, jobId: string) => `${moduleId}:${jobId}`;
  * Why a frame that reads the clock (time, date, ticks: a login's seed) differs: built at another moment,
  * it is another frame, so it can never be the one EdiabasLib was seen to send.
  */
+/** Why a job whose EdiabasLib run was cut by the simulation's clock does not agree: outside the app (runCoverage). */
+export const IFH_CUT = 'EdiabasLib’s simulation gave no answer in time (EDIABAS_IFH_0009)';
 export const CLOCK = 'its frame carries the clock, so no run of it is the one compared: ';
 const same = (a: readonly string[], b: readonly string[]) => a.length === b.length && a.every((x, i) => x === b[i]);
 const fromBase64 = (s: string) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
@@ -109,16 +112,18 @@ export function ownFrames(oracle: JobFramesOracle | null, moduleId: string, jobI
 /** The case EdiabasLib was run with for exactly these values, agreed or not. */
 function exactAgreement(entry: OracleEntry, table: SgbdResultsTable | null, moduleId: string, address: number, jobId: string, whole: OracleCase, oracle: JobFramesOracle | null = null): AgreedResult {
     let c = ownFrames(oracle, moduleId, jobId, whole);
+    // Another module's address this module's own jobs send to, only as D1 lists it (otherAddress).
+    const also = otherAddressesOf(moduleId);
     // A job whose one frame is the same as INITIALISIERUNG's (MFL's, PDC's and the BMBT's IDENT, whose
     // INITIALISIERUNG also sends the IDENT): EdiabasLib's trace holds that frame once. It is the job's
     // own when the job's own code builds exactly it.
     if (c.sends.length === 0 && whole.sends.length === 1) {
-        const own = jobFrameFrom(table, address, jobId, whole.args);
+        const own = jobFrameFrom(table, address, jobId, whole.args, also);
         if (own.ok && !own.usedClock && own.hex === whole.sends[0]) c = whole;
     }
     if (c.sends.length === 0) return { ok: false, why: `EdiabasLib sends nothing for ${jobId}(${c.args.join(';')})${c.jobStatus ? ` — ${c.jobStatus}` : ''}` };
     if (c.sends.length === 1) {
-        const built = jobFrameFrom(table, address, jobId, c.args);
+        const built = jobFrameFrom(table, address, jobId, c.args, also);
         if (!built.ok) return { ok: false, why: built.why };
         // A frame built from the clock is another frame at another moment: never the one compared.
         if (built.usedClock) return { ok: false, why: `${CLOCK}the app builds ${built.hex} now, EdiabasLib ${c.sends[0]} then` };
@@ -143,7 +148,7 @@ function exactAgreement(entry: OracleEntry, table: SgbdResultsTable | null, modu
                 maxSends: c.sends.length + 1,
                 reply: (req, i) => {
                     if (i >= c.sends.length) return null;
-                    const built = finishFrame(req, address);
+                    const built = finishFrame(req, address, also);
                     if (!built.ok || built.hex !== c.sends[i]) {
                         mismatch = `frame ${i + 1}: the app builds ${built.ok ? built.hex : built.why}, EdiabasLib ${c.sends[i]}`;
                         return null;
@@ -160,8 +165,12 @@ function exactAgreement(entry: OracleEntry, table: SgbdResultsTable | null, modu
     if (traced.requests.length < c.sends.length) return { ok: false, why: `the app's job sends ${traced.requests.length} frames, EdiabasLib ${c.sends.length}` };
     // Past EdiabasLib's last frame the job may ask again (a status it polls): only a frame it already sent.
     if (traced.requests.length > c.sends.length) {
-        const extra = finishFrame(traced.requests[c.sends.length], address);
-        if (!extra.ok || !c.sends.includes(extra.hex)) return { ok: false, why: `after EdiabasLib's last frame the app's job would send ${extra.ok ? extra.hex : extra.why}` };
+        const extra = finishFrame(traced.requests[c.sends.length], address, also);
+        // EdiabasLib's run was cut by its simulation's clock (EDIABAS_IFH_0009: no answer in time), not ended
+        // by the job: what the job sends after that is not known, so it does not agree (tools/sgbd/gen_job_frames.py --recheck).
+        const again = extra.ok && c.sends.includes(extra.hex);
+        if (!again && /IFH_0009/.test(c.jobStatus ?? '')) return { ok: false, why: `${IFH_CUT}: EdiabasLib's run stopped after ${c.sends.length} frames, and the app's job sends more` };
+        if (!again) return { ok: false, why: `after EdiabasLib's last frame the app's job would send ${extra.ok ? extra.hex : extra.why}` };
     }
     void entry;
     return { ok: true, frame: make({ moduleId, jobId, args: [...c.args], hex: c.sends[0], sequence: [...c.sends], basis: 'exact', ...(whole.jobStatus === 'OKAY' ? { endedOkay: true as const } : {}) }) };
@@ -236,7 +245,7 @@ export function agreedFrameFrom(
         const inside = n !== null && numberSpans(entry, table, moduleId, address, jobId, base.args, i, oracle).some((s) => n >= s.lo && n <= s.hi && (!s.integer || Number.isInteger(n)));
         if (!inside) return { ok: false, why: `${args[i]} for ${jobId}'s argument ${i + 1} is outside what EdiabasLib was run with` };
     }
-    const built = jobFrameFrom(table, address, jobId, args);
+    const built = jobFrameFrom(table, address, jobId, args, otherAddressesOf(moduleId));
     if (!built.ok) return { ok: false, why: built.why };
     return { ok: true, frame: make({ moduleId, jobId, args: [...args], hex: built.hex, basis: 'range' }) };
 }

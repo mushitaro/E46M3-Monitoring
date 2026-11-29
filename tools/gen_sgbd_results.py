@@ -303,6 +303,12 @@ def all_jobs():
             if mid in out:
                 sgbd, names = out[mid]
                 out[mid] = sgbd, [name for name in names if name in reads]
+        elif mid in out:
+            # A module the steps above already carry (the cruise control GR2): its replayed reads are added,
+            # not put in place of its drives and its other reads (D2, 2026-11-29: GR2's STATUS_FGRMOT_PLUS
+            # and its actuator tests had lost their code).
+            sgbd, names = out[mid]
+            out[mid] = sgbd, names + [r for r in sorted(reads) if r not in names]
         else:
             out[mid] = mid.upper() + ".prg", sorted(reads)
     return out

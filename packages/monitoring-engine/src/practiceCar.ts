@@ -408,6 +408,7 @@ export const PRACTICE_FITTED: readonly number[] = [
     0x68, // radio
     0xf0, // on-board monitor
     0x7f, // navigation computer
+    0x3b, // the navigation's display unit, which its SGBD sends some jobs to (otherAddress)
 ];
 
 /** "No fault stored": a count byte of zero, the shape most DS2 bodies answer with. */

@@ -16,6 +16,7 @@
  */
 import {
     CLOCK,
+    IFH_CUT,
     EMPTY_LEDGER,
     agreedCasesFrom,
     agreedFrameFrom,
@@ -71,7 +72,7 @@ export interface CoverageInput {
  */
 // Outside the app: a frame built from the clock, a frame for another module, and a frame the SGBD itself builds
 // with a length byte that does not count it (SMG II's HERSTELLER_DATEN_LESEN): sent as built, the module reads it short.
-const outside = (why: string) => why.includes(CLOCK) || /not to this module|whose length byte is not its length/.test(why);
+const outside = (why: string) => why.includes(CLOCK) || why.includes(IFH_CUT) || /not to this module|whose length byte is not its length/.test(why);
 
 const practised = (moduleId: string, jobId: string, args?: readonly string[]) => recordPracticeRun(EMPTY_LEDGER, `${moduleId}:${runName(jobId, args)}`, '2026-11-18T00:00:00Z');
 

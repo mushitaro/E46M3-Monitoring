@@ -79,7 +79,7 @@ MSS54 の表と解読は `packages/ds2-mss54`。エンジンはこの二つに�
 | React（`/react`） | `useLinkSession({ target, onFailure?, onObserved?, onRead? })` → `{ session, snapshot }` |
 | 非公開データ | `configureEcuData`、`readEcuData`、`fetchEcuDataFromPage`、型 `EcuDataLoader`・`EcuDataResponse` |
 | カタログ | `loadEcuIndex`、`loadEcuCatalog`、`label`・`text`・`description`、`jobIndex`、`jobRiskOf`、`verdictFor`、`facetCounts`、`humanName` |
-| 電文 | `loadTelegrams`、`loadProtocolTelegrams`、`bestTelegram`、`moduleProtocol`、`noProtocol`、`hasIdent`、`hasFaultRead`、`mayTryFaultRead`、`kwpFrameOf`、`kwpExchange`、`parseDtcsByStatus` |
+| 電文 | `loadTelegrams`、`loadProtocolTelegrams`、`otherAddressFor`、`otherAddressesOf`、`othersOf`、`bestTelegram`、`moduleProtocol`、`noProtocol`、`hasIdent`、`hasFaultRead`、`mayTryFaultRead`、`kwpFrameOf`、`kwpExchange`、`parseDtcsByStatus` |
 | 送るかの判断 | `mayRun`、`mayRunProtocolRead`、`mayJobSend`、`telegramBytes`、`clearFaultsCommand`、`READ_ONLY_CONTROLS`、`isReadOnlyControl`、`ownReadControls`、`learnReadControls`、`frameReadsInJob`、`mayActuate`、`whyNotSendable`、`permitFor`、`stopPermit`、`permitCovers`、`actuationTerms` |
 | 運営者の決定 | `OWNER_DECISION`、`OWNER_RULES`、`natureOf`、`decisionFor`、`isReadNature`、`NATURES`、`MIN_RUN_VOLTAGE`、`DEFAULT_RUN_TIMEOUT_S` |
 | 能力の答えと断り（2026-11-27、GREN BLUE の頼み 2-1・2-2） | `moduleRoster`・型 `ModuleCapability`（`chosenBy`：`ident`・`profile-default`・`owner`・`ident-only`）、`ownerRules({ stopTool, wordsArg })`、`assistantMay`・`assistantLine`・`assistantLineJa`・`ownerTable(toolsFor)`、`stopList`・`refusalKinds`、`refusal`・型 `Refusal`・`RefusalKind`。道具の名前は持たず、使う側が渡す（WORKS は `monitoring_*`、SUITE は `maintenance_*`）。WORKS の `monitoring_capabilities` と `docs/CAPABILITIES.md` はこれで組む |
@@ -122,6 +122,14 @@ MSS54 の表と解読は `packages/ds2-mss54`。エンジンはこの二つに�
   合意した電文が無く、専用の解読器で 04 00 と 04 01 を読む。ジョブの電文は、初めて訊かれたときに合意する（`withAgreedFrames`。
   全ジョブを一度に組み直すと SMG II だけで数秒かかり、つなぐのとページの最初の数秒が待たされる）。全モジュールの決まった電文が
   要るところ（識別・全モジュールの読取）は `loadProtocolTelegrams` で、全モジュールのジョブの一覧までは読まない。
+- **ジョブのコードが別のモジュールのアドレスへ送る電文は、`otherAddress.ts` の表にあるものだけ**（運営者の決定 D1、2026-11-29）。
+  DSC の舵角の較正は 0x57 の舵角センサへ、DME の ECU_CONFIG は 0x32 の変速機へ、ナビは 0x3B の表示部へも送る。合意
+  （`exactAgreement`）は表のアドレスを受け、リンク（`readByCode`・`runByCode` の `otherFor`）は送る前にそのアドレスを確かめる：
+  規則のあるアドレスは IDENT が表のモジュールだと言うとき（`clearFor`）、規則の無いアドレスは M3 でこの接続の IDENT に
+  答えたとき。門は送り先を `actuation.others` に載せ、読み返し（画面の確認と AI の `readBack.alsoTo`）がそれを言う。
+  イモビの同期（0x44）は `OTHER_ADDRESS_WITHHELD` で出さない。データに新しい組が出ると `otherAddress.test.ts` が落ちる。
+- **EdiabasLib の模擬が時間切れ（EDIABAS_IFH_0009）で止まった実行の先は分からない。** アプリのジョブがその先に新しい電文を
+  送るなら合意しない（`IFH_CUT`。走査の数え方では外の理由）。`gen_job_frames.py --recheck` で回し直す。
 - **名前は読むのに、電文が読む形でないもの（仮の置き場）は、動かすジョブと同じ道を通る**（運営者の計画 2026-11-29）。
   分類が仮なので、表で一番慎重な行に置く：停車中に、何を送るかを読み返し、画面の確認か「いいよ」のあとで、`permitFor` の
   許可をつけて送る。走行中は出ない。`mayRun` は `mayDrive` に回し、`actuation.provisional` が付く。AI は `monitoring_actuate` で始める。

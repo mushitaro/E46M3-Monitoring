@@ -82,9 +82,9 @@ describe('T1: the gate over every job of the E46 M3', () => {
     });
 
     it('sends, parked, what it sends, the way it sends it', () => {
-        expect(out.parked).toEqual({ read: 648, readback: 16, drive: 540, local: 53 });
-        // 1,257 parked (648 reads, 16 read back, 540 that drive, 53 the app answers); 701 while moving.
-        expect(out.moving).toEqual({ read: 648, local: 53 });
+        expect(out.parked).toEqual({ read: 670, readback: 16, drive: 557, local: 54 });
+        // 1,297 parked (670 reads, 16 read back, 557 that drive, 54 the app answers); 724 while moving.
+        expect(out.moving).toEqual({ read: 670, local: 54 });
     });
 
     it('refuses only with a reason that is one of S1–S7', () => {

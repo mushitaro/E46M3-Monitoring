@@ -107,12 +107,35 @@ describe('SERVICE carries the whole of what a real car will accept', () => {
         // 126 -> 127 (owner, 2026-11-15): reads judged by nature — BM46WIDE's CHECKSUMME_ABFRAGEN (0x0a).
         // DDE3 IDENT uses the protocol read. Its numeric channels use the independently checked sampler.
         const optional = runnable.filter(key => /^(dws|ekp_ds2|gr2)\./.test(key));
-        expect(optional.sort()).toEqual(['dws.IDENT', 'dws.STATUS_IO', 'ekp_ds2.IDENT',
-            'ekp_ds2.STATUS_EINREGELZEIT', 'ekp_ds2.STATUS_MESSWERTE', 'ekp_ds2.STATUS_REGELUNGSWERTE', 'gr2.IDENT', 'gr2.STATUS_INKREMENTE']);
+        // The optional DS2 modules carry every job's code since 2026-11-29 (D2: GR2's actuator tests had lost theirs).
+        expect(optional.sort()).toEqual([
+            'dws.FS_LESEN',
+            'dws.FS_QUICK_LESEN',
+            'dws.HERSTELLDATEN_LESEN',
+            'dws.IDENT',
+            'dws.PRUEFSTEMPEL_LESEN',
+            'dws.STATUS_IO',
+            'ekp_ds2.C_CI_LESEN',
+            'ekp_ds2.C_FG_LESEN',
+            'ekp_ds2.FS_ZAEHLER',
+            'ekp_ds2.IDENT',
+            'ekp_ds2.PRUEFSTEMPEL_LESEN',
+            'ekp_ds2.STATUS_EINREGELZEIT',
+            'ekp_ds2.STATUS_MESSWERTE',
+            'ekp_ds2.STATUS_REGELUNGSWERTE',
+            'gr2.CODIERDATEN_LESEN',
+            'gr2.FS_QUICK_LESEN',
+            'gr2.IDENT',
+            'gr2.STATUS_INKREMENTE',
+            'gr2.STATUS_LEITUNG_MFL',
+            'gr2.STATUS_LESEN',
+        ]);
         //
         // 127 -> 790 (owner's plan, 2026-11-29): reads go by the frames their own code and EdiabasLib build alike.
         // 790 -> 1019 (the same plan, 仮の置き場 and 穴 3): the bytes each module's own SGBD reads with, and
         // the jobs filed with the things that drive whose every frame reads.
-        expect(runnable.length - optional.length).toBe(1019);
+        // 1019 -> 1037 (運営者の決定 D1, 2026-11-29): ECU_CONFIG of two DMEs (the gearbox's IDENT at 0x32) and the
+        // navigation's reads at 0x3B.
+        expect(runnable.length - optional.length).toBe(1037);
     });
 });

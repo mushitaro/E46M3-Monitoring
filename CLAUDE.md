@@ -59,7 +59,10 @@ Next.js 16 / React 19 / Tailwind v4、`output: 'export'` の静的書き出し�
   測り直さない `follow` の許可）。M3 でない E46 では、停車・電圧・エンジンをその車の DME 自身のジョブで測り、
   その車で一度 0 より上を見た車速だけを停車の証にする（`readDmeState`）。
 - **モジュールには、そのモジュール自身の SGBD が送るものだけを送る。** 宛先は送るたびに名前で
-  言う（`link.to(address)`）。IDENT・消去・ハートビートは `packages/monitoring-engine/src/moduleProtocol.ts` が
+  言う（`link.to(address)`）。ジョブのコードが別のモジュールのアドレスへ送るもの（DSC の舵角の較正 → 0x57 の舵角センサ、
+  DME の ECU_CONFIG → 0x32 の変速機、ナビ → 0x3B の表示部）は、`packages/monitoring-engine/src/otherAddress.ts` の表にあり、
+  そのアドレスの IDENT が表のモジュールだと言うか、規則の無いアドレスなら IDENT に答えたときだけ送り、読み返しが
+  送り先を言う（運営者の決定 D1、2026-11-29）。イモビの同期（0x44）は出さない。IDENT・消去・ハートビートは `packages/monitoring-engine/src/moduleProtocol.ts` が
   そのモジュールのテレグラム表から完全一致で取る。故障読取は、そのモジュール自身の FS_LESEN ジョブを
   アプリの中で動かして進める（`packages/monitoring-engine/src/sgbd/faultRead.ts`。運営者 2026-11-13）：ジョブが組む電文を
   一つずつ `runGate` の `mayJobSend`（このモジュール宛て・読取か、エアバッグが自分のジョブで先に送る

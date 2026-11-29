@@ -121,7 +121,7 @@ export function mayActuate(
         telegram,
         control: bytes[2],
         requires: 'parked',
-        ...(drives ? { actuation: actuationTerms(job, decision) } : {}),
+        ...(drives ? { actuation: actuationTerms(job, decision, telegram, ctx.moduleId) } : {}),
         ...(drives && job.args.length ? { args: [...(ctx.args ?? [])] } : {}),
     };
 }

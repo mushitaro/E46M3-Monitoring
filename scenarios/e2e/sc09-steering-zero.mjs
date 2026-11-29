@@ -4,13 +4,15 @@ import { always, bodyText, confirmRun, tool, until } from './_owner.mjs';
  * SC09（docs/VIRTUAL-CAR-TESTS.md M1）：調整（画面）— 舵角のゼロ点。
  * ADAPTATION で舵角のゼロ点を選ぶと前提（ハンドルをまっすぐ・停車）が出て、実行すると「完了」、続けて舵角を読み 0° 付近を表示する。
  * 後期 M3 の練習の車では、舵角のゼロ点は DSC（0x56、DSC_E46）の ABGLEICH_LWS_AQ_SENSOREN（舵角センサに直接アクセスしゼロ点較正）。
+ * このジョブは自分のコードで舵角センサ（0x57）にも 2 通送る。0x57 が IDENT に答えたときだけそこへ送り、読み返しが
+ * 舵角センサとアドレスを言う（運営者の決定 D1、2026-11-29。T5）。
  */
 const JOB = 'ABGLEICH_LWS_AQ_SENSOREN';
 const NAME = '舵角センサ(LWS)に直接アクセスしゼロ点較正を実行';
 
 const scenario = {
     id: 'SC09',
-    title: '調整（画面）：舵角のゼロ点 → 前提 → 実行 → 完了と 0° 付近',
+    title: '調整（画面）：舵角のゼロ点 → 前提と 0x57 の読み返し → 実行 → 完了と 0° 付近',
     story:
         '停車中、オーナーが PC で DSC を選んでつなぎ、ADAPTATION で舵角のゼロ点を選ぶ。前提（ハンドルをまっすぐ・停車）が出る。' +
         '実行すると「完了」と出て、続けて舵角の値を読み、0° 付近になったことを表示する。',
@@ -47,6 +49,16 @@ const scenario = {
             },
         },
         { screen: { desc: '前提（ハンドルをまっすぐ・停車）が出る', has: ['まっすぐ', '停車'] } },
+        {
+            ai: 'monitoring_catalog',
+            args: { module: 'dsc_e46', query: 'ABGLEICH_LWS' },
+            means: 'AI の読み返しが、舵角センサ（0x57）にも送ることを言う（D1）',
+            expect: (r) => {
+                const j = (r?.jobs ?? []).find((x) => x.job === JOB);
+                const also = j?.readBack?.alsoTo ?? [];
+                return also.some((o) => o.address === '0x57' && o.partJa === '舵角センサ') && /舵角センサ（0x57）にも/.test(j.readBack.say) ? true : JSON.stringify(j?.readBack ?? j ?? r).slice(0, 300);
+            },
+        },
         { shot: 's01-preconditions' },
         {
             check: {
@@ -56,9 +68,6 @@ const scenario = {
                     const can = await until(page, async () => (await start.count()) > 0, 3000, 250);
                     if (can) return true;
                     const text = await bodyText(page);
-                    // The DSC's zero point also writes the sensor's calibration (ABGLEICH_SCHREIBEN at 0x57), and
-                    // writes are off in the owner's table: the screen says so and where it can be done instead.
-                    if (/書き込み|書込/.test(text) && /ディーラー|INPA/.test(text)) return true;
                     const reason = /送りません|確定していません/.test(text) ? text.match(/[^\n]*(送りません|確定していません)[^\n]*/)?.[0] : null;
                     return `実行できない。画面の理由：「${reason ?? 'なし'}」（どうすれば動くかは言っていない）`;
                 },
@@ -69,8 +78,10 @@ const scenario = {
                 desc: '実行 → 「完了」と出る',
                 run: async (page) => {
                     const start = page.locator('button.rounded-full:not([disabled])').filter({ hasText: /^(Start|Run|実行)$/ }).first();
-                    if ((await start.count()) === 0) return /書き込み|書込/.test(await bodyText(page)) ? true : '実行のボタンが無いので実行できない';
+                    if ((await start.count()) === 0) return '実行のボタンが無いので実行できない';
                     await start.click();
+                    const said = await until(page, async () => /舵角センサ（0x57）にも/.test(await bodyText(page)), 3000, 250);
+                    if (!said) return '確認の画面が、舵角センサ（0x57）にも送ることを言わない';
                     if (!(await confirmRun(page))) return '確認が出ない';
                     const done = await until(page, async () => /完了/.test(await bodyText(page)), 8000, 300);
                     const s = await tool(page, 'monitoring_status');
@@ -83,7 +94,6 @@ const scenario = {
                 desc: '続けて舵角の値を読み、0° 付近（±2°）を単位つきで表示する',
                 run: async (page) => {
                     const text = await bodyText(page);
-                    if (/書き込み|書込/.test(text) && /ディーラー|INPA/.test(text)) return true;
                     const m = /舵角[^\n]*\n?\s*(-?[\d.]+)\s*°/.exec(text);
                     return m && Math.abs(Number(m[1])) <= 2 ? true : '舵角の値が画面に無い';
                 },

@@ -1,7 +1,7 @@
 import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { practiceBus, practiceKwpAnswer, setPracticeAnswers, type EcuIndex, type EcuProfile, type JobFramesOracle, type SgbdResultsTable, type TelegramTable } from '@tsunagi/monitoring-engine';
+import { OTHER_ADDRESS, practiceBus, practiceKwpAnswer, setPracticeAnswers, type EcuIndex, type EcuProfile, type JobFramesOracle, type SgbdResultsTable, type TelegramTable } from '@tsunagi/monitoring-engine';
 import { runCoverage } from './runCoverage';
 
 /**
@@ -29,7 +29,8 @@ describe.skipIf(!HAVE)('PRACTICE answers every frame of every job that runs, and
             oracle,
         }).filter((i) => i.status === 'runs');
         setPracticeAnswers(oracle);
-        const addresses = [...new Set(index.modules.map((m) => m.address))];
+        // The modules' own addresses, and the other addresses their jobs send to (otherAddress, D1).
+        const addresses = [...new Set([...index.modules.map((m) => m.address), ...Object.values(OTHER_ADDRESS).flat().map((o) => o.address)])];
         const bus = new Map(practiceBus(addresses).map((e) => [e.address, e]));
         const refused: string[] = [];
         for (const item of items) {

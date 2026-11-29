@@ -320,7 +320,7 @@ describe('what a real car is sent as a read today', () => {
         }
     }
 
-    it('is 1027 jobs across 62 modules, sent as reads', () => {
+    it('is 1057 jobs across 62 modules, sent as reads', () => {
         // 103 across 36 until 2026-11-11's non-M3 DMEs and GS20 arrived (six modules, 23 jobs): their own
         // read-only reads (control bytes already in `READ_ONLY_CONTROLS`). The policy did not move, and an
         // M3 is sent none of them — which module is at an address is its IDENT's to say (lib/variants).
@@ -355,7 +355,11 @@ describe('what a real car is sent as a read today', () => {
         // Then 798 -> 1027 (owner's plan, 2026-11-29, 仮の置き場 and 穴 3): a control byte reads on a module
         // when its own SGBD reads with it (runGate.ownReadControls: 0x0e, 0x1b, 0x08 … sent only by its
         // reads), and a job filed with the things that drive whose every frame reads goes as a read.
-        expect(allowed.length).toBe(1027);
+        //
+        // Then 1027 -> 1057 (運営者の決定 D1・D2, 2026-11-29): the DME's ECU_CONFIG, which asks the gearbox its IDENT;
+        // the navigation's reads at 0x3B; and the cruise control's, DWS's and the fuel pump's reads, whose code is
+        // now carried.
+        expect(allowed.length).toBe(1057);
         expect(new Set(allowed.map((a) => a.split('.')[0])).size).toBe(62);
     });
 

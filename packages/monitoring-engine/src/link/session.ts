@@ -68,6 +68,7 @@ import type { ReadRecord } from '../investigation/readRecord.ts';
 import { moduleProtocol, type ModuleProtocol } from '../moduleProtocol.ts';
 import { loadEcuCatalog } from '../ecuCatalog.ts';
 import { jobReturnsVin, withoutVin } from '../vin.ts';
+import { otherAddressFor, otherAddressesOf } from '../otherAddress.ts';
 import { bestTelegram, loadTelegrams } from '../telegrams.ts';
 import { PracticePort, setPracticeAnswers } from '../practiceEcu.ts';
 import { loadJobFramesOracle, type JobFramesOracle } from '../sgbd/agreedFrame.ts';
@@ -91,7 +92,7 @@ import { exchangeMeasurement, nativeMeasurement, validMeasurement, type NativeMe
 import { moduleLogGate, moduleLogValues, type ModuleLogRead } from '../sgbd/logChannels.ts';
 import { DME_ADDRESS, commonIdent, fittedFrom, frameVerdict, isCommonIdent, isM3, kwpIdentityGroup, mayModuleBeSent, ruleFor, type Fitment, type Fitted } from '../variants.ts';
 import type { Ledger } from '../ledger.ts';
-import { mayRun, clearFaultsCommand, frameReadsInJob, isReadOnlyControl, permitCovers, readFramesOf, telegramBytes, type ActuationPermit, type ReadFrames, type SendRequirement } from '../runGate.ts';
+import { mayRun, clearFaultsCommand, frameReadsInJob, readerOf, isReadOnlyControl, permitCovers, readFramesOf, telegramBytes, type ActuationPermit, type ReadFrames, type SendRequirement } from '../runGate.ts';
 import { isReadNature, natureOf, MIN_RUN_VOLTAGE } from '../policy.ts';
 import { NotSentError, notSentOf, type NotSent } from './notSent.ts';
 import {
@@ -1410,6 +1411,10 @@ export class LinkSession {
         // A read that sends several frames, or any read of a KWP-on-DS2 module, likewise: each frame its
         // code builds goes only if it is the next of the frames the gate opened, and a read (2026-11-29).
         if (!permit && (target.kwp || (read?.sequence?.length ?? 0) > 1 || (read?.args?.length ?? 0) > 0)) return this.readByCode(link, jobId, hex, requires, read);
+        // A job whose own frame goes to another module's address (otherAddress, D1) likewise: the link
+        // asks that address who it is before the frame goes there.
+        const first = telegramBytes(hex);
+        if (first && first[0] !== target.address && otherAddressFor(target.moduleId, first[0])) return permit ? this.runByCode(link, jobId, hex, permit) : this.readByCode(link, jobId, hex, requires, read);
         // Otherwise a KWP-on-DS2 module is sent its identity and its fault read, and nothing else:
         // the catalogue path builds DS2 frames, which this module would read as something else.
         if (target.kwp) refuse(`${jobId}: ${target.moduleId} speaks KWP2000-shaped frames; only its identity, its fault read and what the owner's table opens are built for it.`);
@@ -1536,14 +1541,21 @@ export class LinkSession {
                 padAnswers: this.modeNow === 'practice',
                 maxSends: 16,
                 exchange: async (req) => {
-                    const built = finishFrame(req, target.address);
+                    const built = finishFrame(req, target.address, otherAddressesOf(target.moduleId));
                     if (!built.ok) throw new Error(`${jobId}: ${built.why}`);
                     const i = sent.length;
                     if (built.hex !== frames[i] && !(i >= frames.length && sent.includes(built.hex))) {
                         throw new NotSentError(jobId, 'permission', `frame ${i + 1}: the job would send ${built.hex}, not ${frames[i] ?? 'more than it was compared with'}`);
                     }
+                    // A frame to another module's address (D1): there only when its IDENT says the module listed.
+                    const other = built.bytes[0] !== target.address && built.bytes[0] !== 0xb8 ? await this.otherFor(link, target.moduleId, built.bytes[0], jobId) : null;
                     sent.push(built.hex);
-                    this.append('tx', `${jobId} [${i + 1}/${frames.length}]: ${built.hex}`);
+                    this.append('tx', `${jobId} [${i + 1}/${frames.length}]: ${built.hex}${other ? ` (to ${other.module} at 0x${built.bytes[0].toString(16).padStart(2, '0')})` : ''}`);
+                    if (other) {
+                        const f = await this.readFrame(link.to(built.bytes[0]), other.module, jobId, built.bytes[2], built.bytes.slice(3, built.bytes.length - 1));
+                        this.append('rx', `${f.payload.length} bytes (${other.module})`);
+                        return answerFrame(f.address, f.controlOrStatus, f.payload);
+                    }
                     if (transport) {
                         const f = kwpFrameOf(built.hex, `${jobId} (its own code)`);
                         if (!f) throw new Error(`${jobId}: ${built.hex} is not a KWP-on-DS2 frame`);
@@ -1604,6 +1616,57 @@ export class LinkSession {
         return result;
     }
 
+    /** Addresses that answered the common IDENT the link sent them itself (otherAddress `askIdent`), per link. */
+    private answered = new WeakMap<Ds2Link, Set<number>>();
+
+    /** Send `address` the common IDENT once a link; whether it answered. Silence is asked again next time. */
+    private async answersIdent(link: Ds2Link, address: number): Promise<boolean> {
+        const seen = this.answered.get(link) ?? new Set<number>();
+        this.answered.set(link, seen);
+        if (seen.has(address)) return true;
+        const to = link.to(address);
+        this.append('tx', `IDENT ${toHex(commonIdent(address))} (is anything at ${hex2(address)})`);
+        try {
+            const frame = await to.exchangeWithRetry(0x00, new Uint8Array(0), { attempts: 2 });
+            this.noteRead(to, hex2(address), 'IDENT', 0x00, new Uint8Array(0), { frame });
+            seen.add(address);
+            this.append('rx', `${hex2(address)} answered its IDENT`);
+            return true;
+        } catch (e) {
+            this.noteRead(to, hex2(address), 'IDENT', 0x00, new Uint8Array(0), { error: e });
+            this.append('info', `${hex2(address)}: no answer to its IDENT`);
+            return false;
+        }
+    }
+
+    /**
+     * A frame of `moduleId`'s own job to another module's address (otherAddress, D1): sent there only
+     * when that address says it is a module the list names — by its IDENT where the address has a rule,
+     * as any module's frames (`clearFor`). The module that answers there, or a refusal (S5).
+     */
+    private async otherFor(link: Ds2Link, moduleId: string, address: number, jobId: string): Promise<{ module: string }> {
+        const o = otherAddressFor(moduleId, address) ?? refuse(`${jobId}: ${moduleId}'s job sends to 0x${address.toString(16)}, which is not listed for it; nothing is sent there`);
+        if (this.link !== link) refuse('The identified connection has changed.');
+        // Each module the list names, the one already identified there first: the first its IDENT allows.
+        const at = this.fitmentNow.get(address)?.moduleId;
+        let why: unknown = null;
+        for (const candidate of at && o.expect.includes(at) ? [at] : o.expect) {
+            try {
+                await this.clearFor(address, candidate);
+                // An address no rule tells apart (0x57 on an M3): its common IDENT must be answered on this
+                // connection, so the frame goes to a module that is there, not into the line.
+                if (!ruleFor(this.identity.rules, address) && (this.identity.identOk.has(address) ? (await this.identify(link, address)).answer === null : o.askIdent && !(await this.answersIdent(link, address)))) {
+                    refuse(`${jobId}: 0x${address.toString(16)} (the ${o.part.en}) did not answer its IDENT: nothing is sent there`);
+                }
+                return { module: this.fitmentNow.get(address)?.moduleId ?? candidate };
+            } catch (e) {
+                why = e;
+                if (this.link !== link) break;
+            }
+        }
+        throw why instanceof Error ? why : new Error(`${jobId}: 0x${address.toString(16)} is not the ${o.part.en} (${o.expect.join(', ')}): nothing is sent there`);
+    }
+
     /**
      * A read run as its own SGBD code runs: a read that sends several frames, a read with values, any
      * read of a KWP-on-DS2 module. Each frame the job builds goes only if it is the next of the frames
@@ -1618,7 +1681,8 @@ export class LinkSession {
         const frames = (read?.sequence?.length ? [...read.sequence] : [hex]).map((h) => h.trim().toLowerCase().replace(/\s+/g, ' '));
         for (const f of frames) {
             const b = telegramBytes(f);
-            if (!b || b[0] !== (target.kwp ? 0xb8 : target.address) || !frameReadsInJob(b, target.moduleId)) throw new Error(`${jobId}: ${f} is not a read for ${target.moduleId}`);
+            const own = b && b[0] === (target.kwp ? 0xb8 : target.address);
+            if (!b || (!own && !otherAddressFor(target.moduleId, b[0])) || !frameReadsInJob(b, readerOf(b, target.moduleId))) throw new Error(`${jobId}: ${f} is not a read for ${target.moduleId}`);
         }
         const measured = await this.preflight(link, jobId, requires);
         if (target.kwp) await this.clearFor(target.address, target.moduleId);
@@ -1634,14 +1698,21 @@ export class LinkSession {
                 padAnswers: this.modeNow === 'practice',
                 maxSends: 16,
                 exchange: async (req) => {
-                    const built = finishFrame(req, target.address);
+                    const built = finishFrame(req, target.address, otherAddressesOf(target.moduleId));
                     if (!built.ok) throw new Error(`${jobId}: ${built.why}`);
                     const i = sent.length;
                     if (built.hex !== frames[i] && !(i >= frames.length && sent.includes(built.hex))) {
                         throw new NotSentError(jobId, 'permission', `frame ${i + 1}: the job would send ${built.hex}, not ${frames[i] ?? 'more than it was compared with'}`);
                     }
+                    // A frame to another module's address (D1): there only when its IDENT says the module listed.
+                    const other = built.bytes[0] !== target.address && built.bytes[0] !== 0xb8 ? await this.otherFor(link, target.moduleId, built.bytes[0], jobId) : null;
                     sent.push(built.hex);
-                    this.append('tx', `${jobId} [${i + 1}/${frames.length}]: ${built.hex}`);
+                    this.append('tx', `${jobId} [${i + 1}/${frames.length}]: ${built.hex}${other ? ` (to ${other.module} at 0x${built.bytes[0].toString(16).padStart(2, '0')})` : ''}`);
+                    if (other) {
+                        const f = await this.readFrame(link.to(built.bytes[0]), other.module, jobId, built.bytes[2], built.bytes.slice(3, built.bytes.length - 1));
+                        this.append('rx', `${f.payload.length} bytes (${other.module})`);
+                        return answerFrame(f.address, f.controlOrStatus, f.payload);
+                    }
                     if (transport) {
                         const f = kwpFrameOf(built.hex, `${jobId} (its own code)`);
                         if (!f) throw new Error(`${jobId}: ${built.hex} is not a KWP-on-DS2 frame`);

@@ -493,7 +493,7 @@ export const ja: Localised = {
     runBlockShort: {
         run_block_programming: '書換系',
         run_block_identity: '同一性',
-        run_block_noTelegram: 'テレグラム未確定',
+        run_block_noTelegram: '電文が一致しない',
         run_block_needsArgs: '値を選ぶ',
         run_block_notRead: '読取ではない',
         run_block_controlWrites: '書込フレーム',

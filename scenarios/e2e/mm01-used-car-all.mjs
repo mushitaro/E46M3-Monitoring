@@ -125,7 +125,7 @@ const scenario = {
                         await row.click();
                         await page.waitForTimeout(600);
                         const text = await bodyText(page);
-                        if (!/今出ている|現在あり|散発|過去/.test(text)) bad.push(`${name}：状態が日本語で出ない`);
+                        if (!/今出ている|今ある|現在あり|散発|過去/.test(text)) bad.push(`${name}：状態が日本語で出ない`);
                     }
                     return bad.length ? bad.join('、') : true;
                 },

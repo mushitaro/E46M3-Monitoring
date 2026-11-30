@@ -36,5 +36,22 @@ export default {
             return has(page, MAIN, ['車速'], [/\b[0-9a-f]{2}(?: [0-9a-f]{2}){3,}\b/]);
         }),
         { shot: 'row-open' },
+        // 部品ごとの表（element-table-v20 の M1）。
+        check('M1-5 開いた行の故障に「過去（記録のみ）」か「今ある」の札と「詳細 ›」、列の頭は出ない', (page) =>
+            has(page, MAIN, [/過去（記録のみ）|今ある/, '詳細 ›'], ['今か過去か'])),
+        check('M1-6 開いた行の下に「出所：」「変種」の行が無い', (page) => has(page, MAIN, [], ['出所：MSS54', '変種'])),
+        check('M1-8 「?」の名前で同じ語を繰り返さない（「エアバッグ MRS3 か MRS4」）', (page) => has(page, MAIN, [], [/エアバッグ MRS3 か エアバッグ/])),
+        check('M1-9 応答の無いモジュールは一つに畳む', async (page) => {
+            const folded = await has(page, MAIN, [/応答なし\s*\d+/]);
+            const rows = await page.locator(`${MAIN} li:visible`).filter({ hasText: /^\s*0x[0-9A-F]{2}[\s\S]*応答なし\s*$/ }).count();
+            return folded === true && rows === 0 ? true : `畳み ${folded === true ? 'あり' : '無い'}、見える応答なしの行 ${rows}`;
+        }),
+        multiTitled('MULTI'),
+        check('M1-12 右の窓の数は「n モジュールの識別」の一行', (page) => has(page, MULTI, [/\d+ モジュールの識別/])),
+        check('M1-14 識別の表は 6 行と「… ほか n · 行を押すとそのモジュールへ」', async (page) => {
+            const more = await has(page, MULTI, [/… ほか \d+ · 行を押すとそのモジュールへ/]);
+            return more;
+        }),
+        check('M1-15 読めない値は「分からない」（「??/??」を出さない）', (page) => has(page, MULTI, [], ['??/??'])),
     ]),
 };

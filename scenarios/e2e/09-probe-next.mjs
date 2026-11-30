@@ -104,7 +104,7 @@ const scenario = {
         },
         { shot: 'compare' },
         { ui: 'tab', name: 'STARTUP', means: 'オーナーが STARTUP を開く' },
-        { screen: { desc: '系列：二つのセッション、v2 で足した項目と外した項目', has: ['SERIES', 'v2', '+19:tz2', '+J3'] } },
+        { screen: { desc: '系列：二つのセッション、v2 で足した項目と外した項目', has: ['セッションの系列', 'v2', '+19:tz2', '+J3'] } },
         { shot: 'series' },
     ],
 };

@@ -478,7 +478,7 @@ export const en: Localised = {
     runBlockShort: {
         run_block_programming: 'Programming',
         run_block_identity: 'Identity',
-        run_block_noTelegram: 'No telegram',
+        run_block_noTelegram: 'Frames do not agree',
         run_block_needsArgs: 'Choose values',
         run_block_notRead: 'Not a read',
         run_block_controlWrites: 'Writes control',

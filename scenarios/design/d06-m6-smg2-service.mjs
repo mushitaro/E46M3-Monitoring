@@ -35,6 +35,11 @@ export default {
             return has(page, MAIN, ['停車', /12\s*V/, 'エンジン', 'ニュートラル']);
         }),
         multiTitled('手順の進み'),
+        // 部品ごとの表（element-table-v20 の M6）。
+        check('M6-7 「測り直す」のボタンが無い（押すときに測る）', (page) => has(page, MAIN, [], ['測り直す'])),
+        check('M6-12 「部品を動かすものは ACTUATOR ›」', (page) => has(page, MAIN, ['部品を動かすものは ACTUATOR ›'])),
+        check('M6-13 右の窓の見出しに MULTI', (page) => has(page, MULTI, ['手順の進み', 'MULTI'])),
+        check('M6-15 HUB の下の字は STOP（ABORT ではない）', (page) => has(page, 'aside', ['STOP'], ['ABORT'])),
         check('右の窓に段の並び（条件を測る → … → 結果を読む）', (page) => has(page, MULTI, ['クラッチ食いつき点の学習', '条件を測る', '結果'])),
         { shot: 'selected' },
     ]),

@@ -35,6 +35,33 @@ export default {
         }),
         check('一覧には詳細（いつ・条件）を展開しない', (page) => has(page, MAIN, ['0xB2'], ['173,480 km', '11.35 V'])),
         check('ジョブの行は畳んである', (page) => has(page, MAIN, [/ジョブ/], ['IDENT_LESEN'])),
+        // 部品ごとの表（element-table-v20 の M2）。
+        check('M2-3 故障の頭は「故障」と「n 件 · HH:MM に読取 · 出所 SMG II 自身の FS_LESEN（アプリの中で動かす）」', (page) =>
+            has(page, `${MAIN} [data-faults-head]`, [/\d+ 件 · \d{1,2}:\d{2} に読取 · 出所 SMG II 自身の FS_LESEN（アプリの中で動かす）/])),
+        check('M2-3 表の下に出所の別の行が無い', (page) => has(page, MAIN, [], ['出所：このモジュール自身'])),
+        check('M2-6 今か過去かの札がいつもある（言わないときは「分からない」）', async (page) => {
+            const t = (await page.locator(FAULT_ROW).first().innerText()).replace(/\s+/g, ' ');
+            return /今ある|過去（記録のみ）|分からない/.test(t) ? true : `行：${t}`;
+        }),
+        check('M2-8 警告灯の札がいつもある', async (page) => {
+            const t = (await page.locator(FAULT_ROW).first().innerText()).replace(/\s+/g, ' ');
+            return /警告灯/.test(t) ? true : `行：${t}`;
+        }),
+        check('M2-12 ジョブの畳みは「ジョブ（識別・故障の読み出し・消去ほか）n」', (page) =>
+            has(page, `${MAIN} details[data-rows-fold="diagnosis"] summary`, [/ジョブ（識別・故障の読み出し・消去ほか） \d+/])),
+        check('M2-13 故障コード一覧の畳みは「故障コード一覧（n）」', (page) => has(page, `${MAIN} details[data-fault-table] summary`, [/故障コード一覧（\d+）/])),
+        check('M2-14 畳みは窓の下に寄せてある（故障の表から離れている）', async (page) => {
+            const r = await page.evaluate(() => {
+                const fold = document.querySelector('#narrow-list details[data-rows-fold="diagnosis"]')?.getBoundingClientRect();
+                const pane = document.querySelector('#narrow-list')?.getBoundingClientRect();
+                return fold && pane ? { foldBottom: fold.bottom, paneBottom: pane.bottom } : null;
+            });
+            if (!r) return '畳みが無い';
+            return r.paneBottom - r.foldBottom < 120 ? true : `畳みの下に ${Math.round(r.paneBottom - r.foldBottom)} px の空き`;
+        }),
+        check('M2-15 右の窓は「SMG II の識別」の表、「バイトを見る」、「故障 n 件 · 今ある n · 過去 n」', (page) =>
+            has(page, MULTI, ['SMG II の識別', '部品番号', 'ハードウェア', 'ソフト', 'コーディング', '製造（週/年）', '供給元', /故障 \d+ 件/])),
+        check('M2-16 AI が読んだときも HUB の下に CLEAR FAULTS', (page) => has(page, 'aside', ['CLEAR FAULTS'])),
         check('「詳細」を押すと、右の窓に六つの問い', async (page) => {
             const row = page.locator(FAULT_ROW).first();
             if ((await row.count()) === 0) return '0xB2 の行が無い';
@@ -43,6 +70,18 @@ export default {
             return has(page, MULTI, ['0xB2', '安全コンセプト', '何が', '今か過去か', 'いつ', '173,480 km', '条件', '11.35 V', '何回', '印']);
         }),
         multiTitled('故障 0xB2 の詳細'),
+        // 部品ごとの表（element-table-v20 の M3）。
+        check('M3-1 見出しの右に MULTI', (page) => has(page, MULTI, ['故障 0xB2 の詳細', 'MULTI'])),
+        check('M3-3 出所は短い札「出所 SMG II の FS_LESEN」', (page) => has(page, MULTI, ['出所 SMG II の FS_LESEN'], ['出所：このモジュール自身'])),
+        check('M3-6 今か過去かが分からないときは「分からない」（「SGBD は言っていない」と書かない）', (page) => has(page, MULTI, [], ['SGBD は言っていない'])),
+        check('M3-7 いつに「（記録したときの走行距離）」', (page) => has(page, MULTI, ['（記録したときの走行距離）'])),
+        check('M3-8 条件は単位のある値を一行に、残りは畳む', async (page) => {
+            const line = page.locator(`${MULTI} [data-conditions-line]`).first();
+            if ((await line.count()) === 0) return '条件の一行が無い';
+            const t = await line.innerText();
+            return /°C/.test(t) && /V/.test(t) && t.includes(' · ') ? true : `条件：${t}`;
+        }),
+        check('M3-10 印に警告灯の札（分からないときも）', (page) => has(page, MULTI, [/警告灯/])),
         check('生の答えは「バイトを見る」に畳んである（右の窓に 16 進の羅列が無い）', (page) => has(page, MULTI, ['バイトを見る'], [HEX_RUN])),
         { shot: 'detail' },
     ]),

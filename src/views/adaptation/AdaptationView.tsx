@@ -102,7 +102,8 @@ function AdaptationRows({ jobRows, profile, title }: { jobRows: JobRowsProps; pr
     const byId = new Map(profile.jobs.map((j) => [j.id, j]));
     const isReset = (job: string) => {
         const j = byId.get(job);
-        return !!j && natureOf(profile.id, j) === 'c_clear';
+        // A clear of what was learnt: by its nature, or by its name (「…_LOESCHEN」, ADAPT_LOESCHEN).
+        return !!j && (natureOf(profile.id, j) === 'c_clear' || /LOESCHEN/.test(j.id));
     };
     const resets = jobRows.rows.filter((r) => isReset(r.job));
     // The board's order (canvas G): a job that also goes to another module first, the rest as they come.

@@ -247,9 +247,10 @@ export function DiagnosisViz({
     // The module's identity, read by its own IDENT job, and the fault count in one line (canvas M2, J2).
     return (
         <div className="flex h-full flex-col p-4" data-module-identity>
-            <MultiTitle>{t.ident_of(short)}</MultiTitle>
+            <MultiTitle>{short ? t.ident_of(short) : t.ident_title}</MultiTitle>
             <ModuleIdentity moduleId={catalog?.id ?? null} ident={ident} />
-            {entries && <p className="mt-3 text-[11px] text-slate-500" data-fault-summary>{t.fault_summary(n, now, past)}</p>}
+            {/* Read and none is 「故障なし」, never a zero that reads like nothing was asked. */}
+            {entries && <p className="mt-3 text-[11px] text-slate-500" data-fault-summary>{n === 0 ? t.viz_clean : t.fault_summary(n, now, past)}</p>}
         </div>
     );
 }

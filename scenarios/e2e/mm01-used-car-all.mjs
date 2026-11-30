@@ -124,8 +124,13 @@ const scenario = {
                         }
                         await row.click();
                         await page.waitForTimeout(600);
-                        const text = await bodyText(page);
-                        if (!/今出ている|今ある|現在あり|散発|過去/.test(text)) bad.push(`${name}：状態が日本語で出ない`);
+                        // The opened row's own text: 「分からない」 elsewhere on the page (the identity table) says nothing here.
+                        const li = row.locator('xpath=ancestor::li[1]');
+                        const text = (await li.count()) ? await li.innerText() : await bodyText(page);
+                        // The state's own word on the opened row (canvas M2-6: 「分からない」 where its SGBD does not
+                        // say). Before design v20 this also matched the column heads (「今か過去か」), which an
+                        // opened row on ALL MODULES no longer shows (canvas M1-5).
+                        if (!/今出ている|今ある|現在あり|散発|過去（|分からない/.test(text)) bad.push(`${name}：状態が日本語で出ない`);
                     }
                     return bad.length ? bad.join('、') : true;
                 },

@@ -31,8 +31,36 @@ describe('the >_ log in the reader’s words', () => {
         ]);
     });
 
+    it('says an actuation, the address asked first and the measures before it (SC06)', () => {
+        const out = logWords(
+            [
+                line('info', 'PRACTICE mode — no vehicle attached. Values are synthetic. Module smg2 at 0x32.'),
+                line('tx', 'IDENT ‹4 バイト› (which module is at 0x12, chosen by D_0012)'),
+                line('rx', '0x12 is MSS54DS0 → mss54'),
+                line('tx', 'Speed preflight (DME block 19)'),
+                line('rx', 'speed 0 km/h, CAN 0 km/h → parked'),
+                line('tx', 'Battery and engine preflight (DME block 3)'),
+                line('rx', 'battery 13.8 V, engine 835 rpm'),
+                line('tx', 'STEUERN_STELLGLIED(HYDROPUMPE): ‹7 バイト›'),
+                line('rx', '0 bytes'),
+            ],
+            'ja',
+            nameOf,
+        );
+        expect(out.slice(1)).toEqual([
+            '0x12 の名乗りを読む ‹4 バイト›',
+            '0x12 は MSS54DS0（MSS54）',
+            '車速を測る（DME）',
+            '車速 0 km/h · 停車',
+            '電圧とエンジンを測る（DME）',
+            '電圧 13.8 V · エンジン 835 rpm',
+            'SMG II · STEUERN_STELLGLIED（HYDROPUMPE） ‹7 バイト›',
+            'SMG II · 0 バイト',
+        ]);
+    });
+
     it('leaves a line of another shape as the link wrote it, and English as written', () => {
-        expect(logWords([line('warn', 'Speed preflight (DME block 19)')], 'ja', nameOf)).toEqual(['Speed preflight (DME block 19)']);
+        expect(logWords([line('warn', 'Telegram table reloaded')], 'ja', nameOf)).toEqual(['Telegram table reloaded']);
         expect(logWords([line('ai', 'monitoring_faults (smg2)')], 'en', nameOf)).toEqual(['monitoring_faults (smg2)']);
     });
 });

@@ -11,6 +11,7 @@ export const NAVI = { width: 683, height: 400 };
 export const MAIN = '#narrow-list';
 export const MULTI = '#narrow-visu';
 export const HEADER = 'header';
+export const HUB = '[data-region="hub"]';
 
 /** A check that runs whatever failed before it. */
 export const check = (desc, run) => ({ always: true, check: { desc, run } });
@@ -52,3 +53,24 @@ export const headerNamesModule = (name) =>
 
 /** MULTI's own heading says what it shows (「右上の窓の見出しは、いま出しているものの名前」). */
 export const multiTitled = (title) => check(`右の窓（MULTI）の見出しが「${title}」`, (page) => has(page, MULTI, [title]));
+
+/**
+ * An explanation lives behind its section's ⓘ, not on the main screen (tsunagi-m-ux §17): the text is
+ * not showing in `scope`, and one of the ⓘ there opens it. The ⓘ is closed again after.
+ */
+export async function behindInfo(page, scope, text) {
+    const visible = async () => (await page.locator(scope).first().innerText()).includes(text);
+    if (await visible()) return `「${text}」が主画面に出ている`;
+    const toggles = page.locator(`${scope} button[aria-expanded][aria-controls]:visible`);
+    const n = await toggles.count();
+    for (let i = 0; i < n; i++) {
+        const b = toggles.nth(i);
+        if ((await b.getAttribute('aria-expanded')) === 'true') continue;
+        await b.click();
+        await page.waitForTimeout(150);
+        const found = await visible();
+        await b.click();
+        if (found) return true;
+    }
+    return `「${text}」が ⓘ の中に無い（ⓘ ${n}）`;
+}

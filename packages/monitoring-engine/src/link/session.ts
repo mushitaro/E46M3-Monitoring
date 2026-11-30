@@ -89,7 +89,7 @@ import { decisionFor } from '../policy.ts';
 import type { CatalogJob } from '../ecuCatalog.ts';
 import { mayReadWhileMoving, withdrawn } from '../ledger.ts';
 import { exchangeMeasurement, nativeMeasurement, validMeasurement, type NativeMeasurement } from '../sgbd/nativeMeasurement.ts';
-import { moduleLogGate, moduleLogValues, type ModuleLogRead } from '../sgbd/logChannels.ts';
+import { moduleLogGate, moduleLogKwpValues, moduleLogValues, type ModuleLogRead } from '../sgbd/logChannels.ts';
 import { DME_ADDRESS, commonIdent, fittedFrom, frameVerdict, isCommonIdent, isM3, kwpIdentityGroup, mayModuleBeSent, ruleFor, type Fitment, type Fitted } from '../variants.ts';
 import type { Ledger } from '../ledger.ts';
 import { mayRun, clearFaultsCommand, frameReadsInJob, readerOf, isReadOnlyControl, permitCovers, readFramesOf, telegramBytes, type ActuationPermit, type ReadFrames, type SendRequirement } from '../runGate.ts';
@@ -114,6 +114,12 @@ import type {
     ParkedObservation,
     RawFaultRead,
 } from './types.ts';
+
+/**
+ * While a screen that sends only on a standing car is open (`setWatchMotion`), the car's speed is read
+ * on a quiet line every this many beats (4 s), so the screen says the car moves before anyone presses.
+ */
+export const MOTION_WATCH_BEATS = 2;
 
 /** How often the hook calls `heartbeat`. */
 export const KEEP_ALIVE_INTERVAL_MS = 2000;
@@ -672,9 +678,13 @@ export class LinkSession {
         return next ? this.noteVehicleState(next) : null;
     }
 
-    private noteVehicleState(next: VehicleState): VehicleState {
+    private noteVehicleState(next: VehicleState, quiet = false): VehicleState {
         this.vehicleNow = next;
-        this.update({ vehicleState: next, motion: motionOf(next, next.at) });
+        const motion = motionOf(next, next.at);
+        // The heartbeat's reading (`quiet`) tells the screen only what changed: the same speed and motion
+        // again keeps the motion fresh without drawing the page again every few seconds.
+        const was = this.snap.vehicleState;
+        if (!quiet || motion !== this.snap.motion || was?.speedKmh !== next.speedKmh || was?.rpm !== next.rpm || was?.voltageV !== next.voltageV) this.update({ vehicleState: next, motion });
         if (this.motionTimer) clearTimeout(this.motionTimer);
         this.motionTimer = setTimeout(() => this.update({ motion: 'unknown' }), VEHICLE_STATE_MAX_AGE_MS + 1);
         return next;
@@ -897,11 +907,12 @@ export class LinkSession {
      * module is cleared here as `readFrame` clears every DS2 frame: on a car not identified as an M3,
      * which DSC is fitted is not known, and nothing is sent.
      */
-    private async kwpRead(link: Ds2Link, address: number, moduleId: string, job: string, frame: KwpFrame, requires: SendRequirement = 'none') {
+    private async kwpRead(link: Ds2Link, address: number, moduleId: string, job: string, frame: KwpFrame, requires: SendRequirement = 'none', sampled = false) {
         await this.clearFor(address, moduleId);
         await this.preflight(link, `${moduleId} ${job}`, requires);
         const transport = this.transport ?? refuse('No open transport.');
-        this.append('tx', `${job} ${frame.hex} (${frame.source})`);
+        // A recording's samples are not each told in the comms log, as a DS2 module's are not.
+        if (!sampled) this.append('tx', `${job} ${frame.hex} (${frame.source})`);
         const record = (response: string | null, outcome: 'ok' | 'rejected' | 'failed', reason: string | null) => {
             const onRead = this.handlers.onRead;
             if (this.modeNow !== 'vehicle' || !onRead) return;
@@ -921,7 +932,7 @@ export class LinkSession {
                 await new Promise((r) => setTimeout(r, 500));
                 return link.withGate(() => kwpExchange(transport, frame));
             });
-            this.append('rx', toHex(answer.bytes));
+            if (!sampled) this.append('rx', toHex(answer.bytes));
             record(toHex(answer.bytes), 'ok', null);
             return answer;
         } catch (e) {
@@ -2008,6 +2019,29 @@ export class LinkSession {
                             }
                             if (!gate.frame) continue;
                             const bytes = gate.frame;
+                            if (read.kwp) {
+                                // A KWP-on-DS2 module (the DSC MK60): its frame, as its own code and
+                                // EdiabasLib build it, goes on the transport as every read of it does
+                                // (kwpRead: the module cleared first, one frame in flight), and its own
+                                // code reads the whole answer.
+                                const f = kwpFrameOf(toHex(bytes), `${read.job.id} (DATALOG)`);
+                                if (!f) {
+                                    moduleReads.splice(moduleReads.indexOf(read), 1);
+                                    this.append('info', `${read.module} ${read.job.id}: not recorded (run_block_noTelegram).`);
+                                    continue;
+                                }
+                                try {
+                                    const answer = await this.kwpRead(link, read.address, read.module, read.job.id, f, 'none', true);
+                                    Object.assign(values, moduleLogKwpValues(read, bytes, answer.bytes));
+                                } catch (e) {
+                                    if (!(isDs2Error(e) && (e.code === 'NEGATIVE_RESPONSE' || e.code === 'NOT_SENT'))) throw e;
+                                    // The module said no, or it is not the one at that address: this read
+                                    // stops, the run goes on. Not retried.
+                                    moduleReads.splice(moduleReads.indexOf(read), 1);
+                                    this.append('info', `${read.module} ${read.job.id}: ${e.code === 'NOT_SENT' ? 'not sent' : 'refused by the module'}; no longer recorded.`);
+                                }
+                                continue;
+                            }
                             const mod = link.to(read.address);
                             let frame: Ds2Frame | null = null;
                             for (let attempt = 0; attempt < 3 && frame === null; attempt++) {
@@ -2283,7 +2317,8 @@ export class LinkSession {
                 },
                 link,
                 // The DSC MK60's fault read, as the scan and its own screen send it.
-                kwpExchange: (moduleId, address, f) => this.kwpRead(link, address, moduleId, 'FS_LESEN', f),
+                // A sampled read (`job`) is not told in the comms log each time, as a DS2 module's is not.
+                kwpExchange: (moduleId, address, f, job) => this.kwpRead(link, address, moduleId, job ?? 'FS_LESEN', f, 'none', job !== undefined),
                 now: () => appNow(),
                 pause: yieldToEventLoop,
                 stopped: () => !this.polling || this.link !== link,
@@ -2376,6 +2411,21 @@ export class LinkSession {
     readonly heartbeat = (): void => {
         if (this.busy || this.polling || this.beating) return;
         const link = this.link;
+        // A screen that sends only on a standing car is open: its speed, read every MOTION_WATCH_BEATS
+        // beats on a quiet line, without an operation (no `busy`, so the screen does not flicker). What
+        // it says is shown, never taken as leave: a run measures again just before it sends (preflight).
+        if (link && this.watchingMotion && this.snap.state === 'connected' && !this.snap.lineLost && !link.isBusy && ++this.beatsSinceMotion >= MOTION_WATCH_BEATS) {
+            this.beatsSinceMotion = 0;
+            this.beating = true;
+            // The module in session is beaten after it in the same beat, so its keep-alive keeps its pace.
+            void this.quietMotion(link)
+                .catch(() => undefined)
+                .finally(() => {
+                    this.beating = false;
+                    if (!this.busy && !this.polling && this.link === link) this.beatModule(link);
+                });
+            return;
+        }
         // Another E46's DME whose own speed job has not been seen moving on this car: read it every
         // fifth beat (10 s) on a quiet line, so a short drive with the cable in opens it (D3). A read
         // the owner decided goes while moving (r_status). Not in PRACTICE, not once it has been seen.
@@ -2396,9 +2446,14 @@ export class LinkSession {
                 return;
             }
         }
+        if (link) this.beatModule(link);
+    };
+
+    /** The heartbeat's frame to the module in session, where it takes one (`heartbeat`). */
+    private beatModule(link: Ds2Link): void {
         const at = this.sessionAddress;
         const target = this.target;
-        if (!link || at === null || target.address !== at) return;
+        if (at === null || target.address !== at) return;
         // Not to an address its IDENT said is another module (SC10 F01: SMG II's 0x9E reached a GS20).
         const fitted = this.fitmentNow.get(at);
         if (fitted && (fitted.moduleId || fitted.sgbd) && fitted.moduleId !== target.moduleId) return;
@@ -2426,7 +2481,7 @@ export class LinkSession {
             .finally(() => {
                 this.beating = false;
             });
-    };
+    }
 
     /** A beat (or an operation while something is on) went unanswered: enough in a row is the line lost. */
     private lineMissed(): void {
@@ -2445,6 +2500,38 @@ export class LinkSession {
         this.append('info', 'The module answers its heartbeat again: the line is back.');
         if (this.lastErrorNow === LINE_LOST_MESSAGE) this.clearError();
         this.update({ lineLost: false });
+    }
+
+    /** A screen that sends only on a standing car is open: read the speed on the heartbeat (`MOTION_WATCH_BEATS`). */
+    private watchingMotion = false;
+    private beatsSinceMotion = 0;
+    readonly setWatchMotion = (on: boolean): void => {
+        if (on && !this.watchingMotion) this.beatsSinceMotion = MOTION_WATCH_BEATS - 1;
+        this.watchingMotion = on;
+    };
+
+    /**
+     * The car's speed for the screen, read by the DME as `measureMotion` reads it, but quietly: one try,
+     * not in the comms log, not in the read records (it is the heartbeat's, every few seconds). Which DME
+     * answers decides how, as in `measureMotion`: the common IDENT first, when this connection has not asked.
+     */
+    private async quietMotion(link: Ds2Link): Promise<void> {
+        if (!this.fitmentNow.has(DME_ADDRESS) && this.identity.identOk.has(DME_ADDRESS)) await this.identify(link, DME_ADDRESS).catch(() => null);
+        if (!this.fitmentNow.has(DME_ADDRESS) || this.link !== link) return;
+        if (!isM3(this.fitmentNow)) {
+            const st = await this.readDmeState(link);
+            if (st && st.speedKmh !== null && this.link === link) this.noteVehicleState({ speedKmh: st.speedKmh, speedCanKmh: null, rpm: st.rpm, voltageV: st.voltageV, at: appNow() }, true);
+            return;
+        }
+        const block = blockBySelection(SPEED_BLOCK);
+        if (!block) return;
+        const req = liveBlockRequest(SPEED_BLOCK);
+        const frame = await link.to(DME).exchange(req.control, req.payload);
+        if (this.link !== link || !isPositiveResponse(frame)) return;
+        const values: LiveValues = {};
+        for (const v of decodeLiveBlock(block, frame)) values[channelId(SPEED_BLOCK, v.symbol)] = v.value;
+        const next = vehicleStateFrom(values, appNow(), this.vehicleNow);
+        if (next) this.noteVehicleState(next, true);
     }
 
     /** Something is on at the module in session (the page's arming): beat it even without a keep-alive. */

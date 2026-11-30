@@ -442,7 +442,19 @@ const scenario = {
             },
         },
         { wait: 2500 },
-        { screen: { desc: '画面のチャンネルが 5 項目・1 ブロックに変わる', has: ['5 項目 / 1 ブロック = 1サンプルあたり 1 往復'] } },
+        // Design v20 M4-3・M4-6 (owner OK, 2026-11-29): the cost per sample and the blocks are not on the screen; the
+        // channels' head says how many, and the rate line says over how many modules.
+        {
+            check: {
+                desc: '画面のチャンネルが 5 項目・1 モジュールに変わる（「チャンネル（今の値） 5」「モジュール 1 つ」、設計 M4）',
+                run: async (page) => {
+                    const t = (await bodyText(page)).replace(/\s+/g, ' ');
+                    const five = /チャンネル（今の値） 5 /.test(t);
+                    const one = /（モジュール 1 つ）/.test(t);
+                    return five && one ? true : `5 項目 ${five}、モジュール 1 つ ${one}`;
+                },
+            },
+        },
         {
             check: {
                 desc: '実効レートが手順 2 より上がる',

@@ -1,4 +1,4 @@
-import { MAIN, MULTI, always, check, connectPractice, has, multiTitled } from './_design.mjs';
+import { HUB, MAIN, MULTI, always, check, connectPractice, has, multiTitled } from './_design.mjs';
 
 /** 設計 M4（DATALOG・記録中）。部品ごとの表（element-table-v20 の M4）を一つずつ確かめる。 */
 export default {
@@ -13,6 +13,11 @@ export default {
         { ai: 'monitoring_start_log', args: {} },
         { wait: 4000 },
         { shot: 'rec' },
+        check('M4-1 絞り込みの欄がある（J1 と同じ）', (page) => has(page, MAIN, ['⌕ 絞り込み'])),
+        check('M4-11 記録中の HUB の輪は次の操作の STOP（意匠：輪は今押せる一手を状態から出す。盤は RECORD・下に STOP）', async (page) => {
+            const ring = page.locator(`${HUB} button`).filter({ hasText: /^stop$/i }).first();
+            return (await ring.count()) && (await ring.isVisible()) ? true : '記録中の輪が STOP でない';
+        }),
         check('M4-2 頭は「記録」と右に「記録中 · 経過」。往復の行と三つの大きな数は無い', (page) =>
             has(page, `${MAIN} [data-datalog-head]`, [/記録中 · \d+:\d{2}/]).then(async (r) => (r === true ? has(page, MAIN, ['記録'], ['実効レート', '1サンプルあたり']) : r))),
         check('M4-3 数の行は一行「サンプル n · 1 秒あたり n 回（モジュール n つ）」', (page) =>

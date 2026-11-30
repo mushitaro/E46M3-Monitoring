@@ -47,7 +47,7 @@ import type { ModuleProtocol } from '../moduleProtocol.ts';
 import { isReadOnlyControl, mayRun, mayRunProtocolRead, telegramBytes, type RunBlockKey } from '../runGate.ts';
 import { nativeMeasurement, type NativeMeasurement } from '../sgbd/nativeMeasurement.ts';
 import { answerFrame, decodeFaultRead, decodeRead, telemetryValues, foldResults, type ReadValue, type SgbdFaultRead, type SgbdResultsTable } from '../sgbd/results.ts';
-import { parseDtcsByStatus, type KwpFrame } from '../kwpOnDs2.ts';
+import { kwpFrameOf, parseDtcsByStatus, type KwpFrame } from '../kwpOnDs2.ts';
 import { runSgbdJob } from '../sgbd/vm.ts';
 import type { Telegram } from '../telegrams.ts';
 import { motionOf, vehicleStateFrom, type Motion } from '../vehicleState.ts';
@@ -121,7 +121,7 @@ export interface ProbeDeps {
      * One KWP-on-DS2 exchange (the DSC MK60, lib/kwpOnDs2), as the scan and the module's own screen
      * send it; absent where the link cannot, and its fault steps are refused.
      */
-    kwpExchange?(moduleId: string, address: number, f: KwpFrame): Promise<{ data: Uint8Array; bytes?: Uint8Array }>;
+    kwpExchange?(moduleId: string, address: number, f: KwpFrame, job?: string): Promise<{ data: Uint8Array; bytes?: Uint8Array }>;
     maxSamples?: number;
     maxSeconds?: number;
 }
@@ -584,6 +584,37 @@ export async function runProbe(plan: ProbePlan, deps: ProbeDeps): Promise<ProbeR
         const bytes = telegramBytes(verdict.telegram.hex);
         if (!bytes || bytes[0] !== mod.protocol.address) return drop('refused', 'run_block_noTelegram');
         const hex = verdict.telegram.hex;
+        // A KWP-on-DS2 module (the DSC MK60): the frame its own code and EdiabasLib build alike goes as
+        // every read of it does (the link's kwpExchange), and its own code reads the whole answer.
+        if (mod.protocol.kwp) {
+            const f = kwpFrameOf(hex, `${what} (PROBE)`);
+            if (!f || !deps.kwpExchange) return drop('refused', f ? 'KWP2000-shaped frames: this link cannot send them here' : 'run_block_noTelegram');
+            try {
+                const answer = await deps.kwpExchange(lane.module, mod.protocol.address, f, what);
+                const whole = answer.bytes ?? Uint8Array.from([0xb8, 0xf1, f.target, answer.data.length, ...answer.data, 0]);
+                lane.failures = 0;
+                const telemetry = telemetryValues(mod.results, what, hex, whole, true);
+                for (const v of telemetry) {
+                    if (typeof v.value !== 'number') continue;
+                    const c = `${lane.module}:${lane.job}:${v.name}`;
+                    if (lane.results.has('*') || lane.results.has(v.name)) values[c] = v.value;
+                }
+                if (!lane.answered) {
+                    lane.answered = true;
+                    record({ step: 0, module: lane.module, what, request: hex, response: toHex(whole), outcome: 'ok', motion, values: telemetry });
+                    if (!telemetry.length) record({ step: 0, module: lane.module, what, request: hex, response: toHex(whole), outcome: 'rejected', reason: 'no complete numeric result', motion });
+                }
+                if (motion === 'parked') deps.onObserved?.({ id: `${lane.module}:${what}`, telegram: hex, response: toHex(whole), at: deps.now() });
+                return 'ok';
+            } catch (e) {
+                if (gateHeld(e)) return 'held';
+                const message = e instanceof Error ? e.message : String(e);
+                if (isDs2Error(e) && (e.code === 'NEGATIVE_RESPONSE' || e.code === 'NOT_SENT')) return drop('rejected', message, hex);
+                record({ step: 0, module: lane.module, what, request: hex, response: null, outcome: 'failed', reason: message, motion });
+                if (++lane.failures >= LINK_LOST_AFTER) lane.dropped = message;
+                return 'skipped';
+            }
+        }
         try {
             const frame = await deps.link.to(mod.protocol.address).exchangeWithRetry(bytes[2], bytes.slice(3, bytes.length - 1), { attempts: 2 });
             deps.link.assertPositive(frame, `${lane.module} ${what}`);
@@ -700,7 +731,8 @@ export async function runProbe(plan: ProbePlan, deps: ProbeDeps): Promise<ProbeR
         // read by its own FS_LESEN code where that reads to the end, else as ISO 14230 lays a $58 out).
         if (mod?.protocol.kwp) {
             if (s.kind === 'faults' && mod.protocol.kwp.faults.length > 0 && deps.kwpExchange) return kwpFaults(s, mod, motion);
-            settle('refused', s.kind === 'faults' ? 'KWP2000-shaped frames: this link cannot send them here' : 'KWP2000-shaped frames: a job read of this module is not in PROBE yet');
+            if (s.kind === 'read' && deps.kwpExchange) return kwpJobRead(s, mod, motion);
+            settle('refused', 'KWP2000-shaped frames: this link cannot send them here');
             record({ step: s.n, module: s.module, what: s.kind === 'read' ? s.job : 'FS_LESEN', request: null, response: null, outcome: 'refused', reason: st.reason, motion });
             return;
         }
@@ -796,6 +828,66 @@ export async function runProbe(plan: ProbePlan, deps: ProbeDeps): Promise<ProbeR
             settle('refused', reason);
             record({ step: s.n, module: s.module, what, request: null, response: null, outcome: 'refused', reason, motion });
         }
+    }
+
+    /**
+     * One read of a DSC MK60 job: the frame its own code and EdiabasLib build alike (the gate's), KWP-shaped
+     * on the DS2 line as every read of it goes, and the whole answer read by the job's own code.
+     */
+    async function kwpJobRead(s: Extract<ProbeStep, { kind: 'read' }>, mod: ProbeModule, motion: Motion) {
+        const st = stepOf(s.n);
+        const what = s.job;
+        const settle = (state: StepState, reason?: string) => {
+            st.state = state;
+            if (reason) st.reason = reason;
+            deps.onStep?.(s.n, state);
+        };
+        const refuse = (reason: string) => {
+            settle('refused', reason);
+            record({ step: s.n, module: s.module, what, request: null, response: null, outcome: 'refused', reason, motion });
+        };
+        const hit = mod.job(what);
+        if (!hit) return refuse('not in the catalogue');
+        const verdict = mayRun(hit.job, hit.telegram, deps.ledger(), { moduleId: s.module, motion });
+        if (!verdict.allowed) {
+            if (verdict.reason === 'run_block_moving') {
+                st.waiting = heldFor(motion);
+                return;
+            }
+            return refuse(verdict.reason);
+        }
+        if (verdict.requires === 'parked' && motion !== 'parked') {
+            st.waiting = heldFor(motion);
+            return;
+        }
+        delete st.waiting;
+        // One frame, the job's own: a job that sends several is not read here.
+        const f = (verdict.telegram.sequence?.length ?? 0) > 1 ? null : kwpFrameOf(verdict.telegram.hex, `${what} (PROBE)`);
+        if (!f || f.hex !== verdict.telegram.hex.trim().toLowerCase().replace(/\s+/g, ' ')) return refuse('run_block_noTelegram');
+        try {
+            const answer = await deps.kwpExchange!(s.module, mod.protocol.address, f, what);
+            const whole = answer.bytes ?? Uint8Array.from([0xb8, 0xf1, f.target, answer.data.length, ...answer.data, 0]);
+            let decoded: ReturnType<typeof decodeRead> = null;
+            try {
+                decoded = decodeRead(mod.results ?? null, what, f.hex, whole);
+            } catch {
+                decoded = null;
+            }
+            record({ step: s.n, module: s.module, what, request: f.hex, response: toHex(answer.data), outcome: 'ok', motion, ...(decoded ? { values: decoded.values } : {}) });
+            if (motion === 'parked') deps.onObserved?.({ id: `${s.module}:${what}`, telegram: f.hex, response: toHex(answer.data), at: deps.now() });
+        } catch (e) {
+            if (gateHeld(e)) return;
+            const message = e instanceof Error ? e.message : String(e);
+            const rejected = isDs2Error(e) && (e.code === 'NEGATIVE_RESPONSE' || e.code === 'NOT_SENT');
+            record({ step: s.n, module: s.module, what, request: f.hex, response: null, outcome: rejected ? 'rejected' : 'failed', reason: message, motion });
+            if (rejected) return settle('rejected', message);
+            const n = (failures.get(s.n) ?? 0) + 1;
+            failures.set(s.n, n);
+            if (n >= ONE_SHOT_ATTEMPTS) settle('failed', message);
+            return;
+        }
+        st.sent++;
+        if (st.sent >= (s.times ?? 1)) settle('done');
     }
 
     /** The DSC MK60's fault memory: its own FS_LESEN frames, KWP-shaped on the DS2 line, as the scan reads it. */

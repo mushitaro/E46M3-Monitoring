@@ -15,8 +15,8 @@ import { execStyleOf } from '../../lib/execStyle';
 import { useLang } from '../../lib/i18n';
 import { cautionFor, type JobTextTable } from '../../lib/jobText';
 import { placeOf } from '../../lib/surface';
-import { rowId, type JobRow } from '../../lib/rows';
-import { partWords, tailOf, valueOf, type ActuatorItem } from '../../lib/actuatorItems';
+import { actuatorGroups, rowId, type JobRow } from '../../lib/rows';
+import { partWords, valueOf, type ActuatorItem } from '../../lib/actuatorItems';
 import type { Ledger } from '@tsunagi/monitoring-engine';
 import type { RunVerdict, SendRequirement } from '@tsunagi/monitoring-engine';
 import { TEST_ID, tid } from '../../lib/testIds';
@@ -112,10 +112,12 @@ interface ActuatorPanelProps {
      * through `onAvailable` whether one is chosen that may go now.
      */
     hub?: { setRun: (press: (() => void) | null) => void; onAvailable: (ok: boolean) => void };
+    /** The job the screen has chosen (the assistant's monitoring_stage, a press elsewhere): its row is chosen here. */
+    selectedJobId?: string | null;
 }
 
 export function ActuatorPanel({
-    profile, telegrams, ledger, motion, jobText, mode, arming, parts, pick, variant, onConfirmVariant, execute, rows, filter, items, hub,
+    profile, telegrams, ledger, motion, jobText, mode, arming, parts, pick, variant, onConfirmVariant, execute, rows, filter, items, hub, selectedJobId,
 }: ActuatorPanelProps) {
     const { lang, t } = useLang();
     const [query, setQuery] = useState('');
@@ -243,6 +245,14 @@ export function ActuatorPanel({
     // The row chosen in the list: the hub's RUN presses it (canvas M7). Until one is chosen, the first the
     // design draws first, so the ring has something to run.
     const [picked, setPicked] = useState<string | null>(null);
+    // A job chosen on the screen from elsewhere (the assistant staged it): its first row becomes the chosen one,
+    // and the fold it is in opens (ItemList), so the row a person is to press is in sight.
+    const [stagedSeen, setStagedSeen] = useState<string | null>(null);
+    if (selectedJobId && selectedJobId !== stagedSeen && rows) {
+        setStagedSeen(selectedJobId);
+        const r = rows.find((x) => x.job === selectedJobId);
+        if (r) setPicked(rowId(r));
+    }
     const firstFeatured = rows?.find((r) => r.item?.featured);
     const pickedRow = rows?.find((r) => rowId(r) === picked) ?? firstFeatured ?? null;
     const pickedId = pickedRow ? rowId(pickedRow) : null;
@@ -339,9 +349,15 @@ export function ActuatorPanel({
             <Section
                 title={
                     <>
-                        {t.tab_actuator} <span className="normal-case tracking-normal text-slate-400">{t.actuator_head(moduleShort, rows ? rows.length : shown.length)}</span>
+                        {t.tab_actuator}{' '}
+                        <span className="normal-case tracking-normal text-slate-400 max-[899px]:hidden">{t.actuator_head(moduleShort, rows ? rows.length : shown.length)}</span>
+                        {/* A head unit's width: 「ACTUATOR · SMG II」 and the count at the right (canvas N2). */}
+                        <span className="min-[900px]:hidden" data-narrow-head>
+                            · {moduleShort}
+                        </span>
                     </>
                 }
+                actions={<span className="font-mono text-[11px] tabular-nums text-slate-600 min-[900px]:hidden">{rows ? rows.length : shown.length}</span>}
                 info={<ReasonGlossary lead={t.actuator_info} reasons={jobs.map((j) => verdicts.get(j.id))} />}
             >
                 {variant.state !== 'ok' && <VariantRow variant={variant} onConfirm={onConfirmVariant} />}
@@ -381,7 +397,8 @@ export function ActuatorPanel({
                         rows={rows}
                         filter={filter ?? ''}
                         group={t.actuator_group(moduleShort)}
-                        tail={tailOf(profile.id)}
+                        moduleId={profile.id}
+                        chosen={pickedId}
                         partsOf={(rs) => partsIn(rs)}
                         render={(r) => {
                             const job = jobs.find((j) => j.id === r.job);
@@ -663,24 +680,25 @@ function ItemList({
     filter,
     render,
     group,
-    tail,
+    moduleId,
+    chosen,
     partsOf,
 }: {
+    /** The row chosen in the list: the fold that holds it is open. */
+    chosen: string | null;
     rows: readonly JobRow[];
     filter: string;
     render: (r: JobRow) => React.ReactNode;
     /** The heading the design's rows sit under (canvas M7: 「部品を動かす（SMG II の作動テスト）」). */
     group: string;
-    /** The jobs drawn after the fold, by themselves (canvas M7: TESTPRG_STOP). */
-    tail: readonly string[];
+    /** Whose rows: its design's items and the jobs drawn after the fold (canvas M7: TESTPRG_STOP). */
+    moduleId: string;
     partsOf: (rows: readonly JobRow[]) => string[];
 }) {
     const { t } = useLang();
-    const featured = rows.filter((r) => r.item?.featured);
-    const last = rows.filter((r) => !r.item && tail.includes(r.job));
-    // Without the design's own items (another module), every row is listed as before.
-    const first = featured.length > 0 ? featured : rows.filter((r) => !r.item || r.item.featured);
-    const rest = rows.filter((r) => !first.includes(r) && !last.includes(r));
+    // The same groups the status lists the rows in (lib/rows `actuatorGroups`, T7).
+    const { first, rest, last } = actuatorGroups(moduleId, rows);
+    const featured = first.filter((r) => r.item?.featured);
     // The folded rows come in a transition after the first paint: React renders them in slices, so the
     // MSS54's long list does not hold the page in one long task (T13, design D10). They are in the page a
     // moment later, closed or open, as before.
@@ -693,14 +711,14 @@ function ItemList({
         <>
             {featured.length > 0 ? (
                 <details open data-actuator-group>
-                    <summary className={`cursor-pointer select-none px-2 py-1.5 ${PLAIN_LABEL} text-slate-300`}>{group}</summary>
+                    <summary className={`cursor-pointer select-none px-2 py-1.5 ${PLAIN_LABEL} text-slate-300 max-[899px]:hidden`}>{group}</summary>
                     <DataList>{first.map(render)}</DataList>
                 </details>
             ) : (
                 <DataList>{first.map(render)}</DataList>
             )}
             {rest.length > 0 && (
-                <details open={!!filter.trim() || undefined} data-items-more>
+                <details open={!!filter.trim() || rest.some((r) => rowId(r) === chosen) || undefined} data-items-more>
                     <summary className={`cursor-pointer select-none px-2 py-1.5 ${PLAIN_LABEL} text-slate-500`}>{t.actuator_moreOf(rest.length, words)}</summary>
                     {restReady && <DataList>{rest.map(render)}</DataList>}
                 </details>

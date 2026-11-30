@@ -98,6 +98,35 @@ export const CHROME = {
     // The hub's verb in the SERVICE tab, and the STOP/ABORT beside it.
     // Same rule as hub_* above: the label on the control is English, the
     // reason it is blocked (op_blocked_*, runBlock) is not.
+    // Column heads are instrument words too (tsunagi-m-ux §13: tabs, buttons, column heads), the same in
+    // both languages. The fault columns are the canvas's words (v20 J2) in the label's capitals.
+    col_code: 'CODE',
+    col_name: 'NAME',
+    col_state: 'NOW OR PAST',
+    col_count: 'COUNT',
+    col_lamp: 'LAMP',
+    col_module: 'MODULE',
+    col_part: 'PART NO.',
+    col_sw: 'SOFTWARE',
+    col_made: 'MADE (WK/YR)',
+    // Buttons are chrome as well (tsunagi-m-ux §13: one word in both languages; the consent button is the
+    // one exception). What a dialog's CANCEL leaves undone is said in the dialog's body, in the reader's language.
+    cancel: 'Cancel',
+    // DATALOG's sub-action under the hub: the job chosen in MAIN goes into the recording, or out of it.
+    datalog_recordIn: 'Add to log',
+    datalog_recordOut: 'Remove from log',
+    // DSC MK60's hydraulics: every valve and the pump released at once.
+    dsc_allOutputsOff: 'All outputs off',
+    assistant_turnOn: 'Turn on',
+    assistant_switchHere: 'Switch here',
+    crash_open: 'Open ›',
+    filter_clear: 'Clear filter',
+    // The empty state's words (tsunagi-m-design §2: the dashed ring and terse uppercase `AWAITING …`).
+    awaiting_read: 'AWAITING READ…',
+    awaiting_samples: 'AWAITING SAMPLES…',
+    awaiting_catalog: 'AWAITING CATALOG…',
+    awaiting_scan: 'AWAITING SCAN…',
+    awaiting_parts: 'AWAITING PARTS…',
     op_run: 'Run',
     op_stop: 'Stop',
     op_abort: 'Abort',

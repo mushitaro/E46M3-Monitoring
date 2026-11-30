@@ -225,6 +225,8 @@ export function GateDialog({
                 <summary className={`flex cursor-pointer list-none items-center gap-1.5 ${LABEL} text-slate-500 hover:text-slate-300`}>
                     <ChevronRight className="size-3 transition-transform group-open:rotate-90" aria-hidden="true" />
                     {t.gate_bytes}
+                    {/* Only a frame the job's own code and EdiabasLib build alike reaches this dialog (sgbd/agreedFrame). */}
+                    {verdict.telegram.basis === 'agreed' && <span className="normal-case tracking-normal">{t.gate_bytesAgreed}</span>}
                 </summary>
                 <Well className="mt-1">
                     {lines.map((l) => (

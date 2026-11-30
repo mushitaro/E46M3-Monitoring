@@ -158,10 +158,17 @@ const scenario = {
         },
         {
             check: {
-                desc: '手順 4：結果欄に「送信」「応答 OK」',
+                // Design v20 M7-12 (owner OK, 2026-11-29): MULTI no longer prints the frame sent and the answer; the
+                // bytes are in >_, said in Japanese with the module's name (N4-5, N4-6). The send and its answer
+                // are read there.
+                desc: '手順 4：送ったことと答えが >_ に「SMG II · … バイト」で残る（設計 M7-12・N4-6）',
                 run: async (page) => {
-                    const t = await screenText(page);
-                    return /送信/.test(t) && /応答/.test(t) ? true : '結果欄（送信・応答）が出ない';
+                    await page.locator('button[aria-label="COMMS LOG"]:visible').first().click();
+                    await page.locator('[data-log-panel]').waitFor({ timeout: 3000 }).catch(() => {});
+                    const t = (await page.locator('[data-log-panel]').first().innerText().catch(() => '')).replace(/\s+/g, ' ');
+                    await page.keyboard.press('Escape');
+                    await page.waitForTimeout(200);
+                    return /SMG II · \d+ バイト/.test(t) ? true : `>_ に送受の行が無い：${t.slice(0, 300)}`;
                 },
             },
         },

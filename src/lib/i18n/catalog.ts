@@ -38,6 +38,8 @@ export interface Localised {
     channels_other: string;
     channels_otherNote: string;
     channels_module: string;
+    /** How many channels are chosen, at the right of DATALOG's head at a head unit's width (canvas N2). */
+    datalog_channelsN: (n: number) => string;
     channels_now: string;
     datalog_recordingAt: (elapsed: string) => string;
     datalog_graph: string;
@@ -234,7 +236,6 @@ export interface Localised {
     faultRef: string;
     faultRef_info: string;
     catalog_jobs: (n: number) => string;
-    cancel: string;
     /** The ⓘ beside a section title that opens its explanation (ui.tsx `Section` `info`). */
     info_show: string;
     info_hide: string;
@@ -264,9 +265,6 @@ export interface Localised {
     riskMix: string;
     /** Empty-state copy. Terse, uppercase-technical: what the instrument is
      *  waiting for, not an apology for having nothing. */
-    awaiting_read: string;
-    awaiting_samples: string;
-    awaiting_catalog: string;
     ident_note: (bytes: number) => string;
     /** Said beside a fault read from a module with no decoder: its bytes, as they came back. */
     faults_raw_note: (frames: number) => string;
@@ -282,6 +280,8 @@ export interface Localised {
      * Which module an address's IDENT chose (lib/variants), under its opened row: the SGBD, or `?`;
      * and when nothing but the IDENT went, why.
      */
+    /** Under an opened row whose IDENT chose no module the app carries: nothing else was sent (IJ15). */
+    scan_identOnly: (sgbd: string | null) => string;
     scan_variant: (sgbd: string | null, carried: boolean) => string;
     /** A shared address: which of its SGBDs is fitted is chosen on the select. */
     scan_shared: string;
@@ -294,6 +294,8 @@ export interface Localised {
     /** The scan engine's reasons, in the reader's words; undefined: none to say (the row says it already). */
     scan_reason: (reason: string) => string | null | undefined;
     /** What the list says while nothing is connected: what to do first (SC01 step 1). */
+    /** Under the disconnected sentence: what to press (owner 2026-11-02). */
+    start_do: string;
     start_hint: string;
     hub_vehicleOff: string;
     scan_disconnected: string;
@@ -301,7 +303,6 @@ export interface Localised {
     scan_sgbdRead: (sgbd: string, done: boolean) => string;
     /** The hub's notice while it runs. */
     scan_progress: (done: number, total: number) => string;
-    awaiting_scan: string;
     viz_scanAnswered: string;
     /** The hub's notice where a module's own SGBD carries no short IDENT or fault-read frame. */
     faults_notEstablished: string;
@@ -338,7 +339,6 @@ export interface Localised {
         items: { title: string; body: string }[];
         off: string;
     };
-    assistant_turnOn: string;
     assistant_turnOff: string;
     /** When the switch cannot be used yet: the WORKS notice is not confirmed, or this is not the WORKS build. */
     assistant_unavailable: string;
@@ -351,7 +351,6 @@ export interface Localised {
     /** The name a device answers as when the owner gave it none: the head unit, a phone, a computer. */
     assistant_defaultDevice: Record<'nav' | 'phone' | 'pc', string>;
     assistant_calls: (n: number) => string;
-    assistant_switchHere: string;
     assistant_catalogOk: string;
     assistant_catalogRefused: (reason: string) => string;
     assistant_device: string;
@@ -369,6 +368,12 @@ export interface Localised {
     sessions_nothing: string;
     sessions_onDevice: string;
     /** MEMORY: episodes the journal recorded and SAVE has not kept (lib/journal). */
+    sessions_savedFaults: string;
+    sessions_emptySavedFaults: string;
+    sessions_assistant: string;
+    sessions_movingOk: string;
+    sessions_recordFrom: (time: string, channels: string) => string;
+    sessions_readFrom: (time: string) => string;
     sessions_unkept: string;
     sessions_unkept_info: string;
     sessions_emptyUnkept: string;
@@ -443,6 +448,23 @@ export interface Localised {
     startup_fresh: string;
     startup_freshNote: string;
     startup_follows: (date: string) => string;
+    startup_carried: string;
+    startup_until: (when: string) => string;
+    startup_plan: string;
+    startup_planV: (v: number) => string;
+    startup_planNow: string;
+    startup_planLine: (purpose: string, steps: number, by: string, when: string) => string;
+    startup_planBefore: (vs: number[]) => string;
+    startup_noPlan: string;
+    startup_noCowork: string;
+    /** Who wrote an entry: the driver is the owner, their words relayed by voice; chat is the assistant. */
+    author: { driver: string; chat: string; desk: string; owner: string };
+    board_title: string;
+    board_autoShown: string;
+    board_planHead: (v: number) => string;
+    board_planCount: (done: number, n: number) => string;
+    board_stepDone: (by: string) => string;
+    board_stepNow: string;
     startup_runs: (n: number) => string;
     startup_ended: string;
     startup_new_title: string;
@@ -455,7 +477,6 @@ export interface Localised {
     board_vizTitle: string;
     series_title: string;
     board_vizEmpty: string;
-    board_listEmpty: string;
     faults_jobRead: string;
     board_noRun: string;
     board_noRunN: (n: number) => string;
@@ -532,6 +553,7 @@ export interface Localised {
     fault_detailMore: string;
     /** ACTUATOR: the module's other items, folded under those the design draws first (canvas M7). */
     actuator_head: (module: string, n: number) => string;
+    /** Under ACTUATOR's list at a head unit's width (canvas N2). */
     actuator_group: (module: string) => string;
     actuator_moreOf: (n: number, parts: readonly string[]) => string;
     actuator_pickedStops: string;
@@ -545,7 +567,6 @@ export interface Localised {
     /** The hub's line while a part is on: the part and the seconds left. */
     actuator_hubLine: (part: string, left: number | null) => string;
     /** The heading over the fault rows, column by column (canvas M2). */
-    fault_cols: { code: string; name: string; state: string; count: string; marks: string };
     /** MULTI's heading for one fault: before and after its code (the code is drawn as it is, not upper-cased). */
     fault_detailTitle: [string, string];
     /** Over the six questions in MULTI, and where they come from. */
@@ -559,7 +580,6 @@ export interface Localised {
     fault_summary: (n: number, now: number | null, past: number | null) => string;
     /** MULTI on ALL MODULES after a scan: each module's identity (canvas M1). */
     ident_title: string;
-    ident_cols: { module: string; part: string; sw: string; made: string };
     /** A row of that table opens the module's row in the list. */
     ident_open: string;
     /** How the fault was read (engine FaultVia), said beside it. */
@@ -611,15 +631,22 @@ export interface Localised {
     crash_activity: (kind: 'actuator' | 'procedure' | 'probe' | 'scan' | 'datalog' | 'read' | 'connected' | 'idle') => string;
     crash_notice: (when: string, doing: string) => string;
     crash_row: (when: string, screen: string, doing: string) => string;
-    crash_open: string;
     crash_detailTitle: string;
     crash_rows: { when: string; screen: string; doing: string; running: string; memory: string };
     crash_logLine: (when: string, what: string) => string;
+    /** The app's line under it in >_: this page opened again, the record kept up to when (canvas N5). */
+    crash_reopened: (when: string) => string;
     crash_detail: (running: string, open: string, gap: string, down: string) => string;
     crash_weight: (task: string, heap: string) => string;
     crash_duration: (s: number) => string;
     /** The job tabs' rows (lib/surface, lib/rows; PR 4). */
     rows_title: Record<'diagnosis' | 'datalog' | 'adaptation' | 'service' | 'actuator', string>;
+    /** The whole tab's count, where a tab draws its rows in two lists (ADAPTATION: the resets and the rest). */
+    row_vinOnly: string;
+    hub_moving: (kmh: number | null) => string;
+    gate_bytesAgreed: string;
+    series_count: string;
+    rows_tabCount: (shown: number, total: number) => string;
     rows_count: (shown: number, total: number) => string;
     rows_none: string;
     rows_noneFiltered: (filter: string) => string;
@@ -628,7 +655,6 @@ export interface Localised {
     row_readAt: (time: string) => string;
     filter_label: string;
     filter_placeholder: string;
-    filter_clear: string;
     datalog_rate: (perSecond: string, modules: number) => string;
     /** The physical checklist for an electrical fault. Safety copy lives here,
      *  in the reader's language — not as English literals at the call site. */
@@ -690,6 +716,17 @@ export interface Localised {
     svc_other: (first: string, n: number) => string;
     svc_toActuator: string;
     /** ADAPTATION's table (canvas M5): where the values come from and when they were read; MULTI's heading and count. */
+    adapt_step: { ident: (module: string) => string; clear: string; zero: string; run: string; otherIdent: (part: string, address: number) => string; otherClear: (part: string) => string; otherSend: (part: string) => string };
+    values_notRead: string;
+    values_readAt: (time: string, moving: boolean) => string;
+    values_front: string;
+    values_rear: string;
+    values_wheel: { vl: string; vr: string; hl: string; hr: string };
+    measured_offset: (value: string) => string;
+    measured_readAt: (job: string, time: string) => string;
+    measured_notRead: (job: string) => string;
+    datalog_recordMark: string;
+    datalog_moreReads: (n: number, names: string) => string;
     adapt_alsoTo: (part: string, address: number) => string;
     adapt_resets: string;
     adapt_resetNote: string;
@@ -710,7 +747,6 @@ export interface Localised {
     // --- DSC hydraulics ----------------------------------------------------
     dsc_title: string;
     dsc_stop: string;
-    dsc_allOutputsOff: string;
     dsc_appConstruct: string;
     dsc_drivesNote: string;
     dsc_absenceHint: string;
@@ -827,7 +863,7 @@ export interface Localised {
     provenance: Record<'sgbd-comment' | 'sgbd-args' | 'name-heuristic' | 'authored' | 'inferred', string>;
     // --- PR 6: the >_ log, the confirmation, the narrow screen, the reconnect (canvas N1〜N6) ---
     log_filter: Record<'all' | 'ai' | 'error' | 'comms', string>;
-    log_kind: Record<'tx' | 'rx' | 'info' | 'warn' | 'error' | 'ai', string>;
+    log_kind: Record<'tx' | 'rx' | 'info' | 'warn' | 'error' | 'ai' | 'refused', string>;
     log_bytes: (n: number) => string;
     log_openBytes: string;
     log_close: string;

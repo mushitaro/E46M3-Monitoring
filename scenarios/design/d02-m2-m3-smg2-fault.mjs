@@ -1,4 +1,4 @@
-import { HEX_RUN, MAIN, MULTI, always, check, connectPractice, has, headerNamesModule, multiTitled } from './_design.mjs';
+import { HEX_RUN, HUB, MAIN, MULTI, always, textOf, check, connectPractice, has, headerNamesModule, multiTitled } from './_design.mjs';
 import { B2_CAR, FAULT_ROW } from './_smg2.mjs';
 
 /**
@@ -38,6 +38,18 @@ export default {
         // 部品ごとの表（element-table-v20 の M2）。
         check('M2-3 故障の頭は「故障」と「n 件 · HH:MM に読取 · 出所 SMG II 自身の FS_LESEN（アプリの中で動かす）」', (page) =>
             has(page, `${MAIN} [data-faults-head]`, [/\d+ 件 · \d{1,2}:\d{2} に読取 · 出所 SMG II 自身の FS_LESEN（アプリの中で動かす）/])),
+        check('S8 閉じたモジュールの欄は短い名前「SMG II (E46 M3) ▾」', (page) => has(page, HUB, ['SMG II (E46 M3) ▾'])),
+        check('M2-1 絞り込みの欄が MAIN の頭にある（決めて：M1-1 と同じ）', (page) => has(page, MAIN, ['⌕ 絞り込み'])),
+        check('M2-2 モジュールの頭は「SMG II (E46 M3 変速機) · 0x32」', (page) => has(page, MAIN, [/SMG II \(E46 M3 変速機\) 0x32/])),
+        check('M2-4 列の頭は CODE · NAME · NOW OR PAST · COUNT · LAMP（意匠：列の頭は訳さない大文字の語。盤は日本語）', (page) => has(page, MAIN, [/CODE NAME NOW OR PAST COUNT LAMP/])),
+        check('M2-5 行は「0xB2 · 安全コンセプト レベル3」（記録時の値は名前に入れない）', (page) => has(page, MAIN, [/0xB2 安全コンセプト レベル3/], [/レベル3\s*（MU/])),
+        check('M2-7 回数は「n 回」', (page) => has(page, MAIN, [/0xB2[^]*?\d+ 回/])),
+        check('M2-9 行の右に「詳細」', (page) => has(page, MAIN, [/0xB2[^]*?詳細/])),
+        check('M2-17 丸ボタンは READ の字だけ（アイコンが無い）', async (page) => {
+            const ring = page.locator(`${HUB} button`).filter({ hasText: /^read$/i }).first();
+            if ((await ring.count()) === 0) return 'READ の丸が無い';
+            return (await ring.locator('svg').count()) === 0 ? true : 'アイコンがある';
+        }),
         check('M2-3 表の下に出所の別の行が無い', (page) => has(page, MAIN, [], ['出所：このモジュール自身'])),
         check('M2-6 今か過去かの札がいつもある（言わないときは「分からない」）', async (page) => {
             const t = (await page.locator(FAULT_ROW).first().innerText()).replace(/\s+/g, ' ');
@@ -81,6 +93,16 @@ export default {
             const t = await line.innerText();
             return /°C/.test(t) && /V/.test(t) && t.includes(' · ') ? true : `条件：${t}`;
         }),
+        check('M3-2 コードと名前「0xB2 安全コンセプト レベル3」', (page) => has(page, MULTI, [/0xB2 安全コンセプト レベル3/])),
+        check('M3-4 六つの問いの頭「六つの問い · SGBD の結果から」', (page) => has(page, MULTI, [/六つの問い SGBD の結果から/])),
+        check('M3-5 何がは名前だけ（独語の原文を続けない）', async (page) => {
+            const t = await textOf(page, MULTI);
+            const what = /何が (.*?) 今か過去か/.exec(t)?.[1] ?? '';
+            return what && !/[a-zäöüß]{5,}/.test(what) ? true : `何が：${what}`;
+        }),
+        check('M3-9 何回は「n 回」', (page) => has(page, MULTI, [/何回 \d+ 回/])),
+        check('M3-11 バイトは「▸ バイトを見る（生の答え）」に畳む', (page) => has(page, MULTI, ['バイトを見る（生の答え）'])),
+        check('M3-12 消す前の文「消すときは、停車を確かめて読み返してから。」', (page) => has(page, MULTI, ['消すときは、停車を確かめて読み返してから。'])),
         check('M3-10 印に警告灯の札（分からないときも）', (page) => has(page, MULTI, [/警告灯/])),
         check('生の答えは「バイトを見る」に畳んである（右の窓に 16 進の羅列が無い）', (page) => has(page, MULTI, ['バイトを見る'], [HEX_RUN])),
         { shot: 'detail' },

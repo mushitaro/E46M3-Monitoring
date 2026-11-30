@@ -213,9 +213,14 @@ export const ScanList = memo(function ScanList({ run, progress, index, mss54, se
             }} /> : undefined}
         >
             {!run ? (
-                <p className="py-2 font-mono text-xs text-slate-600">
-                    {progress ? t.scan_progress(progress.done, progress.total) : (idleHint ?? t.awaiting_scan)}
-                </p>
+                <>
+                    <p className="py-2 font-mono text-xs text-slate-600">
+                        {progress ? t.scan_progress(progress.done, progress.total) : (idleHint ?? t.awaiting_scan)}
+                    </p>
+                    {/* What to press, in one line (owner 2026-11-02, SC01): the canvas N6 sentence says what will be
+                        here; this one says how to get there. */}
+                    {!progress && idleHint && <p className="text-xs text-slate-500" data-start-do>{t.start_do}</p>}
+                </>
             ) : (
                 <>
                 <DataList>
@@ -290,7 +295,11 @@ function Opened({ r, profiles, lang }: { r: ScanResult; profiles: ReadonlyMap<st
             )}
             {cutShort && <p className="text-[11px] text-amber-400">{t.scan_partial}</p>}
             {/* Where it was read from is the detail's chip; which SGBD the IDENT chose is not a word for the
-                screen (canvas M1). Both stay in the record and the assistant's answer. */}
+                screen (canvas M1). Both stay in the record and the assistant's answer. Where the IDENT chose
+                none the app carries, the row says that nothing but the IDENT was sent (IJ15). */}
+            {r.variant && r.variant.basis !== 'm3-fitment' && r.variant.moduleId === null && (
+                <p className="text-[11px] text-slate-400">{t.scan_identOnly(r.variant.sgbd)}</p>
+            )}
             {reason && <p className="text-[11px] text-slate-500">{reason}</p>}
             {r.modules.length > 1 && !(r.variant?.moduleId && r.variant.basis !== 'm3-fitment') && <p className="text-[11px] text-slate-500">{t.scan_shared}</p>}
         </div>
@@ -344,12 +353,12 @@ export function ScanViz({ run, progress, index, ownerChose, onSelect }: Pick<Sca
             <Section title={t.ident_count(answered.length)}>
                 <table className="w-full table-fixed border-collapse text-left">
                     <thead>
-                        <tr className={`${PLAIN_LABEL} text-slate-500`}>
+                        <tr className={`${LABEL} text-slate-500`}>
                             <th className="w-12 px-1 py-1 font-normal" />
-                            <th className="px-1 py-1 font-normal">{t.ident_cols.module}</th>
-                            <th className="w-24 px-1 py-1 font-normal">{t.ident_cols.part}</th>
-                            <th className="w-20 px-1 py-1 font-normal">{t.ident_cols.sw}</th>
-                            <th className="w-20 px-1 py-1 font-normal">{t.ident_cols.made}</th>
+                            <th className="px-1 py-1 font-normal">{t.col_module}</th>
+                            <th className="w-24 px-1 py-1 font-normal">{t.col_part}</th>
+                            <th className="w-20 px-1 py-1 font-normal">{t.col_sw}</th>
+                            <th className="w-20 px-1 py-1 font-normal">{t.col_made}</th>
                         </tr>
                     </thead>
                     <tbody>

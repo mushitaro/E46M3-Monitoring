@@ -5,7 +5,7 @@ import { MousePointerClick } from 'lucide-react';
 import { DscHydraulicsPane } from '../../components/DscHydraulics';
 import { JobDetail, SequenceView } from '../../components/JobDetail';
 import { JobRows, type JobRowsProps } from '../../components/JobRows';
-import { DataList, DataRow, MultiTitle, Pane, Pill, Section, humanName } from '../../components/ui';
+import { DataList, DataRow, LABEL, MultiTitle, Pane, Pill, Section, humanName } from '../../components/ui';
 import type { JobRunResult } from '../../hooks/useDs2Link';
 import type { DscHydraulics } from '../../lib/dscHydraulics';
 import { jobIndex, type CatalogJob, type EcuProfile } from '@tsunagi/monitoring-engine';
@@ -225,10 +225,21 @@ function ProcedureSection({
                 data={{ 'data-procedure': p.id }}
                 selected={selected}
                 onSelect={() => onSelect(job)}
-                leading={<Pill tone={p.risk === 'high' ? 'danger' : 'caution'}>{p.risk === 'high' ? t.risk_high : t.risk_medium}</Pill>}
-                code={p.id}
+                // A head unit's width draws the short row (canvas N2: 名前 · 時間 · 停車中): no weight, no number.
+                leading={
+                    <span className="contents max-[899px]:hidden">
+                        <Pill tone={p.risk === 'high' ? 'danger' : 'caution'}>{p.risk === 'high' ? t.risk_high : t.risk_medium}</Pill>
+                        <span className="w-10 shrink-0 text-right font-mono text-[11px] tabular-nums text-slate-600">{p.id}</span>
+                    </span>
+                }
                 name={humanName(lang === 'en' ? p.name.en : p.name.ja)}
-                trailing={<span className="shrink-0 font-mono text-[11px] text-slate-500">{p.durMax}</span>}
+                trailing={
+                    <>
+                        <span className="shrink-0 font-mono text-[11px] text-slate-500">{p.durMax}</span>
+                        {/* Every procedure goes parked only (mayRunProcedure); the narrow row says so (canvas N2). */}
+                        <span className={`shrink-0 ${LABEL} text-slate-500 min-[900px]:hidden`}>{t.row_when.parked}</span>
+                    </>
+                }
                 below={selected ? <ProcedureConditions procedure={p} car={car} refused={gate(p.id)} /> : undefined}
             />
         );

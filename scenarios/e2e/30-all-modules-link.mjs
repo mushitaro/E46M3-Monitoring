@@ -27,11 +27,22 @@ const scenario = {
     id: 'S30',
     title: 'ALL MODULES のとき、回線が開くモジュールを画面と AI が言う',
     story:
-        'オーナーが DIAGNOSIS を ALL MODULES のまま開く。つなぐ前から、全モジュールの見出しの右に LINK 0x12 MSS54 と出ていて、つないでも残る。' +
+        'オーナーが DIAGNOSIS を ALL MODULES のまま開く。つなぐ前は「つながっていない」で LINK は無く、つなぐと全モジュールの見出しの右に LINK 0x12 MSS54 と出る。' +
         'AI に状態を聞くと、全モジュールが選ばれていて回線は MSS54 だと分けて答える。モジュールを一つ選ぶと LINK の表示は消える。',
     car: { dmeFaults: [] },
     steps: [
-        showsLink('つなぐ前'),
+        // Before the cable is open there is no link to name (canvas v20 N6, 2026-11-29; the design concept's
+        // "UI derived from state"): the head says 「つながっていない」 and no LINK.
+        {
+            check: {
+                desc: 'つなぐ前：回線は開いていないので LINK は出さず、頭は「つながっていない」（設計 N6）',
+                run: async (page) => {
+                    const t = await linkTarget(page);
+                    const head = await page.locator('#narrow-list').first().innerText();
+                    return t === null && /つながっていない/.test(head) ? true : `LINK ${t}`;
+                },
+            },
+        },
         ...connectPractice,
         showsLink('つないだあと'),
         {

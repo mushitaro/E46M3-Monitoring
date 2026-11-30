@@ -30,6 +30,12 @@ export function noteAiLine(text: string, t = Date.now()): void {
     listeners.forEach((l) => l());
 }
 
+/** A call the gate did not send: its own line, by its stop (canvas N4). */
+export function noteRefusedLine(stop: string, reason: string, kmh: number | null = null, t = Date.now()): void {
+    lines = [...lines.slice(-(MAX - 1)), { t, kind: 'refused', stop, kmh, text: `${stop} ${reason.slice(0, 160)} · not sent` }];
+    listeners.forEach((l) => l());
+}
+
 /** For tests: start empty. */
 export function resetAiLog(): void {
     lines = [];
@@ -80,6 +86,9 @@ export function loggedHandlers<H extends Record<string, (args: Record<string, un
             try {
                 const result = await handler(args);
                 noteAiLine(`${name}${named(args)}${outcome(result)}`);
+                const r = result as { started?: unknown; reason?: unknown; stop?: unknown; measured?: { speedKmh?: number | null } } | null;
+                if (r && typeof r === 'object' && r.started === false && typeof r.stop === 'string' && /^S[1-7]$/.test(r.stop) && typeof r.reason === 'string')
+                    noteRefusedLine(r.stop, r.reason, r.measured?.speedKmh ?? null);
                 return result;
             } catch (e) {
                 noteAiLine(`${name}${named(args)} — refused: ${(e instanceof Error ? e.message : String(e)).slice(0, 160)}`);

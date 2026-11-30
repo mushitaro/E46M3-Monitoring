@@ -3,27 +3,22 @@
 import { memo, useMemo, useState } from 'react';
 import { ArrowLeft, Database, Eye, Link2, Trash2 } from 'lucide-react';
 import { ConfirmDialog } from '../../components/ConfirmDialog';
-import { DataList, DataRow, Field, MultiTitle, Pane, Pill, Section, TextButton, Well, humanName } from '../../components/ui';
+import { DataList, DataRow, Field, LABEL, MultiTitle, Pane, Pill, Section, TextButton, Well, humanName } from '../../components/ui';
+import { useShowDetail } from '../../components/shell/ShowDetail';
+import { isShown, useFaultDetail, type FaultShown } from '../shared/FaultDetail';
+import { faultTitle } from '../../lib/faultWords';
 import { useLang } from '../../lib/i18n';
-import { faultEntries, faultSourceOfRaw, type EcuProfile } from '@tsunagi/monitoring-engine';
+import { faultEntries, faultSourceOfRaw, type EcuProfile, type FaultEntry } from '@tsunagi/monitoring-engine';
 import { KEEP_MS, expiresAt, type Episode, type JournalEvent } from '@tsunagi/monitoring-engine';
 import { needsSync, parseCsv, savedScanFaults, sessionFaultCount, sessionLabel, summarise, type SavedSession } from '@tsunagi/monitoring-engine';
 import { SAVE_TONE, SYNC_TONE } from '../../lib/sync/status';
 import { CountReadout } from '../shared/CountReadout';
 import { FaultEntries, useCatalogs } from '../shared/FaultEntries';
-import { StatusButton } from './StatusButton';
 import type { StatusLook } from '../../lib/sync/status';
 
 import { SavedValues } from './SavedValues';
 import type { CrashRecord } from '../../lib/crashRecord';
 import { crashText } from '../../lib/crashText';
-
-const NOTICE_TONE = {
-    info: 'text-slate-400',
-    ok: 'text-emerald-400',
-    warn: 'text-amber-400',
-    error: 'text-red-400',
-} as const;
 
 export interface MemoryViewState {
     viewing: string | null; view(id: string | null): void; local: SavedSession[] | null; busy: string | null;
@@ -52,13 +47,20 @@ export const SessionsView = memo(function SessionsView({
     ecuId,
     crashes = [],
     onOpenCrash,
+    onOpenSync,
+    assistantOn,
+    movingOk,
 }: {
+    /** Whether the assistant is on, for its line (canvas M8: 「アシスタント ON」). */
+    assistantOn?: boolean;
+    /** How many reads the ledger lets go while moving (canvas M8: 「走行中も許すもの（台帳）」). */
+    movingOk?: number;
     /** 「開く ›」 on a crash record: MULTI shows it (canvas N5). */
     onOpenCrash?: (r: CrashRecord) => void;
     sessions: MemoryViewState;
     /** 落ちた記録 (lib/crashRecord): the pages of this app that died without closing, oldest first. */
     crashes?: readonly CrashRecord[];
-    /** Opens SESSION SYNC (SyncPanel). The hub's SYNC opens it now (canvas M8); kept for the menu sheet's callers. */
+    /** Opens SESSION SYNC (SyncPanel), where the assistant and the ledger are set. The hub's SYNC opens it too. */
     onOpenSync?: () => void;
     /** The loaded module's catalogue, used to name a saved fault when the session is for the same module. */
     catalog: EcuProfile | null;
@@ -109,7 +111,7 @@ export const SessionsView = memo(function SessionsView({
                     // presses are SAVE in the row below and the hub's SAVE and SYNC; below 900px the menu
                     // sheet's SESSION cells, where TUNER keeps them (tsunagi-m-ux §11). Words and tones from
                     // lib/sync/status, so the places cannot disagree.
-                    <span className="flex items-baseline gap-2 font-mono text-[11px]" data-memory-state>
+                    <span className={`flex items-baseline gap-2 font-mono ${LABEL}`} data-memory-state>
                         <span className={SAVE_TONE[s.saveLook.tone] ?? 'text-slate-400'} title={s.saveLook.title}>{s.saveLook.label}</span>
                         {s.syncLook && (
                             <>
@@ -123,25 +125,32 @@ export const SessionsView = memo(function SessionsView({
                 <div className="flex flex-col gap-1.5">
                     <div className="flex items-baseline justify-between gap-3 text-xs text-slate-300">
                         {s.content ? <CurrentCounts s={s} /> : <span className="text-slate-500">{t.sessions_nothing}</span>}
-                        <span className="hidden min-[900px]:inline">
-                            <StatusButton look={s.saveLook} tones={SAVE_TONE} Icon={Database} busy={busy} onClick={() => void s.save()} />
-                        </span>
                     </div>
-                    {/* Reserved: the outcome of the last SAVE or SYNC appears here without moving
-                        the lists below it. */}
-                    <p className={`min-h-[18px] text-[11px] ${s.notice ? NOTICE_TONE[s.notice.tone] : ''}`}>
-                        {s.notice?.text}
-                    </p>
+                    {/* The outcome of the last SAVE or SYNC is the HUB's notice line (page.tsx), not a line here. */}
                 </div>
             </Section>
 
             {/* What the journal recorded and SAVE has not kept (lib/journal): newest first, each
                 with its days left. SAVE keeps one whole; JOIN joins it to the one before it. */}
-            <Section title={t.sessions_unkept} count={s.unkept.length} info={t.sessions_unkept_info}>
-                {s.unkept.length === 0 ? (
+            <Section title={t.sessions_unkept} count={s.unkept.length + (s.content ? 1 : 0)} info={t.sessions_unkept_info}>
+                {s.unkept.length === 0 && !s.content ? (
                     <p className="py-2 text-xs text-slate-500">{t.sessions_emptyUnkept}</p>
                 ) : (
                     <DataList>
+                        {/* This connection, first: what it recorded and read, and SAVE in its row (canvas M8:
+                            「03:02 からの記録（n・tmot） SAVE」). */}
+                        {s.content && (
+                            <DataRow
+                                key="now"
+                                data={{ 'data-unkept-now': '' }}
+                                name={humanName(nowLabel(s, t))}
+                                trailing={
+                                    <TextButton onClick={() => void s.save()} disabled={busy}>
+                                        {t.save}
+                                    </TextButton>
+                                }
+                            />
+                        )}
                         {s.unkept.map((ep, i) => (
                             <DataRow
                                 key={ep.start}
@@ -177,6 +186,8 @@ export const SessionsView = memo(function SessionsView({
                     </DataList>
                 )}
             </Section>
+
+            <SavedFaults sessions={s.local ?? []} catalog={catalog} />
 
             <Section title={t.sessions_onDevice} count={s.local?.length}>
                 {s.local !== null && s.local.length === 0 ? (
@@ -227,6 +238,18 @@ export const SessionsView = memo(function SessionsView({
             </Section>
 
             <CrashRecords records={crashes} onOpen={onOpenCrash} />
+
+            {/* The assistant and the ledger, one line each (canvas M8); they are set in SESSION SYNC. */}
+            {assistantOn !== undefined && (
+                <OneLine title={t.sessions_assistant} onOpen={onOpenSync} data="assistant">
+                    {assistantOn ? 'ON' : 'OFF'}
+                </OneLine>
+            )}
+            {movingOk !== undefined && (
+                <OneLine title={t.sessions_movingOk} onOpen={onOpenSync} data="moving-ok">
+                    {movingOk}
+                </OneLine>
+            )}
 
             {dialog}
         </Pane>
@@ -328,6 +351,108 @@ function lastFaultCount(ep: Episode): number | null {
     const last = <K extends 'faults' | 'scan'>(kind: K) => [...ep.events].reverse().find((e): e is Extract<Episode['events'][number], { kind: K }> => e.kind === kind);
     const faults = last('faults');
     return sessionFaultCount({ faults: faults?.faults ?? null, faultsAt: faults?.t, scan: last('scan')?.scan ?? null });
+}
+
+/** This connection's row in 「まだ残していない」: from when, and the channels it recorded (canvas M8). */
+function nowLabel(s: MemoryViewState, t: ReturnType<typeof useLang>['t']): string {
+    const ep = s.episodeNow;
+    const when = ep ? (ep.undated ? t.sessions_timeUnsure : new Date(ep.start).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })) : '—';
+    const log = ep ? lastDatalog(ep) : null;
+    const channels = log ? log.channels.map((c) => c.split(':').pop() ?? c) : [];
+    return channels.length > 0 ? t.sessions_recordFrom(when, channels.join('・')) : t.sessions_readFrom(when);
+}
+
+/** A section that is one line: its title, and at the right what it holds, pressed to open where it is set. */
+function OneLine({ title, children, onOpen, data }: { title: string; children: React.ReactNode; onOpen?: () => void; data: string }) {
+    return (
+        <Section
+            title={title}
+            actions={
+                onOpen ? (
+                    <button type="button" onClick={onOpen} className={`font-mono ${LABEL} text-slate-400 hover:text-blue-400`} data-memory-line={data}>
+                        {children}
+                    </button>
+                ) : (
+                    <span className={`font-mono ${LABEL} text-slate-400`} data-memory-line={data}>
+                        {children}
+                    </span>
+                )
+            }
+        >
+            {null}
+        </Section>
+    );
+}
+
+/**
+ * 保存した故障 (canvas M8): every fault the sessions on this device kept, one line each — when, the module,
+ * the code and its name — and 「詳細」 shows it on MULTI as DIAGNOSIS does (M3).
+ */
+function SavedFaults({ sessions, catalog }: { sessions: readonly SavedSession[]; catalog: EcuProfile | null }) {
+    const { lang, t } = useLang();
+    const { shown, show } = useFaultDetail();
+    const showDetail = useShowDetail();
+    const known = useMemo(() => new Map(catalog ? [[catalog.id, catalog] as const] : []), [catalog]);
+    const ids = useMemo(
+        () => [
+            ...new Set(
+                sessions.flatMap((x) => [
+                    ...(x.faults ? ['mss54'] : []),
+                    ...(x.rawFaults ? [x.ecu] : []),
+                    ...(x.scan?.modules ?? []).flatMap((m) => (m.source ? [m.source.via === 'mss54-decoder' ? 'mss54' : (m.module ?? '')] : [])),
+                ]),
+            ),
+        ].filter(Boolean),
+        [sessions],
+    );
+    const catalogs = useCatalogs(ids, known);
+    const rows = useMemo(() => {
+        const out: Array<{ key: string; at: number; module: string; entry: FaultEntry; where: string; bytes?: FaultShown['bytes'] }> = [];
+        const nameOf = (id: string) => {
+            const p = catalogs.get(id);
+            const n = p ? (lang === 'ja' ? p.name || p.name_en : p.name_en || p.name) : id;
+            return n.split(/\s*[（(]/)[0];
+        };
+        for (const x of [...sessions].sort((a, b) => b.createdAt - a.createdAt)) {
+            const at = x.faultsAt ?? x.createdAt;
+            const add = (module: string, entries: readonly FaultEntry[], where: string, bytes?: FaultShown['bytes']) =>
+                entries.forEach((entry, i) => out.push({ key: `${where}:${i}`, at, module, entry, where, bytes }));
+            if (x.faults) add(nameOf('mss54'), faultEntries({ via: 'mss54-decoder', entries: x.faults }, catalogs.get('mss54') ?? null), `saved:${x.id}:mss54`);
+            if (x.rawFaults) {
+                const src = faultSourceOfRaw(x.rawFaults);
+                if (src) add(nameOf(x.ecu), faultEntries(src, catalogs.get(x.ecu) ?? null), `saved:${x.id}:${x.ecu}`, x.rawFaults);
+            }
+            for (const m of x.scan?.modules ?? []) {
+                if (!m.source) continue;
+                const id = m.source.via === 'mss54-decoder' ? 'mss54' : (m.module ?? '');
+                add(nameOf(id), faultEntries(m.source, catalogs.get(id) ?? null), `saved:${x.id}:${m.address}`, m.reads);
+            }
+        }
+        return out;
+    }, [sessions, catalogs, lang]);
+    return (
+        <Section title={t.sessions_savedFaults} count={rows.length}>
+            {rows.length === 0 ? (
+                <p className="py-2 text-xs text-slate-500">{t.sessions_emptySavedFaults}</p>
+            ) : (
+                <DataList>
+                    {rows.map((r) => (
+                        <DataRow
+                            key={r.key}
+                            data={{ 'data-saved-fault': r.entry.codeText }}
+                            selected={isShown(shown, r.where, r.entry)}
+                            name={humanName(`${when(r.at)} · ${r.module} · ${r.entry.codeText} ${faultTitle(r.entry, lang)?.text ?? t.fault_unnamed}`)}
+                            onSelect={() => {
+                                show({ entry: r.entry, where: r.where, bytes: r.bytes, module: r.module });
+                                showDetail();
+                            }}
+                            trailing={<span className="shrink-0 text-[11px] text-blue-400">{t.fault_detail}</span>}
+                        />
+                    ))}
+                </DataList>
+            )}
+        </Section>
+    );
 }
 
 function CurrentCounts({ s }: { s: MemoryViewState }) {

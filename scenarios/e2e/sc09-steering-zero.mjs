@@ -90,7 +90,8 @@ const scenario = {
                     const text = await logText(page);
                     if (!/IDENT 57 04 00 53/.test(text)) return '0x57 への IDENT が >_ に無い';
                     if (!/to lws5 at 0x57\)\s*\n?[^\n]*bytes \(lws5\)/.test(text)) return '舵角センサへの電文と答えが >_ に無い';
-                    return /\[6\/6\][^\n]*\n?[^\n]*bytes/.test(text) ? true : 'DSC への 6 通目の答えが >_ に無い';
+                    // The answer's line reads 「DSC · 0 バイト」 in Japanese (lib/logWords), 「0 bytes」 in English.
+                    return /\[6\/6\][^\n]*\n?[^\n]*(bytes|バイト)/.test(text) ? true : 'DSC への 6 通目の答えが >_ に無い';
                 },
             },
         },

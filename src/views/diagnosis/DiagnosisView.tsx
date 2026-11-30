@@ -116,11 +116,15 @@ export const DiagnosisView = memo(function DiagnosisView({
                 actions={
                     entries ? (
                         <span className="text-[11px] normal-case text-slate-500" data-faults-head>
-                            {t.fault_readAt(entries.length, readAt, via ? t.fault_source(via, short) : null)}
+                            <span className="max-[899px]:hidden">{t.fault_readAt(entries.length, readAt, via ? t.fault_source(via, short) : null)}</span>
+                            {/* A head unit's width: how many and when, no source (canvas N1: 「故障 [数] 件 [時刻]」). */}
+                            <span className="min-[900px]:hidden">{t.fault_readAt(entries.length, readAt, null)}</span>
                         </span>
                     ) : undefined
                 }
                 note={rawFaults && !source ? t.faults_raw_note(rawFaults.length) : undefined}
+                // How a row reads, behind the ⓘ rather than under the list (tsunagi-m-ux §17).
+                info={entries && entries.length > 0 ? t.fault_narrowNote : undefined}
             >
                 {/* One part for every reading (views/shared/FaultEntries): the MSS54's decoder, the module's own
                     FS_LESEN run here (lib/sgbd/faultRead), where its SGBD reads the records (faultLayouts, not
@@ -136,8 +140,6 @@ export const DiagnosisView = memo(function DiagnosisView({
                         where={hex ?? ''}
                         module={short}
                     />
-                    {/* At the head unit's width the row is code, name and lamp; the rest is behind 「詳細」 (canvas N1). */}
-                    {entries.length > 0 && <p className="pt-1 text-[11px] text-slate-500 min-[900px]:hidden">{t.fault_narrowNote}</p>}
                     </>
                 ) : rawFaults ? (
                     // Nothing reads this answer: its bytes are all there is, one press away.

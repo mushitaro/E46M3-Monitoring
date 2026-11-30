@@ -23,7 +23,7 @@ export default {
         { ai: 'monitoring_display', args: { show: 'actuator', pane: 'list' } },
         { wait: 1000 },
         { shot: 'list' },
-        check('絞り込みが MAIN の頭にある', (page) => has(page, MAIN, ['絞り込み'])),
+        check('M7-1 絞り込みが MAIN の頭にある', (page) => has(page, MAIN, ['絞り込み'])),
         // 部品ごとの表（element-table-v20 の M7）。
         check('M7-2 頭は「ACTUATOR SMG II · 名前つき項目 n 件」（「2 / 41」「実行可能」の数え方は出さない）', (page) =>
             has(page, MAIN, ['ACTUATOR', /SMG II · 名前つき項目 \d+ 件/], ['件が実行可能'])),
@@ -43,6 +43,10 @@ export default {
             const row = page.locator(`${MAIN} li[data-row]`).filter({ hasText: 'クラッチの電磁弁' }).first();
             if ((await row.count()) === 0) return '行が無い';
             return (await row.locator('select').count()) === 1 ? true : '選ぶ欄が無い';
+        }),
+        check('M7-8 開いて見える行は 5 つ（群の 4 つと終える行）', async (page) => {
+            const n = await page.locator(`${MAIN} li[data-row]:visible`).count();
+            return n === 5 ? true : `${n} 行`;
         }),
         check('M7-9 ほかの畳みは中身の種類を言う（「… ほか（…）」）', (page) => has(page, `${MAIN} [data-items-more] summary`, [/… ほか（.+）/])),
         check('M7-10 終える行（TESTPRG_STOP）は群の外、最後にある', async (page) => {
@@ -67,7 +71,7 @@ export default {
             );
             return empty.length ? `名前が見えない行：${empty.join('、')}` : true;
         }),
-        check('項目の行に「停車中」の札がある', async (page) => {
+        check('M7-5 項目の行に「停車中」の札がある（重さ · 名前 · 停車中 · RUN）', async (page) => {
             const row = page.locator(`${MAIN} li[data-row]`).filter({ hasText: '油圧ポンプを入れる' }).first();
             if ((await row.count()) === 0) return '「油圧ポンプを入れる」の行が無い';
             return (await row.innerText()).includes('停車中') ? true : `行：${(await row.innerText()).replace(/\s+/g, ' ')}`;
@@ -82,7 +86,7 @@ export default {
         }),
         { shot: 'running' },
         check('M7-12 動いているときの右の窓に 16 進の電文が無い（バイトは >_ に）', (page) => has(page, MULTI, ['油圧ポンプ'], [HEX_RUN, '送信'])),
-        check('止めたあと、右の窓に「直前」の油圧ポンプが残る', async (page) => {
+        check('M7-11 止めたあと、右の窓に「直前」の油圧ポンプが残る', async (page) => {
             await page.getByText('STOP ALL', { exact: true }).first().click().catch(() => {});
             await page.waitForTimeout(1500);
             return has(page, MULTI, ['直前', '油圧ポンプ']);

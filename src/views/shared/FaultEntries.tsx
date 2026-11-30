@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useMemo, useState } from 'react';
-import { DataList, DataRow, Field, Fold, LABEL, PLAIN_LABEL, MicroLabel, MultiTitle, Pill, Section, humanName } from '../../components/ui';
+import { DataList, DataRow, Field, Fold, LABEL, MicroLabel, MultiTitle, Pill, Section, humanName } from '../../components/ui';
 import { useShowDetail } from '../../components/shell/ShowDetail';
 import { isShown, useFaultDetail, type FaultShown } from './FaultDetail';
 import { useLang } from '../../lib/i18n';
@@ -127,12 +127,12 @@ const COL_DETAIL = 'w-12 shrink-0 text-right';
 function FaultColumns() {
     const { t } = useLang();
     return (
-        <div className={`hidden items-baseline gap-x-3 px-2 ${PLAIN_LABEL} text-slate-600 min-[900px]:flex`} aria-hidden>
-            <span className="w-10 shrink-0 text-right">{t.fault_cols.code}</span>
-            <span className="min-w-0 flex-1">{t.fault_cols.name}</span>
-            <span className={COL_STATE}>{t.fault_cols.state}</span>
-            <span className={COL_COUNT}>{t.fault_cols.count}</span>
-            <span className={COL_MARKS}>{t.fault_cols.marks}</span>
+        <div className={`hidden items-baseline gap-x-3 px-2 ${LABEL} text-slate-600 min-[900px]:flex`} aria-hidden>
+            <span className="w-10 shrink-0 text-right">{t.col_code}</span>
+            <span className="min-w-0 flex-1">{t.col_name}</span>
+            <span className={COL_STATE}>{t.col_state}</span>
+            <span className={COL_COUNT}>{t.col_count}</span>
+            <span className={COL_MARKS}>{t.col_lamp}</span>
             <span className={COL_DETAIL} />
         </div>
     );
@@ -344,8 +344,11 @@ function ConditionLine({ c }: { c: FaultCondition }) {
  */
 function Record({ record }: { record: ReturnType<typeof recordsOf>[number] }) {
     const { lang, t } = useLang();
-    const withUnit = record.conditions.filter((c) => !!valueText(c).unit);
-    const rest = record.conditions.filter((c) => !valueText(c).unit);
+    // On the line: what has a unit, and what has a name in the reader's words (S34: 「故障コード MU 5」);
+    // what is still the SGBD's German folds under 「ほかの値」 (canvas M3: one line, no German).
+    const onLine = (c: (typeof record.conditions)[number]) => !!valueText(c).unit || !!conditionTitle(c, lang)?.translated;
+    const withUnit = [...record.conditions.filter((c) => !!valueText(c).unit), ...record.conditions.filter((c) => !valueText(c).unit && onLine(c))];
+    const rest = record.conditions.filter((c) => !onLine(c));
     return (
         <div className="space-y-0.5">
             {withUnit.length > 0 && (
@@ -353,7 +356,7 @@ function Record({ record }: { record: ReturnType<typeof recordsOf>[number] }) {
                     {withUnit
                         .map((c) => {
                             const v = valueText(c);
-                            return `${conditionTitle(c, lang)?.text ?? c.sgbd ?? t.fault_unknown} ${v.value} ${v.unit}`;
+                            return `${conditionTitle(c, lang)?.text ?? c.sgbd ?? t.fault_unknown} ${v.value}${v.unit ? ` ${v.unit}` : ''}`;
                         })
                         .join(' · ')}
                 </p>

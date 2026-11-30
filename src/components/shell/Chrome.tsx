@@ -359,5 +359,8 @@ function chosenName(index: EcuIndex | null, value: string, all: string, language
     if (value === ALL_MODULES) return all;
     const e = index?.modules.find((x) => x.id === value);
     if (!e) return value || '—';
-    return language === 'ja' ? e.name || e.name_en : e.name_en || e.name;
+    const name = language === 'ja' ? e.name || e.name_en : e.name_en || e.name;
+    // The closed chip says the car the module is for, not what it is (canvas S8: 「SMG II (E46 M3)」,
+    // 「MSS54 (S54 / E46 M3)」): the word after 「M3」 in the parentheses is the open list's.
+    return name.replace(/(\bM3)\s+[^()（）]+([)）])$/, '$1$2');
 }

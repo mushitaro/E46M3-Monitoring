@@ -570,6 +570,22 @@ export function practiceKwpAnswer(chunk: Uint8Array): Uint8Array[] | null {
         const known = simulated.get(hexOf(chunk));
         if (known) return [echo, known];
         data = [0x54, ...chunk.subarray(5, chunk.length - 1)];
+    } else if (sid === 0x21 && chunk.length === 7 && simulated.get(hexOf(chunk))?.[4] === 0x61) {
+        // A status read (ReadDataByLocalIdentifier) EdiabasLib was run with. Its simulation answers only
+        // `61 <id>`, which the job's own code reads past; a car answers with the values. The practice car
+        // answers 32 bytes: the wheel speeds (`21 07`, four words of 0.01 km/h, as STATUS_RADGESCHWINDIGKEIT
+        // reads them) at the car's speed, and zeros for everything else.
+        const values = new Array<number>(32).fill(0);
+        if (chunk[5] === 0x07) {
+            const w = Math.max(0, Math.min(0xffff, Math.round(practiceCar.speedKmh * 100)));
+            for (let i = 0; i < 4; i++) values.splice(i * 2, 2, w >> 8, w & 0xff);
+        }
+        data = [0x61, chunk[5], ...values];
+    } else if (sid === 0x22 && chunk.length === 8 && chunk[5] >= 0x01 && chunk[5] <= 0x04 && simulated.get(hexOf(chunk))?.[4] === 0x62) {
+        // A CAN status read (ReadDataByCommonIdentifier `22 01 F5`, `22 03 16` …) EdiabasLib was run with:
+        // its simulation answers only `62 <id>`. The practice car answers a fresh message (first byte 1, which
+        // the job's own code takes as "here"; 0 makes it ask again) and zeros for the values.
+        data = [0x62, chunk[5], chunk[6], 0x01, ...new Array<number>(31).fill(0)];
     } else {
         // A frame EdiabasLib was run with: its simulation's answer. Anything else: not supported.
         const known = simulated.get(hexOf(chunk));

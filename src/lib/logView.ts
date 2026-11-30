@@ -12,8 +12,12 @@ import type { CommsLogLine } from '@tsunagi/monitoring-engine';
 /** One of the assistant's tool calls, as the log keeps it. */
 export interface AiLogLine {
     t: number;
-    kind: 'ai';
+    /** `refused`: what the assistant asked for and the gate did not send, by its stop (canvas N4: 「断り S1 …」). */
+    kind: 'ai' | 'refused';
     text: string;
+    /** A refusal's stop, S1 to S7, and the speed measured when it was S1. */
+    stop?: string;
+    kmh?: number | null;
 }
 
 export type LogLine = CommsLogLine | AiLogLine;
@@ -26,8 +30,8 @@ export const LOG_FILTERS: readonly LogFilter[] = ['all', 'ai', 'error', 'comms']
 /** Which kinds each filter keeps. A refusal (`warn`: not sent, and why) is counted with the errors. */
 const KEPT: Record<LogFilter, ReadonlySet<LogKind> | null> = {
     all: null,
-    ai: new Set(['ai']),
-    error: new Set(['error', 'warn']),
+    ai: new Set(['ai', 'refused']),
+    error: new Set(['error', 'warn', 'refused']),
     comms: new Set(['tx', 'rx']),
 };
 

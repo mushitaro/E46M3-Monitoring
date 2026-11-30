@@ -56,3 +56,30 @@ export const otherAddressesOf = (moduleId: string): ReadonlySet<number> => new S
 
 /** The entry for frames from `moduleId` to `address`, or null. */
 export const otherAddressFor = (moduleId: string, address: number): OtherAddress | null => (OTHER_ADDRESS[moduleId] ?? []).find((o) => o.address === address) ?? null;
+
+/** One frame of a job, said by what it asks: who, and which question (canvas G: 「1 DSC の識別 › 2 舵角センサ（0x57）の識別 › …」). */
+export interface JobStep {
+    kind: 'ident' | 'clear' | 'session' | 'routine' | 'other';
+    /** The address the frame goes to on the line. */
+    address: number;
+    /** The other module it reaches (OTHER_ADDRESS), or null for the module itself. */
+    other: OtherAddress | null;
+}
+
+/**
+ * A job's frames in the order its own SGBD sends them (job-frames.oracle.json, as EdiabasLib built them),
+ * each said by what it asks. A DS2 frame is `ADDR LEN CMD …`; a KWP frame over the DS2 line is
+ * `ADDR TARGET F1 LEN SID …` (kwpOnDs2). Nothing here sends: it reads the frames to say them.
+ */
+export function jobSteps(moduleId: string, sends: readonly string[]): JobStep[] {
+    return sends.map((hex) => {
+        const b = hex.trim().split(/\s+/).map((x) => parseInt(x, 16));
+        const address = b[0];
+        const kwp = b.length > 4 && b[2] === 0xf1;
+        const op = kwp ? b[4] : b[2];
+        const kind: JobStep['kind'] = kwp
+            ? op === 0x1a ? 'ident' : op === 0x14 ? 'clear' : op === 0x10 ? 'session' : op === 0x31 ? 'routine' : 'other'
+            : op === 0x00 ? 'ident' : op === 0x05 ? 'clear' : 'other';
+        return { kind, address, other: otherAddressFor(moduleId, address) };
+    });
+}

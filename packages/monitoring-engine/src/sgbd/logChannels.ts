@@ -12,6 +12,8 @@ import { nativeMeasurement } from './nativeMeasurement.ts';
 import type { Ds2Frame } from '@tsunagi/ds2-core';
 import { jobIndex, loadEcuCatalog, text, type CatalogJob, type EcuProfile } from '../ecuCatalog.ts';
 import type { Ledger } from '../ledger.ts';
+import { kwpFrameOf } from '../kwpOnDs2.ts';
+import { jobReturnsVin } from '../vin.ts';
 import { mayRun, telegramBytes } from '../runGate.ts';
 import { bestTelegram, loadTelegrams, telegramIsCertain, type Telegram } from '../telegrams.ts';
 import type { Motion } from '../vehicleState.ts';
@@ -75,8 +77,16 @@ export function moduleChannels(module: string, d: ModuleData): ModuleChannelInfo
         // The units are constants in the job's own code (`…_EINH`): read them by running it once on
         // an answer of zeros long enough for every value. Nothing is sent. A job whose code would
         // send another frame than the table's, or a second one, cannot be read from one answer:
-        // it offers no channel rather than an empty one.
-        const values = telemetryValues(d.results, jobId, tel.hex, answerFrame(d.address, 0xa0, new Uint8Array(240)));
+        // it offers no channel rather than an empty one. A KWP-on-DS2 module (the DSC MK60) answers
+        // in its own shape, `B8 F1 <target> LL <SID+0x40> …`, which its code reads.
+        const kwp = d.telegrams?.framing === 'kwp-ds2';
+        // Some of its reads take a first data byte of 0 as "no message yet" and ask again (the CAN
+        // reads, `22 01 F5` …): there an answer of ones is run instead. Either way nothing is sent.
+        const zeros = kwp ? kwpAnswerOf(tel.hex, 0) : answerFrame(d.address, 0xa0, new Uint8Array(240));
+        if (!zeros) continue;
+        let values = telemetryValues(d.results, jobId, tel.hex, zeros, kwp);
+        const ones = kwp && !values.length ? kwpAnswerOf(tel.hex, 1) : null;
+        if (ones) values = telemetryValues(d.results, jobId, tel.hex, ones, kwp);
         const units = new Map(values.map(v => [v.name, v.unit]));
         for (const r of job.results) {
             if (r.role !== 'value' && r.role !== 'status') continue;
@@ -95,6 +105,18 @@ export function moduleChannels(module: string, d: ModuleData): ModuleChannelInfo
     return out;
 }
 
+/** An answer to a KWP-on-DS2 request filled with `fill`, as the module lays one out; null when it is not one. */
+function kwpAnswerOf(hex: string, fill: number): Uint8Array | null {
+    const f = kwpFrameOf(hex, 'units');
+    if (!f || f.data.length === 0) return null;
+    const data = [f.data[0] + 0x40, ...f.data.subarray(1)];
+    const head = [0xb8, 0xf1, f.target, 0, ...data, ...new Array<number>(240 - data.length).fill(fill)];
+    head[3] = head.length - 4;
+    let x = 0;
+    for (const b of head) x ^= b;
+    return Uint8Array.from([...head, x]);
+}
+
 /** One module read job a DATALOG run records, with what it needs to go. */
 export interface ModuleLogRead {
     module: string;
@@ -104,6 +126,8 @@ export interface ModuleLogRead {
     results: SgbdResultsTable;
     /** The results of this job the run records. */
     wanted: Set<string>;
+    /** The module speaks KWP2000-shaped frames on the DS2 line (kwpOnDs2; the DSC MK60): sent and read as such. */
+    kwp?: true;
 }
 
 /** The reads a selection needs, one per (module, job); null entries for channels no read can give. */
@@ -118,12 +142,14 @@ export async function moduleLogReads(channels: readonly string[], addressOf: (mo
         const d = address === null ? null : await moduleLogData(module, address);
         const job = d?.jobs.get(jobId);
         const native = nativeMeasurement(d?.results, module, jobId)?.result === result;
-        if (!d || !job || job.class !== 'read' || jobId.startsWith('FS_') || job.args.length > 0 || (!native && !d.results.jobs[jobId]) || !job.results.some((r) => r.name === result)) {
+        // A job that returns the VIN is never sampled: its answer would sit in the run and the read records.
+        if (!d || !job || job.class !== 'read' || jobId.startsWith('FS_') || job.args.length > 0 || jobReturnsVin(job) || (!native && !d.results.jobs[jobId]) || !job.results.some((r) => r.name === result)) {
             unknown.push(c);
             continue;
         }
         const key = `${module}:${jobId}`;
-        const read = reads.get(key) ?? { module, address: d.address, job, telegram: bestTelegram(d.telegrams, jobId), results: d.results, wanted: new Set<string>() };
+        const read: ModuleLogRead = reads.get(key) ?? { module, address: d.address, job, telegram: bestTelegram(d.telegrams, jobId), results: d.results, wanted: new Set<string>(),
+            ...(d.telegrams?.framing === 'kwp-ds2' ? { kwp: true as const } : {}) };
         read.wanted.add(result);
         reads.set(key, read);
     }
@@ -142,7 +168,19 @@ export function moduleLogGate(read: ModuleLogRead, ledger: Ledger, motion: Motio
     if (v.requires === 'parked' && motion !== 'parked') return { frame: null };
     const bytes = telegramBytes(v.telegram.hex);
     if (!bytes || bytes[0] !== read.address) return { refused: 'run_block_noTelegram' };
+    if (read.kwp && !kwpFrameOf(v.telegram.hex, read.job.id)) return { refused: 'run_block_noTelegram' };
     return { frame: bytes };
+}
+
+/** The values one KWP-on-DS2 answer (the whole frame, as it came) gives the channels this read records. */
+export function moduleLogKwpValues(read: ModuleLogRead, sent: Uint8Array, answer: Uint8Array): Record<string, number | null> {
+    const hex = Array.from(sent, (x) => x.toString(16).padStart(2, '0')).join(' ');
+    const out: Record<string, number | null> = {};
+    for (const r of read.wanted) out[`${read.module}:${read.job.id}:${r}`] = null;
+    for (const v of telemetryValues(read.results, read.job.id, hex, answer, true)) {
+        if (read.wanted.has(v.name) && typeof v.value === 'number') out[`${read.module}:${read.job.id}:${v.name}`] = v.value;
+    }
+    return out;
 }
 
 /** The values one answer gives the channels this read records. */

@@ -44,6 +44,7 @@ import { logWords } from '../lib/logWords';
 export function LogPopover({
     log,
     pinned = null,
+    pinnedAfter = null,
     onExport,
     openUp = false,
     nameOf,
@@ -56,6 +57,8 @@ export function LogPopover({
      * 記録, lib/crashRecord). It is not a line of this page's comms, so it is not counted with them.
      */
     pinned?: string | null;
+    /** Under it, the app's own line that this page opened again and what was kept. */
+    pinnedAfter?: string | null;
     onExport: () => void;
     /**
      * Not used: the log has no clear any more (audit U6, canvas N4). Kept in the props for a host
@@ -144,10 +147,19 @@ export function LogPopover({
 
             <div ref={bodyRef} className="min-h-0 flex-1 overflow-auto px-4 py-3 font-mono text-[11px] leading-relaxed">
                 {pinned && (
-                    <p data-crash-record className="mb-1 flex gap-2 whitespace-pre-wrap text-amber-400">
-                        <span className={`w-12 shrink-0 ${LABEL}`}>{t.log_crashed}</span>
-                        <span className="min-w-0">{pinned}</span>
-                    </p>
+                    <>
+                        <p data-crash-record className="mb-1 flex gap-2 whitespace-pre-wrap text-amber-400">
+                            <span className={`w-12 shrink-0 ${LABEL}`}>{t.log_crashed}</span>
+                            <span className="min-w-0">{pinned}</span>
+                        </p>
+                        {/* And this page opened again, the record kept (canvas N5: 「開き直した · 記録は … まで残っている」). */}
+                        {pinnedAfter && (
+                            <p data-reopened className="mb-1 flex gap-2 whitespace-pre-wrap text-slate-400">
+                                <span className={`w-12 shrink-0 ${LABEL}`}>{t.log_kind.info}</span>
+                                <span className="min-w-0">{pinnedAfter}</span>
+                            </p>
+                        )}
+                    </>
                 )}
                 {shown.length === 0 ? (
                     <p className="text-slate-600">{all.length === 0 ? '—' : t.log_noneFiltered}</p>
@@ -272,6 +284,7 @@ const LINE: Record<LogKind, string> = {
     rx: 'text-slate-300',
     info: 'text-slate-500',
     ai: 'text-indigo-300',
+    refused: 'text-red-400',
 };
 
 /** Its kind's tag, a step quieter than its words. */
@@ -282,4 +295,5 @@ const TAG: Record<LogKind, string> = {
     rx: 'text-slate-400',
     info: 'text-slate-600',
     ai: 'text-indigo-400',
+    refused: 'text-red-400',
 };

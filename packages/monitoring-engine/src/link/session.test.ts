@@ -200,6 +200,91 @@ describe.skipIf(!HAVE_SHIPPED_DATA)('a LinkSession on the practice car', () => {
         expect(s.getSnapshot().log.slice(start).some(line => line.text.includes('Speed preflight (DME block'))).toBe(false);
     });
 
+    it('records the DSC MK60’s wheel speeds, its KWP-shaped frame built by its own code, and judges them in PROBE', async () => {
+        const channel = 'dsc_mk60:STATUS_RADGESCHWINDIGKEIT:STAT_RAD_GESCHW_VL_WERT';
+        const s = sessionFor('mss54');
+        await s.connect('practice');
+        await s.readIdent();
+        const steering = 'dsc_mk60:STATUS_CAN_LWS_1_LESEN:STAT_LENKWINKEL_WERT';
+        const { reads, unknown } = await moduleLogReads([channel, steering], (m) => (m === 'dsc_mk60' ? 0xb8 : null));
+        expect(unknown).toEqual([]);
+        expect(reads[0]).toMatchObject({ kwp: true, telegram: { hex: 'b8 29 f1 02 21 07 44' } });
+        const angles: (number | null)[] = [];
+        const before = practiceCar.wire.length;
+        const samples: (number | null)[] = [];
+        await new Promise<void>((resolve, reject) => {
+            s.startLog([], (sample) => {
+                samples.push((sample.values as Record<string, number | null>)[channel] ?? null);
+                angles.push((sample.values as Record<string, number | null>)[steering] ?? null);
+                if (samples.length === 2) s.stopLog();
+            }, (failure) => (failure ? reject(new Error(failure)) : resolve()), { reads, ledger: () => EMPTY_LEDGER });
+            if (s.getSnapshot().state !== 'logging') reject(new Error(s.lastError() ?? 'not logging'));
+        });
+        expect(samples).toHaveLength(2);
+        expect(samples).toEqual([0, 0]);
+        expect(angles).toEqual([0, 0]);
+        // The frame on the wire is the agreed one, to the DSC's KWP target behind 0xB8.
+        expect(practiceCar.wire.slice(before).filter((f) => f.hex === 'b8 29 f1 02 21 07 44').length).toBeGreaterThanOrEqual(2);
+        const steps = [{ n: 1, kind: 'sample' as const, do: 'Wheel speeds', channels: [channel] }];
+        const modules = await loadProbeModules(steps, index);
+        let measured = 0;
+        // Rolling at 42 km/h, the wheel speeds are read while moving (the owner's table: status values).
+        practiceCar.speedKmh = 42;
+        const run = await s.startProbe({ id: 'wheels', v: 1, steps, judge: [{ id: 'vl', channel, stat: 'mean', op: '>', value: 41.9, provenance: 'authored' }] },
+            { module: (m) => modules.get(m) ?? null, ledger: () => EMPTY_LEDGER, onSample: () => { if (++measured === 2) s.stopLog(); } });
+        expect(run?.samples.length, s.lastError() ?? '').toBe(2);
+        expect(run?.judges[0]).toMatchObject({ pass: true, n: 2 });
+    }, 20000);
+
+    it('reads the DSC MK60’s steering offset and wheel speeds as PROBE read steps, by its own code', async () => {
+        const s = sessionFor('mss54');
+        await s.connect('practice');
+        await s.readIdent();
+        practiceCar.speedKmh = 0;
+        const steps = [
+            { n: 1, kind: 'read' as const, do: 'Steering offset', module: 'dsc_mk60', job: 'STATUS_SENSOREN_OFFSET', when: 'any' as const },
+            { n: 2, kind: 'read' as const, do: 'Wheel speeds', module: 'dsc_mk60', job: 'STATUS_RADGESCHWINDIGKEIT', when: 'any' as const },
+        ];
+        const modules = await loadProbeModules(steps, index);
+        const run = await s.startProbe({ id: 'dsc', v: 1, steps }, { module: (m) => modules.get(m) ?? null, ledger: () => EMPTY_LEDGER, onSample: () => undefined });
+        expect(run?.steps.map((x) => x.state), s.lastError() ?? '').toEqual(['done', 'done']);
+        const wheels = run?.exchanges.find((x) => x.what === 'STATUS_RADGESCHWINDIGKEIT' && x.outcome === 'ok');
+        expect(wheels?.request).toBe('b8 29 f1 02 21 07 44');
+        expect(wheels?.values?.find((v) => v.name === 'STAT_RAD_GESCHW_VL_WERT')?.value).toBe(0);
+    });
+
+    it('reads the speed on the heartbeat while a parked-only screen is open, quietly', async () => {
+        const s = sessionFor('mss54');
+        await s.connect('practice');
+        await s.readIdent();
+        practiceCar.speedKmh = 30;
+        const logBefore = s.getSnapshot().log.length;
+        s.setWatchMotion(true);
+        s.heartbeat();
+        for (let i = 0; i < 50 && s.getSnapshot().motion !== 'moving'; i++) await new Promise((r) => setTimeout(r, 20));
+        expect(s.getSnapshot().motion).toBe('moving');
+        expect(s.getSnapshot().vehicleState?.speedKmh).toBe(30);
+        // Not an operation: the state never left `connected`, and the comms log was not told.
+        expect(s.getSnapshot().state).toBe('connected');
+        expect(s.getSnapshot().log.slice(logBefore).some((l) => /Speed preflight/.test(l.text))).toBe(false);
+        // On a connection opened on another module (the DSC), the DME is identified first, as a preflight does.
+        const dsc = sessionFor('dsc_mk60');
+        await dsc.connect('practice');
+        dsc.setWatchMotion(true);
+        dsc.heartbeat();
+        for (let i = 0; i < 50 && dsc.getSnapshot().motion !== 'moving'; i++) await new Promise((r) => setTimeout(r, 20));
+        expect(dsc.getSnapshot().motion).toBe('moving');
+        dsc.setWatchMotion(false);
+        await dsc.disconnect();
+        // Off again: the heartbeat reads no speed.
+        s.setWatchMotion(false);
+        const wire = practiceCar.wire.length;
+        s.heartbeat();
+        s.heartbeat();
+        await new Promise((r) => setTimeout(r, 200));
+        expect(practiceCar.wire.slice(wire).some((f) => f.to === 0x12 && f.hex.startsWith('12 05 0b 13'))).toBe(false);
+    });
+
     it.each(['mss54', 'ms430ds0', 'ms420ds0', 'dde30ds0', 'bms43ds0', 'bms46ds0', 'bms46ds1'])('%s logs the identified ECU and judges its native RPM in PROBE', async id => {
         const mss54 = id === 'mss54';
         const channel = mss54 ? '3:n' : `${id}:STATUS_MOTORDREHZAHL:STAT_MOTORDREHZAHL_WERT`;

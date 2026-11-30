@@ -128,11 +128,17 @@ export function decodeRead(table: SgbdResultsTable | null, jobId: string, reques
 /** Telemetry must not count the checksum as data. Some status jobs take their final
  * value byte straight from the next position, without validating the answer length.
  * Run the decoder on the payload boundary as well and accept only matching numeric
- * results. Neither input is sent; the first is the exact wire response. */
-export function telemetryValues(table: SgbdResultsTable, jobId: string, sent: string, answer: Uint8Array): ReadValue[] {
+ * results. Neither input is sent; the first is the exact wire response.
+ *
+ * A KWP-on-DS2 answer (`kwp`, the DSC MK60) states its data's length in its fourth byte and the
+ * module's own code checks it, so cutting the checksum off makes it an answer of the wrong length:
+ * there the checksum byte is changed instead, and a value that moves with it is not kept. */
+export function telemetryValues(table: SgbdResultsTable, jobId: string, sent: string, answer: Uint8Array, kwp = false): ReadValue[] {
     const read = decodeRead(table, jobId, sent, answer);
     if (!read || read.stopped || (read.status !== null && read.status !== 'OKAY')) return [];
-    const bounded = decodeRead(table, jobId, sent, answer.subarray(0, -1));
+    const other = Uint8Array.from(answer);
+    if (other.length) other[other.length - 1] ^= 0xff;
+    const bounded = decodeRead(table, jobId, sent, kwp ? other : answer.subarray(0, -1));
     if (!bounded || bounded.stopped || bounded.status !== read.status) return [];
     return read.values.filter(v => typeof v.value === 'number' && Number.isFinite(v.value) &&
         bounded.values.some(b => b.name === v.name && b.value === v.value && b.unit === v.unit));

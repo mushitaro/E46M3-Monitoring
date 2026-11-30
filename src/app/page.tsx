@@ -1,7 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
-import { AlertTriangle, ArrowRight, CloudUpload, Download, Plus, Radar, RotateCcw, SkipForward, Square } from 'lucide-react';
+import { AlertTriangle, ArrowRight, Download, Plus, Radar, RotateCcw, SkipForward, Square } from 'lucide-react';
 import { AppHeader } from '@/components/AppHeader';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
 import { CreditsDialog } from '@/components/CreditsDialog';
@@ -60,11 +60,13 @@ import { GateDialog } from '@/components/gate/GateDialog';
 import { PRIVACY_PREVIEW } from '@/lib/links';
 import { loadDscHydraulics, type DscHydraulics } from '@/lib/dscHydraulics';
 import { enabledTabs, featureEnabled } from '@/lib/features';
-import { EMPTY_LEDGER, applyKillList, fetchKillList, grantMovingOk, permitFor, readFramesOf, recordClear, recordParkedObservation, recordPracticeRun, recordVehicleRun, type KillList, type Ledger } from '@tsunagi/monitoring-engine';
+import { EMPTY_LEDGER, applyKillList, fetchKillList, grantMovingOk, movingOkChoices, permitFor, readFramesOf, recordClear, recordParkedObservation, recordPracticeRun, recordVehicleRun, type KillList, type Ledger } from '@tsunagi/monitoring-engine';
 import { mayActuate, mayRun, mayRunProcedure, practiceCar, telegramOfAgreed, type RunVerdict } from '@tsunagi/monitoring-engine';
 import { isJobTab, rowsOf, rowsOn, tabCounts, verdictFor } from '@/lib/rows';
 import { placeOf } from '@/lib/surface';
-import { RowFilter, type RowValue } from '@/components/JobRows';
+import { RowFilter, type RowResult, type RowValue } from '@/components/JobRows';
+import { MeasuredViz, ReadValuesViz } from '@/views/shared/ReadValues';
+import { MEASURED } from '@/lib/measured';
 import type { AgreedChoice } from '@/lib/agreedChoices';
 import { loadSmg2Workflows, type Smg2Workflows } from '@/lib/smg2Workflows';
 import { MODE_HOME, TAB_MODE, TAB_ORDER, type Mode, type Tab } from '@/lib/tabs';
@@ -81,7 +83,7 @@ import { ScanList, ScanViz } from '@/views/diagnosis/ScanView';
 import { rememberTab, takeRememberedTab } from '@/lib/returnTab';
 import { loadScanTargets } from '@tsunagi/monitoring-engine';
 import { ALL_MODULES } from '@tsunagi/monitoring-engine';
-import { DatalogView, DatalogViz } from '@/views/datalog/DatalogView';
+import { DatalogView, DatalogViz, jobChannels, jobRecorded, setJobRecorded } from '@/views/datalog/DatalogView';
 import { useDatalog } from '@/views/datalog/useDatalog';
 import { ServiceView, ServiceViz, procedureForJob } from '@/views/service/ServiceView';
 import { WizardDialog } from '@/views/service/WizardDialog';
@@ -324,6 +326,8 @@ export default function Home() {
         };
     }, []);
     const ledger: Ledger = useMemo(() => (killList ? applyKillList(observed, killList) : observed), [observed, killList]);
+    // MEMORY's ledger line (canvas M8): the reads cleared for a moving car.
+    const movingOkCount = useMemo(() => movingOkChoices(ledger).cleared.length, [ledger]);
     // PROBE: the plan of an investigation the owner handed over, run on this link (WORKS only).
     const probe = useProbe({ enabled: probeEnabled, link, index: ecuIndex, ledger });
     // A delegated investigation kept level with the owner's account, both ways (lib/sync/investigations).
@@ -365,6 +369,7 @@ export default function Home() {
     // What each row last read, by job: its first value, or how many bytes came back (no hex on the row).
     const [rowValues, setRowValues] = useState<ReadonlyMap<string, RowValue>>(new Map());
     const [rowValuesAt, setRowValuesAt] = useState(0);
+    const [rowResults, setRowResults] = useState<ReadonlyMap<string, RowResult>>(new Map());
     const lastRunNow = link.lastRun;
     if (lastRunNow && lastRunNow.at !== rowValuesAt) {
         setRowValuesAt(lastRunNow.at);
@@ -375,6 +380,9 @@ export default function Home() {
               ? `${v.value}${v.unit ? `\u00a0${v.unit}` : ''}${(lastRunNow.decoded?.values.length ?? 0) > 1 ? ` +${(lastRunNow.decoded?.values.length ?? 1) - 1}` : ''}`
               : `${lastRunNow.payloadLength} B`;
         setRowValues((m) => new Map(m).set(lastRunNow.jobId, { text, at: lastRunNow.at }));
+        // Every value it read, for MULTI (canvas J1: the four wheels; canvas G: the steering angle's offset).
+        if (!lastRunNow.error && lastRunNow.decoded?.values?.length)
+            setRowResults((m) => new Map(m).set(lastRunNow.jobId, { values: lastRunNow.decoded!.values, at: lastRunNow.at, moving: link.motion === 'moving' }));
     }
     // The module's group in the index: part of how the owner's decision judges a job (policy.ts).
     const moduleGroup = useMemo(() => ecuIndex?.modules.find((m) => m.id === ecuId)?.group, [ecuIndex, ecuId]);
@@ -414,6 +422,15 @@ export default function Home() {
     // its own is beaten with its IDENT while it is, so a pulled cable is noticed (IJ04).
     const setWatch = link.setWatch;
     useEffect(() => setWatch(arming.anyArmed), [setWatch, arming.anyArmed]);
+
+    // ADAPTATION, SERVICE and ACTUATOR send only on a standing car: while one is open the DME's speed is
+    // read every few seconds on a quiet line, so the HUB says the car moves before anything is pressed.
+    const setWatchMotion = link.setWatchMotion;
+    const watchMotion = link.state === 'connected' && (tab === 'adaptation' || tab === 'service' || tab === 'actuator');
+    useEffect(() => {
+        setWatchMotion(watchMotion);
+        return () => setWatchMotion(false);
+    }, [setWatchMotion, watchMotion]);
 
     // The page going away (a reload, the key off, a closed tab) writes the stop of whatever is on to the
     // wire first and leaves word of it for the page that opens next (IJ13). In the capture phase, so it
@@ -1067,7 +1084,11 @@ export default function Home() {
     }
     const crashLine = crash.notice ? (({ when, doing }) => t.crash_notice(when, doing))(crashText(crash.notice, t)) : null;
     const crashPinned = crash.found.length ? (({ when, what }) => t.crash_logLine(when, what))(crashText(crash.found[crash.found.length - 1], t)) : null;
+    const crashReopened = crash.found.length ? t.crash_reopened(crashText(crash.found[crash.found.length - 1], t).when) : null;
     const leftLine = leftRunning.length ? t.actuation_leftRunning(partJa(leftRunning[0].moduleId ?? undefined, leftRunning[0].jobId, leftRunning[0].args ?? undefined), leftRunning[0].timeoutS ?? 10) : null;
+    // A tab of jobs that wait for the car to stop, while the DME says it moves: the ring waits, and says why (canvas N2).
+    const kmh = link.vehicleState?.speedKmh ?? null;
+    const movingLine = link.state === 'connected' && link.motion === 'moving' && (tab === 'adaptation' || tab === 'service' || tab === 'actuator') ? t.hub_moving(kmh) : null;
     const shownNotice = screenNotice
         ? { text: screenNotice, tone: 'warn' as const }
         : link.reconnecting
@@ -1078,6 +1099,8 @@ export default function Home() {
             ? { text: notSentLine(link.notSent, t), tone: 'error' as const }
             : onLine
               ? { text: onLine, tone: 'info' as const }
+              : movingLine
+                ? { text: movingLine, tone: 'info' as const }
               : stopLine
                 ? { text: stopLine, tone: 'info' as const }
                 : sentLine
@@ -1086,6 +1109,9 @@ export default function Home() {
                   ? { text: leftLine, tone: 'warn' as const }
                   : crashLine
                     ? { text: crashLine, tone: 'warn' as const }
+                    // MEMORY's SAVE and SYNC say how they went here, the line a press's outcome is kept in (canvas M8; tsunagi-m-ux §17).
+                    : tab === 'memory' && sessions.notice
+                      ? { text: sessions.notice.text, tone: sessions.notice.tone === 'ok' ? ('info' as const) : sessions.notice.tone }
                     : notice;
 
     // The open CO-WORK record's plan, shown beside a recording on DATALOG (its captures watched there too).
@@ -1143,6 +1169,7 @@ export default function Home() {
                   },
                   onRun: runRow,
                   busy: link.state !== 'connected',
+                  refusedNow: link.notSent?.what ?? null,
               }
             : null;
 
@@ -1162,7 +1189,7 @@ export default function Home() {
         ) : (
             <DiagnosisView faults={link.faults} rawFaults={link.rawFaults} catalog={catalog} jobRows={rowProps('diagnosis')} />
         ),
-        datalog: <DatalogView datalog={datalog} plan={datalogPlan} mss54={hasDecoder(ecuId)} jobRows={rowProps('datalog')} />,
+        datalog: <DatalogView datalog={datalog} plan={datalogPlan} mss54={hasDecoder(ecuId)} jobRows={rowProps('datalog')} active={tab === 'datalog'} />,
         adaptation: (
             <AdaptationView
                 blocks={link.adaptations}
@@ -1171,6 +1198,7 @@ export default function Home() {
                 catalog={catalog}
                 ecuId={ecuId}
                 jobRows={rowProps('adaptation')}
+                active={tab === 'adaptation'}
             />
         ),
         service: catalog ? (
@@ -1219,13 +1247,14 @@ export default function Home() {
                 rowsTotal={rowTotals.actuator.total}
                 filter={rowFilter}
                 hub={actuatorHub}
+                selectedJobId={selectedJob?.id ?? null}
             />
         ) : (
             <AwaitingCatalog />
         ),
         // Rendered only where the registry opens it: a production build never mounts it, so it
         // never opens the device store or asks the network for anything.
-        memory: sessionsEnabled ? <SessionsView sessions={sessions} catalog={catalog} ecuId={ecuId} onOpenSync={() => setSyncOpen(true)} crashes={crash.records} onOpenCrash={(r) => { setCrashShown(r); showDetail(); }} /> : null,
+        memory: sessionsEnabled ? <SessionsView sessions={sessions} catalog={catalog} ecuId={ecuId} onOpenSync={() => setSyncOpen(true)} crashes={crash.records} onOpenCrash={(r) => { setCrashShown(r); showDetail(); }} assistantOn={preview ? assistant.on : undefined} movingOk={movingOkCount} /> : null,
         // PROBE's two, WORKS only like the rest of PROBE.
         startup: probeEnabled ? <StartupView s={probeSessions} /> : null,
         probe: probeEnabled ? (
@@ -1245,14 +1274,54 @@ export default function Home() {
         ) : null,
     };
 
+    // The row MULTI speaks of on a tab of rows: the one chosen there, or its first (canvas J1, G).
+    const rowTab = (on: 'datalog' | 'adaptation') => {
+        const rows = moduleRows ? rowsOn(moduleRows, on, '') : [];
+        // ADAPTATION's first is the first adjustment, not a reset (the tab chooses it so, canvas G).
+        return rows.find((r) => r.job === selectedJob?.id)?.job ?? rows.find((r) => !r.reset)?.job ?? null;
+    };
+    const rowName = (job: string | null) => {
+        const r = job ? moduleRows?.rows.find((x) => x.job === job) : undefined;
+        return r ? (lang === 'en' ? r.name.en : r.name.ja) : t.tab_datalog;
+    };
+    const rowResult = (job: string | null) => (job ? (rowResults.get(job) ?? null) : null);
+    const resultName = (job: string | null, result: string) => {
+        const i = job ? datalog.moduleInfo(`${ecuId}:${job}:${result}`) : null;
+        return i ? (lang === 'en' ? i.name : i.ja) : null;
+    };
+    const measuredNow = selectedJob ? (MEASURED[ecuId]?.[selectedJob.id] ?? null) : null;
+    const recordJob = (() => {
+        const job = rowTab('datalog');
+        const ch = job ? jobChannels(datalog, ecuId, job) : [];
+        return ch.length ? ch : null;
+    })();
     const vizzes: Record<Tab, React.ReactNode> = {
         diagnosis: scopeAll ? (
             <ScanViz run={link.scan} progress={link.scanProgress} index={ecuIndex} onSelect={setScanOpen} ownerChose={(address) => choiceFor(variantChoices, car, address)} />
         ) : (
             <DiagnosisViz faults={link.faults} rawFaults={link.rawFaults} ident={link.ident} catalog={catalog} />
         ),
-        datalog: <DatalogViz datalog={datalog} active={tab === 'datalog' && pictureUp} />,
-        adaptation: <AdaptationViz blocks={link.adaptations} />,
+        // Another module than the DME, not recording: what the chosen 「値を見る」 row last read (canvas J1).
+        datalog:
+            !hasDecoder(ecuId) && !datalog.running && datalog.samples.length === 0 ? (
+                <ReadValuesViz title={rowName(rowTab('datalog'))} result={rowResult(rowTab('datalog'))} nameOf={(r) => resultName(rowTab('datalog'), r)} />
+            ) : (
+                <DatalogViz datalog={datalog} active={tab === 'datalog' && pictureUp} />
+            ),
+        // Without learnt values: what the chosen adjustment sets, as the module's own read says it (canvas G),
+        // or what the chosen row last read.
+        adaptation: hasDecoder(ecuId) ? (
+            <AdaptationViz blocks={link.adaptations} />
+        ) : measuredNow ? (
+            <MeasuredViz
+                part={lang === 'ja' ? measuredNow.part.ja : measuredNow.part.en}
+                job={measuredNow.job}
+                value={rowResults.get(measuredNow.job)?.values.find((v) => v.name === measuredNow.result) ?? null}
+                at={rowResults.get(measuredNow.job)?.at ?? null}
+            />
+        ) : (
+            <ReadValuesViz title={rowName(rowTab('adaptation'))} result={rowResult(rowTab('adaptation'))} nameOf={(r) => resultName(rowTab('adaptation'), r)} />
+        ),
         service: (
             <ServiceViz
                 lastRun={link.lastRun}
@@ -1350,7 +1419,7 @@ export default function Home() {
                     {/* The right column's bar holds the >_ log, ">_ AI" (canvas v20: every board draws it here). Each
                         window below names itself on its own first line, with MULTI at its right (MultiTitle). */}
                     <div className={`${BAR} max-[900px]:hidden`}>
-                        <LogPopover pinned={crashPinned} log={link.log} onExport={() => exportCommsLog(link.log)} nameOf={logName} />
+                        <LogPopover pinned={crashPinned} pinnedAfter={crashReopened} log={link.log} onExport={() => exportCommsLog(link.log)} nameOf={logName} />
                     </div>
 
                     {/* The φ split, on the vertical axis too.
@@ -1431,13 +1500,32 @@ export default function Home() {
                                 see the note in Chrome.tsx. */}
                             {/* MEMORY: SYNC under the ring's SAVE (canvas M8); it opens SESSION SYNC. */}
                             {tab === 'memory' && sessionsEnabled && sessions.syncLook && (
-                                <TextButton Icon={CloudUpload} onClick={() => setSyncOpen(true)}>
-                                    {sessions.syncLook.label}
+                                // The word is SYNC (canvas M8); how the copies stand is said at the head of 「この接続」.
+                                <TextButton onClick={() => setSyncOpen(true)} title={sessions.syncLook.title}>
+                                    {t.sync}
                                 </TextButton>
                             )}
                             {tab === 'datalog' && datalog.samples.length > 0 && (
                                 <TextButton onClick={datalog.exportCsv} Icon={Download}>
                                     {t.exportCsv}
+                                </TextButton>
+                            )}
+                            {/* Another module's 「値を見る」: the chosen row into the recording, or out (canvas J1: 「記録に入れる」). */}
+                            {tab === 'datalog' && !hasDecoder(ecuId) && !datalog.running && recordJob && (
+                                <TextButton onClick={() => setJobRecorded(datalog, recordJob, !jobRecorded(datalog, recordJob))} data-record-in="">
+                                    {jobRecorded(datalog, recordJob) ? t.datalog_recordOut : t.datalog_recordIn}
+                                </TextButton>
+                            )}
+                            {/* PROBE's board: STOP under the ring (canvas P2); it ends a run of the plan. */}
+                            {tab === 'probe' && probeEnabled && (
+                                <TextButton tone="neutral" onClick={() => probe.stop()} disabled={!probe.progress}>
+                                    {t.op_stop}
+                                </TextButton>
+                            )}
+                            {/* Without learnt values the tab is its adjustments: STOP under RUN (canvas G). */}
+                            {tab === 'adaptation' && !hasDecoder(ecuId) && (
+                                <TextButton tone="neutral" onClick={() => void stopAll('stop')}>
+                                    {t.op_stop}
                                 </TextButton>
                             )}
                             {/* PROBE is started by a person, before driving, and only
@@ -1547,7 +1635,7 @@ export default function Home() {
                 (tsunagi-m-mobile §16.5). */}
             <DiagnosticFooter pane={pane} setPane={setPane} listId="narrow-list" visuId="narrow-visu"
                 menuOpen={menuOpen} openMenu={from => { setMenuOpen(true); setMenuDrag(from); }}
-                log={link.log} pinned={crashPinned} onExport={() => exportCommsLog(link.log)} nameOf={logName} />
+                log={link.log} pinned={crashPinned} pinnedAfter={crashReopened} onExport={() => exportCommsLog(link.log)} nameOf={logName} />
 
             {menuOpen && (
                 <MobileMenu

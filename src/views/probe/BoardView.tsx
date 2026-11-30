@@ -1,5 +1,7 @@
 'use client';
 
+import { LayoutGrid } from 'lucide-react';
+import { Awaiting } from '@/views/shared/Awaiting';
 import { BoardLayout } from './BoardLayout';
 import { ValueCards, channelLabel } from './ValueCards';
 export { ValueCards, latestValues } from './ValueCards';
@@ -66,25 +68,81 @@ const clock = (ms: number) => {
 export function BoardView({ s, data }: { s: ProbeSessions; data: BoardData }) {
     const { t } = useLang();
     const parts = s.board?.parts ?? [];
+    // The plan's steps over the board (canvas P2: 「計画 第 3 版 · 1 / n 段」, each step done or now).
+    const steps = <PlanSteps s={s} />;
     if (!s.current || parts.length === 0) {
-        // Nothing placed yet: a run in progress shows its values, as cards; otherwise say what comes here.
+        // Nothing placed yet: the values the plan reads, shown by themselves and read by the assistant too
+        // (canvas P2: 「自動で表示中・AI も読んでいます」); before any run, what comes here.
         const live = data.live && data.live.sessionId === s.current && data.live.samples.length > 0 ? data.live : null;
+        const last = !live ? (s.runs[s.runs.length - 1] ?? null) : null;
+        const source = live ?? (last && last.samples.length ? last : null);
         return (
             <Pane>
-                {live ? (
-                    <Section title={KIND_LABEL.values(t)} note={`${t.run_tag} ${live.n} · v${live.planV} · LIVE`}>
-                        <ValueCards source={live} only={plannedChannels(s, live)} />
-                    </Section>
-                ) : (
-                    <Empty>{t.board_listEmpty}</Empty>
-                )}
+                {steps}
+                <Section title={t.board_title}>
+                    {source ? (
+                        <div data-board-auto>
+                            <p className="pb-1 text-[11px] text-indigo-300">{t.board_autoShown}</p>
+                            <ValueCards source={source} only={plannedChannels(s, source)} />
+                        </div>
+                    ) : (
+                        <div className="h-40">
+                            <Awaiting icon={LayoutGrid} label={t.awaiting_parts} />
+                        </div>
+                    )}
+                </Section>
             </Pane>
         );
     }
-    return <BoardLayout parts={parts.map(p => ({
-        id: p.id, title: KIND_LABEL[p.kind](t), note: p.title, open: p.open,
-        body: () => <PartBody part={p} s={s} data={data} />,
-    }))} onMove={s.move} onToggle={s.toggle} />;
+    return (
+        <>
+            {steps}
+            <Section title={t.board_title}>
+                <BoardLayout parts={parts.map(p => ({
+                    id: p.id, title: KIND_LABEL[p.kind](t), note: p.title, open: p.open,
+                    body: () => <PartBody part={p} s={s} data={data} />,
+                }))} onMove={s.move} onToggle={s.toggle} />
+            </Section>
+        </>
+    );
+}
+
+/**
+ * The plan's steps (canvas P2): 「計画 第 n 版」 and how far, each step 済み (with who marked it) or いま. A step is
+ * done when the session's last run marked it (the notebook's step entries).
+ */
+function PlanSteps({ s }: { s: ProbeSessions }) {
+    const { t } = useLang();
+    if (!s.current) return null;
+    const mine = s.entries.filter((e) => e.sessionId === s.current);
+    const plan = currentPlan(mine).plan;
+    if (!plan || plan.body.kind !== 'plan') return null;
+    const lastRun = Math.max(0, ...mine.map((e) => (e.body.kind === 'step' ? e.body.run : 0)));
+    const marked = new Map(mine.filter((e) => e.body.kind === 'step' && e.body.run === lastRun).map((e) => [(e.body as { n: number }).n, e.by]));
+    const now = plan.body.steps.find((x) => !marked.has(x.n))?.n ?? null;
+    const done = plan.body.steps.filter((x) => marked.has(x.n)).length;
+    return (
+        <Section title={t.board_planHead(plan.body.v)} note={t.board_planCount(done, plan.body.steps.length)}>
+            <DataList>
+                {plan.body.steps.map((x) => {
+                    const by = marked.get(x.n);
+                    return (
+                        <DataRow
+                            key={x.n}
+                            data={{ 'data-plan-step': String(x.n) }}
+                            selected={x.n === now}
+                            name={humanName(`${x.n} ${x.do}`)}
+                            trailing={
+                                <span className="shrink-0 text-[11px] text-slate-500">
+                                    {by ? t.board_stepDone(t.author[by]) : x.n === now ? t.board_stepNow : ''}
+                                </span>
+                            }
+                        />
+                    );
+                })}
+            </DataList>
+        </Section>
+    );
 }
 
 function Empty({ children }: { children: React.ReactNode }) {

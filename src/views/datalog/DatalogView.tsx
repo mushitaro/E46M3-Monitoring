@@ -1,6 +1,6 @@
 "use client";
 
-import { memo, useMemo, useState } from "react";
+import { memo, useEffect, useMemo, useState } from "react";
 import {
   MSS54_BLOCKS_BY_SYMBOL,
   MSS54_CHANNELS,
@@ -33,6 +33,8 @@ import { Awaiting } from "../../views/shared/Awaiting";
 import type { LiveSample, ModuleChannelInfo } from '@tsunagi/monitoring-engine';
 import { channelModules, type DatalogSegment } from '../../lib/datalogRun';
 import { JobRows, type JobRowsProps } from '../../components/JobRows';
+import type { JobRow } from '../../lib/rows';
+import { inBoardOrder, SHOWN_ROWS } from '../../lib/rowOrder';
 
 export interface DatalogInstrument {
   /** The identified non-M DME’s engine speed channel for a capture comparison. */
@@ -76,7 +78,10 @@ export function DatalogView({
   plan = null,
   mss54 = true,
   jobRows,
+  active = false,
 }: {
+  /** The tab is up: with nothing of its own chosen, its first row is (canvas J1 draws the first row chosen). */
+  active?: boolean;
   datalog: Datalog;
   plan?: DatalogPlan | null;
   mss54?: boolean;
@@ -92,19 +97,30 @@ export function DatalogView({
   const name = jobRows ? (lang === "ja" ? jobRows.profile.name || jobRows.profile.name_en : jobRows.profile.name_en || jobRows.profile.name).split(/\s*[（(]/)[0] : "";
   return (
     <Pane>
-      {!mss54 && jobRows && <JobRows tab="datalog" {...jobRows} title={`${name} · ${t.rows_title.datalog}`} />}
+      {!mss54 && jobRows && <ModuleReads jobRows={jobRows} datalog={datalog} title={`${name} · ${t.rows_title.datalog}`} active={active} />}
       {recorder && (
       <>
       {/* 「記録」 and at its right 「記録中 · 0:06」, then one line of how many and how fast (canvas M4). The
           cost per sample and the gear's block are not on the screen: the hub says what the recording costs. */}
       <Section
-        title={t.datalog_run}
+        title={
+          <>
+            {/* A head unit's width: 「DATALOG · 記録」 and how many channels at the right (canvas N2). */}
+            <span className="min-[900px]:hidden">{t.tab_datalog} · </span>
+            {t.datalog_run}
+          </>
+        }
         actions={
-          last ? (
-            <span className="font-mono text-[11px] normal-case tabular-nums text-slate-400" data-datalog-head="">
-              {datalog.running ? t.datalog_recordingAt(clockOf(last.time)) : clockOf(last.time)}
+          <>
+            {last && (
+              <span className="font-mono text-[11px] normal-case tabular-nums text-slate-400" data-datalog-head="">
+                {datalog.running ? t.datalog_recordingAt(clockOf(last.time)) : clockOf(last.time)}
+              </span>
+            )}
+            <span className="font-mono text-[11px] normal-case tabular-nums text-slate-500 min-[900px]:hidden" data-narrow-head="">
+              {t.datalog_channelsN(datalog.selected.length)}
             </span>
-          ) : undefined
+          </>
         }
       >
         {/* Per second, and over how many modules: each module more is asked in turn on the same K-line
@@ -284,6 +300,76 @@ export function PlanSteps({ plan, datalog }: { plan: DatalogPlan; datalog: PlanR
         })}
       </DataList>
     </Section>
+  );
+}
+
+/** The channels a job of the module records into the run (module:JOB:RESULT), from the module's own reads. */
+export function jobChannels(datalog: Pick<Datalog, "moduleInfos">, moduleId: string, job: string): ChannelId[] {
+  const head = `${moduleId}:${job}:`;
+  return datalog.moduleInfos.filter((i) => i.channel.startsWith(head)).map((i) => i.channel as ChannelId);
+}
+
+/** Whether the job's values are in the recording (all of them), and putting them in or taking them out. */
+export function jobRecorded(datalog: Pick<Datalog, "selected">, channels: readonly ChannelId[]): boolean {
+  return channels.length > 0 && channels.every((c) => datalog.selected.includes(c));
+}
+export function setJobRecorded(datalog: Pick<Datalog, "selected" | "toggle">, channels: readonly ChannelId[], on: boolean) {
+  // One channel at a time: the selection is read as of now each time (useDatalog's selectedRef).
+  for (const c of channels) if (datalog.selected.includes(c) !== on) datalog.toggle(c, on);
+}
+
+/**
+ * Another module's 「値を見る」 (canvas J1): its reads in the board's order, the first eight open and the rest
+ * under 「… ほか n（…）」, each with 「記録」 — its values into the recording, beside the DME's — and READ.
+ */
+function ModuleReads({ jobRows, datalog, title, active }: { jobRows: JobRowsProps; datalog: Datalog; title: string; active: boolean }) {
+  const { lang, t } = useLang();
+  const moduleId = jobRows.profile.id;
+  const rows = inBoardOrder("datalog", moduleId, jobRows.rows);
+  const shownN = SHOWN_ROWS.datalog;
+  const rest = jobRows.filter.trim() ? [] : rows.slice(shownN);
+  const chosenHere = rows.some((r) => r.job === jobRows.selectedId);
+  const firstJob = rows[0]?.job ?? null;
+  const { onSelect } = jobRows;
+  useEffect(() => {
+    if (active && firstJob && !chosenHere) onSelect(firstJob);
+  }, [active, firstJob, chosenHere, onSelect]);
+  const mark = (r: JobRow) => {
+    const channels = jobChannels(datalog, moduleId, r.job);
+    if (channels.length === 0) return null;
+    const on = jobRecorded(datalog, channels);
+    return (
+      <label className="flex shrink-0 cursor-pointer items-center gap-1 text-[11px] text-slate-400" data-record-mark={r.job}>
+        <input
+          type="checkbox"
+          className="size-3 accent-blue-500"
+          checked={on}
+          disabled={datalog.running}
+          onChange={(e) => setJobRecorded(datalog, channels, e.target.checked)}
+        />
+        {t.datalog_recordMark}
+      </label>
+    );
+  };
+  return (
+    <JobRows
+      tab="datalog"
+      {...jobRows}
+      rows={rows}
+      title={title}
+      extra={mark}
+      folds={
+        rest.length
+          ? [
+              {
+                key: "more",
+                rows: rest,
+                summary: (_first, n) => t.datalog_moreReads(n, rest.map((r) => (lang === "en" ? r.name.en : r.name.ja)).join("・")),
+              },
+            ]
+          : []
+      }
+    />
   );
 }
 

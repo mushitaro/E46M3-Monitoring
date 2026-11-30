@@ -1,11 +1,11 @@
 'use client';
 
-import { memo, useRef, useState } from 'react';
+import { memo, useEffect, useRef, useState } from 'react';
 import { Fold, MultiTitle } from '../../components/ui';
 import { ListChecks } from 'lucide-react';
 import { DataList, DataRow, Pane, Section, humanName } from '../../components/ui';
 import type { AdaptationRead, JobRunResult, ReadValue } from '@tsunagi/monitoring-engine';
-import { jobIndex, label, natureOf, otherAddressFor, type EcuProfile } from '@tsunagi/monitoring-engine';
+import { jobIndex, jobSteps, label, loadJobFramesOracle, otherAddressFor, type EcuProfile, type JobFramesOracle, type JobStep } from '@tsunagi/monitoring-engine';
 import type { JobRow } from '../../lib/rows';
 import { useLang } from '../../lib/i18n';
 import { Awaiting } from '../shared/Awaiting';
@@ -41,7 +41,10 @@ export const AdaptationView = memo(function AdaptationView({
     ecuId,
     native,
     jobRows,
+    active = false,
 }: {
+    /** The tab is up: with nothing of its own chosen, its first row is (canvas G draws the steering row chosen). */
+    active?: boolean;
     /** The module's adjustments, zero points, learnt-value reads and their clears as rows (lib/rows). */
     jobRows?: JobRowsProps | null;
     /** What the ECU answered, or null before anyone asked. */
@@ -88,7 +91,7 @@ export const AdaptationView = memo(function AdaptationView({
             {/* The resets, the adjustments and the zero points, and the reads of what was learnt: one row a
                 job, run from the row (lib/surface, PR 4). Before the rows existed this tab listed the
                 resets and the adjustments with a pointer to SERVICE, where they were run. */}
-            {jobRows && catalog && <AdaptationRows jobRows={jobRows} profile={catalog} title={readsLearnt ? undefined : `${name} · ${t.rows_title.adaptation}`} />}
+            {jobRows && catalog && <AdaptationRows jobRows={jobRows} profile={catalog} title={readsLearnt ? undefined : `${name} · ${t.rows_title.adaptation}`} active={active && !readsLearnt} />}
         </Pane>
     );
 });
@@ -97,45 +100,100 @@ export const AdaptationView = memo(function AdaptationView({
  * The tab's job rows (canvas M5, G): the resets first, under 「学習値のリセット」 with how they go, then the
  * adjustments, zero points and reads of what was learnt, in the board's order.
  */
-function AdaptationRows({ jobRows, profile, title }: { jobRows: JobRowsProps; profile: EcuProfile; title?: string }) {
+function AdaptationRows({ jobRows, profile, title, active }: { jobRows: JobRowsProps; profile: EcuProfile; title?: string; active: boolean }) {
     const { lang, t } = useLang();
-    const byId = new Map(profile.jobs.map((j) => [j.id, j]));
-    const isReset = (job: string) => {
-        const j = byId.get(job);
-        // A clear of what was learnt: by its nature, or by its name (「…_LOESCHEN」, ADAPT_LOESCHEN).
-        return !!j && (natureOf(profile.id, j) === 'c_clear' || /LOESCHEN/.test(j.id));
-    };
-    const resets = jobRows.rows.filter((r) => isReset(r.job));
-    // The board's order (canvas G): a job that also goes to another module first, the rest as they come.
+    // The resets under their own heading first (canvas M5), then the rest in the board's order (canvas G):
+    // the rows come in that order already (lib/rows `rowsOn`, the status's order too).
+    const resets = jobRows.rows.filter((r) => r.reset);
     const first = FIRST[profile.id] ?? {};
-    const others = jobRows.rows
-        .filter((r) => !isReset(r.job))
-        .map((r, i) => ({ r, i, k: r.job in first ? 0 : 1 }))
-        .sort((a, b) => a.k - b.k || a.i - b.i)
-        .map((x) => x.r);
+    const others = jobRows.rows.filter((r) => !r.reset);
+    const firstJob = others[0]?.job ?? null;
+    const chosenHere = jobRows.rows.some((r) => r.job === jobRows.selectedId);
+    const { onSelect } = jobRows;
+    useEffect(() => {
+        if (active && firstJob && !chosenHere) onSelect(firstJob);
+    }, [active, firstJob, chosenHere, onSelect]);
     // Where a chosen row's job sends to another module too, it says so (canvas G; the frames' rule is
     // engine otherAddress, and the read-back says it again).
+    // The chosen row's frames in its own SGBD's order, said by what each asks (canvas G: 「1 DSC の識別 ›
+    // 2 舵角センサ（0x57）の識別 › 3 舵角センサの故障を消す › 4 0 点合わせ」; engine jobSteps). The session's
+    // opening is not a step a person reads.
+    const [oracle, setOracle] = useState<JobFramesOracle | null>(null);
+    useEffect(() => {
+        let live = true;
+        void loadJobFramesOracle().then((o) => live && setOracle(o));
+        return () => {
+            live = false;
+        };
+    }, []);
+    const short = (lang === 'ja' ? profile.name || profile.name_en : profile.name_en || profile.name).split(/\s*[（(]/)[0];
     const below = (r: JobRow) => {
+        const sends = oracle?.jobs[`${profile.id}:${r.job}`]?.cases[0]?.sends ?? [];
+        const steps = jobSteps(profile.id, sends).filter((x) => x.kind !== 'session');
+        const reaches = steps.find((x) => x.other)?.other ?? null;
         const to = first[r.job];
-        const o = to === undefined ? null : otherAddressFor(profile.id, to);
-        return o ? <span className="block text-[11px] text-slate-500" data-other-address>{t.adapt_alsoTo(lang === 'ja' ? o.part.ja : o.part.en, o.address)}</span> : null;
+        const o = reaches ?? (to === undefined ? null : otherAddressFor(profile.id, to));
+        if (!o) return null;
+        const part = lang === 'ja' ? o.part.ja : o.part.en;
+        const word = (x: JobStep) =>
+            x.other
+                ? x.kind === 'ident'
+                    ? t.adapt_step.otherIdent(part, x.other.address)
+                    : x.kind === 'clear'
+                      ? t.adapt_step.otherClear(part)
+                      : t.adapt_step.otherSend(part)
+                : x.kind === 'ident'
+                  ? t.adapt_step.ident(short)
+                  : x.kind === 'clear'
+                    ? t.adapt_step.clear
+                    : x.kind === 'routine' && /ABGLEICHEN/.test(r.job)
+                      ? t.adapt_step.zero
+                      : t.adapt_step.run;
+        return (
+            <>
+                {steps.length > 1 && (
+                    <span className="flex flex-wrap items-center gap-1 pt-1 text-[11px]" data-job-steps>
+                        {steps.map((x, i) => (
+                            <span key={i} className="flex items-center gap-1">
+                                {i > 0 && <span className="text-slate-600">›</span>}
+                                <span className={`rounded px-1.5 py-0.5 ${i === 0 ? 'bg-blue-500/15 text-blue-300' : 'bg-slate-800 text-slate-400'}`}>
+                                    {i + 1} {word(x)}
+                                </span>
+                            </span>
+                        ))}
+                    </span>
+                )}
+                <span className="block pt-1 text-[11px] text-slate-500" data-other-address>
+                    {t.adapt_alsoTo(part, o.address)}
+                </span>
+            </>
+        );
     };
     return (
         <>
             {resets.length > 0 && (
                 <div data-adapt-resets>
-                    <JobRows tab="adaptation" {...jobRows} rows={resets} total={resets.length} title={t.adapt_resets} />
-                    <p className="px-2 pt-1 text-[11px] text-slate-500">{t.adapt_resetNote}</p>
+                    <JobRows
+                        tab="adaptation"
+                        {...jobRows}
+                        rows={resets}
+                        total={resets.length}
+                        title={t.adapt_resets}
+                        noRisk
+                        note={others.length > 0 ? t.rows_tabCount(jobRows.rows.length, jobRows.total) : undefined}
+                        info={t.adapt_resetNote}
+                    />
                 </div>
             )}
-            {others.length > 0 && <JobRows tab="adaptation" {...jobRows} rows={others} total={others.length} title={title} below={below} />}
+            {others.length > 0 && <JobRows tab="adaptation" {...jobRows} rows={others} total={others.length} title={title} below={below} noRisk />}
         </>
     );
 }
 
 /**
- * The adjustments that also send to another module, by the address they send to: drawn first, and said under
- * the chosen row (canvas G). The DSC's steering-angle calibration goes to the steering angle sensor (0x57).
+ * The adjustments that also send to another module, by the address they send to, said under the chosen row
+ * when the frames are not at hand (canvas G). The DSC's steering-angle calibration goes to the steering angle
+ * sensor (0x57). Their place in the list is lib/rowOrder's.
  */
 const FIRST: Readonly<Record<string, Readonly<Record<string, number>>>> = {
     dsc_mk60: { LENKWINKEL_DSC_ABGLEICHEN: 0x57 },

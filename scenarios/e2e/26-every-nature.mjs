@@ -9,7 +9,9 @@ import { connectPractice, tool } from './_lib.mjs';
  */
 const NATURES = [
     { nature: 'a_engine', module: 'mss54', job: 'STEUERN_AVANOS1_SPAET_VENTIL', actuator: true },
-    { nature: 'c_check', module: 'mss54', job: 'STEUERN_EVANOS1_VERSTELLZEIT', actuator: true, note: '2 通以上' },
+    // A check is a row on SERVICE (lib/surface placeOf: 「The checks … in steps」), started from its row there. Until
+    // 0.4.0 this said ACTUATOR, and the row was found by an element that held some RUN and the job's name anywhere.
+    { nature: 'c_check', module: 'mss54', job: 'STEUERN_EVANOS1_VERSTELLZEIT', note: '2 通以上' },
     { nature: 'c_adapt', module: 'mss54', job: 'ADAPT_LOESCHEN' },
     { nature: 'c_setup', module: 'aic', job: 'AIC_INIT', note: 'DIAGNOSE_ERHALTEN は回線を保つアプリ自身の電文で行が無い（PR 4）' },
     { nature: 'c_clear', module: 'smg2', job: 'FS_LOESCHEN' },
@@ -83,10 +85,8 @@ const byScreen = async (page, { module, job, values, actuator }) => {
     if (actuator) {
         await page.locator('[role=tab]:has-text("ACTUATOR")').first().click();
         await page.waitForTimeout(600);
-        // The innermost element holding both the job's name and a RUN: its row.
-        const row = page
-            .locator(`xpath=//*[.//*[@data-test="tj-run" or @data-test="tj-start"]][.//*[normalize-space(text())="${job}"]]`)
-            .last();
+        // Its row on ACTUATOR: the job's own, or its first item's (`job:key`).
+        const row = page.locator(`#pane-actuator li[data-row="${job}"], #pane-actuator li[data-row^="${job}:"]`).first();
         if ((await row.count()) === 0) return `${job}: no ACTUATOR row`;
         if (values) {
             const select = row.locator('select').first();

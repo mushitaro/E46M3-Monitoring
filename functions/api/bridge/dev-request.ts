@@ -2,7 +2,7 @@ import { json } from '../../_owner-gate/owner';
 import { devRecordOf, verifyDevTicket, type DevEnv } from '../../_lib/devTicket';
 import { insertEntries, recordEntries } from '../../_lib/investigation';
 import { wakeDesk, type WakeEnv } from '../../_lib/wake';
-import { addProblem, NOTEBOOK_LIMITS, type NotebookEntry } from '../../../src/lib/notebook/rules';
+import { addProblem, NOTEBOOK_LIMITS, type NotebookEntry } from '../../../packages/monitoring-engine/src/notebook/rules';
 import { standingMandates } from '../../../src/lib/investigation/share';
 
 /**

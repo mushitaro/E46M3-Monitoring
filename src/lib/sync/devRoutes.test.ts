@@ -5,7 +5,7 @@ import { recordEntries } from '../../../functions/_lib/investigation';
 import { devRecordOf } from '../../../functions/_lib/devTicket';
 import * as devRequest from '../../../functions/api/bridge/dev-request';
 import * as devStatus from '../../../functions/api/bridge/dev-status';
-import type { NotebookEntry } from '../notebook/rules';
+import type { NotebookEntry } from '@tsunagi/monitoring-engine';
 
 /**
  * The relay's door to the development desk (functions/api/bridge/dev-*): the ticket is signed here

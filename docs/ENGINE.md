@@ -34,7 +34,7 @@ E46M3 /// MONITORING の診断エンジンを、画面から切り離した部�
 | 各モジュール自身の SGBD のジョブを動かす：故障読取 FS_LESEN を実車相手に進める・答えを値と単位に読む・データログの値（`<id>.results.json`。main の #48〜#58 で入り、ここに置いた） | `sgbd/vm.ts`、`sgbd/results.ts`、`sgbd/faultRead.ts`、`sgbd/logChannels.ts` |
 | MSS54 以外の故障コードの読み方（各モジュール自身の SGBD が読む場所。`fault-layouts.json`、実車未確認）。ジョブのコードが無いモジュール（非 M3 の DME・GS20 ほか）で使う | `faultLayouts.ts` |
 | 故障の一つの形（六つの問い、要望 #14・PR 5）。四つの読み方を同じ `FaultEntry` に | `faultEntry.ts` |
-| 記録の形 | `journal.ts`、`sync/session.ts`、`investigation/readRecord.ts`、`investigation/redact.ts`、`logText.ts` |
+| 記録の形 | CO-WORK の記録の決まり（2026-11-30、GREN BLUE SUITE の頼み §7.2 の 3）`entryProblem`・`addProblem`・`mergeEntries`・`liveMandate`・`currentPlan`・`nextPlanVersion`・`versionProblem`・`statusOf`・`openAsks`・`notebookLine`・`runnablePlan`・`NOTEBOOK_LIMITS`・`STALE_PLAN`（型 `NotebookEntry`・`NotebookBody`・`InvestigationMode`）、時計の寄せ `shiftEntry`・`settleUndated`・`retimed`、PROBE のセッション `probeSessions`・`describeSession`・`lineage`・`nextSession`・`formOf`（型 `ProbeSession`・`NextRefusal`）。純粋な関数で、端末の保存（`notebook/store.ts`）は画面の側。`journal.ts`、`sync/session.ts`、`investigation/readRecord.ts`、`investigation/redact.ts`、`logText.ts` |
 | 点検報告 `e46.intake-check.v1` の形と組み立て、メーターの VIN の下 7 桁 | `intake/intakeCheck.ts`、`intake/build.ts`、`clusterVin.ts` |
 | 練習用の車（PRACTICE） | `practiceCar.ts`、`practiceEcu.ts` |
 | 時計 | `clock.ts` |
@@ -54,8 +54,8 @@ MSS54 の表と解読は `packages/ds2-mss54`。エンジンはこの二つに�
   返すものは前と同じ形。
 - M3 だけの機能の画面：作動テスト・調整・手順（`actuatorArgs`・`argFrame`・`procedure*`・`wizardSteps`・
   `smg2Workflows`・`adaptationReset`・`dscHydraulics`）、PROBE の盤・セッション
-  （`probe/sessions`・`runStore`・`boardStore`。比べはエンジンの `probe/compare`・`items`・`runStats`、盤の部品とグラフはエンジンの `probe/board`・`graph`）、CO-WORK
-  （`notebook/`）、調査の委任（`investigation/share.ts`）、SYNC（`sync/` のうち `session.ts` 以外）、
+  （`runStore`・`boardStore`。セッションはエンジンの `probe/sessions`、比べはエンジンの `probe/compare`・`items`・`runStats`、盤の部品とグラフはエンジンの `probe/board`・`graph`）、CO-WORK
+  の端末の保存（`notebook/store.ts`。記録の決まりと時計の寄せはエンジンの `notebook/rules`・`notebook/clock`）、調査の委任（`investigation/share.ts`）、SYNC（`sync/` のうち `session.ts` 以外）、
   ファイルを渡す `download.ts`（文の形はエンジンの `logText.ts` を再輸出）。
 - 故障の画面の部品（`src/views/shared/FaultEntries.tsx` の `FaultEntries`・`FaultEntryRow`、2026-11-29）と、故障を人の言葉にする `src/lib/faultWords.ts`（`describeFault` は AI の答えの形）。DIAGNOSIS・ALL MODULES・MEMORY が同じ部品で、エンジンの `FaultEntry` を六つの問い（何が・今か過去か・いつ・条件・何回・印）で描き、バイトは畳む（`Fold`）。GREN BLUE SUITE には `@tsunagi/monitoring-ui/instruments` から出す。
 - ジョブをどのタブの行にするか（`src/lib/surface.ts` の `placeOf`）と、その行（`src/lib/rows.ts` の `rowsOf`。
@@ -100,7 +100,7 @@ MSS54 の表と解読は `packages/ds2-mss54`。エンジンはこの二つに�
 | PROBE の盤（2026-11-28、GREN BLUE SUITE の頼み §7.2 の 3） | 部品 `PART_KINDS`・`place`・`setShow`・`toggle`・`move`・`emptyBoard`・`partProblem`・`boardLine`・`BOARD_LIMITS`（型 `Board`・`Part`・`PartSpec`・`PartKind`）、グラフ `graphOf`・`readoutsOf`・`READOUTS`・`defaultReadouts`（型 `Readout`・`GraphTone`）。純粋な関数で、盤の保存（`boardStore`）は画面の側 |
 | 故障の一つの形（2026-11-29、PR 5。要望 #14） | `faultEntries(source, profile)` → `FaultEntry[]`、`faultSourceOfScan(scanResult)`・`faultSourceOfRaw(rawFaults)`・`faultSourceSize`、型 `FaultSource`（`via`：`mss54-decoder`・`sgbd-job`・`fault-layout`・`kwp-iso14230`）・`FaultEntry`・`FaultCondition`・`FaultName`・`FaultVia`・`PresentFrom`。MSS54 の解読器・モジュール自身の FS_LESEN・`fault-layouts.json`・KWP の `$58` の四つを同じ形にする：何が（`code`・`codeText`・`sgbdText`・カタログの名前 `name` の de/ja/en）、今か過去か（`present`。SGBD が言わなければ `null`、`presentFrom` に出所）、いつ（`when`：走行距離の条件）、条件（`conditions`：組 `set` ごと、カタログの名前と SGBD の名前 `sgbd`）、何回（`count`）、印（`lamp`・`sporadic`・`kinds`）、出所（`via`・`unverified`）。重要度は作らない（運営者の決定 D5）。読みが言ったほかのもの（`other`）は SGBD の名前のまま。名前はカタログ（`EcuProfile`）から引き、無ければ SGBD の独語のまま（推測で訳さない）。画面の言葉にするのは使う側 |
 | 記録に故障の読みを残す | `SavedScanModule.source`（その読みの `FaultSource`。名前は開く側がカタログで付ける）と `.reads`（故障の読みの送った電文と返ったバイト。共通の IDENT は入れない。監査 K4）、`SavedSession.rawFaults`（`RawFaultRead[]`）。どれも任意で、前の記録はそのまま読める |
-| 記録の形 | `episodes`、`toSession`、`expired`、`SavedSession`・`FailureNote`・`excerpt`・`isSavedSession`、`ReadRecord`・`readRecordProblem`、`redactText`・`redactHex`・`redactResponse`・`redactDeep`、`logLine`、`datalogCsv` |
+| 記録の形 | CO-WORK の記録の決まり（2026-11-30、GREN BLUE SUITE の頼み §7.2 の 3）`entryProblem`・`addProblem`・`mergeEntries`・`liveMandate`・`currentPlan`・`nextPlanVersion`・`versionProblem`・`statusOf`・`openAsks`・`notebookLine`・`runnablePlan`・`NOTEBOOK_LIMITS`・`STALE_PLAN`（型 `NotebookEntry`・`NotebookBody`・`InvestigationMode`）、時計の寄せ `shiftEntry`・`settleUndated`・`retimed`、PROBE のセッション `probeSessions`・`describeSession`・`lineage`・`nextSession`・`formOf`（型 `ProbeSession`・`NextRefusal`）。純粋な関数で、端末の保存（`notebook/store.ts`）は画面の側。`episodes`、`toSession`、`expired`、`SavedSession`・`FailureNote`・`excerpt`・`isSavedSession`、`ReadRecord`・`readRecordProblem`、`redactText`・`redactHex`・`redactResponse`・`redactDeep`、`logLine`、`datalogCsv` |
 | 点検報告 | `buildIntakeCheck`、`intakeCheckReport`（zod）、`INTAKE_CHECK_SCHEMA`、`decodeIdent`、`sha256Hex`、`intakeFileName`、`clusterVinShort` |
 | 練習の車 | `practiceCar`、`resetPracticeCar`、`smg2PhydBytes`、`PracticePort`、`practiceBus`、`PRACTICE_SMG2_SAFETY_LEVEL3`（SMG II の故障 0xB2「安全コンセプト レベル3」の FS_LESEN の答え。既定の故障には入れず、`moduleFaults[0x32]` に置いて使う） |
 | 時計 | `appNow`、`monoNow`、`advanceClock`（テストだけ）、`learnServerTime`、`isAnchored`、`onAnchor`、`PLAUSIBLE_FROM` |

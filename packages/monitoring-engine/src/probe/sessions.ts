@@ -15,7 +15,7 @@
  *
  * Pure.
  */
-import { currentPlan, liveMandate, NOTEBOOK_LIMITS, type InvestigationMode, type NotebookBody, type NotebookEntry } from '../notebook/rules';
+import { currentPlan, liveMandate, NOTEBOOK_LIMITS, type InvestigationMode, type NotebookBody, type NotebookEntry } from '../notebook/rules.ts';
 
 type Mandate = Extract<NotebookBody, { kind: 'mandate' }>;
 type Plan = Extract<NotebookBody, { kind: 'plan' }>;

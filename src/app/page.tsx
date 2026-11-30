@@ -69,7 +69,7 @@ import type { AgreedChoice } from '@/lib/agreedChoices';
 import { loadSmg2Workflows, type Smg2Workflows } from '@/lib/smg2Workflows';
 import { MODE_HOME, TAB_MODE, TAB_ORDER, type Mode, type Tab } from '@/lib/tabs';
 import { addEntries, watchNotebookClock } from '@/lib/notebook/store';
-import { currentPlan, type NotebookEntry } from '@/lib/notebook/rules';
+import { currentPlan, type NotebookEntry } from '@tsunagi/monitoring-engine';
 import { bestTelegram, loadTelegrams, type TelegramTable } from '@tsunagi/monitoring-engine';
 import { moduleProtocol, noProtocol } from '@tsunagi/monitoring-engine';
 import { recordRead } from '@/lib/sync/readRecords';
@@ -328,7 +328,7 @@ export default function Home() {
     // A delegated investigation kept level with the owner's account, both ways (lib/sync/investigations).
     const syncInvestigations = useInvestigationSync({ enabled: sessionsEnabled, onPulled: probe.refresh, lastRun: probe.lastRun });
     // CO-WORK written before the page heard the server's time carries the head unit's 2007: put right
-    // once it is heard, so a mandate given then stands (lib/notebook/clock, #15).
+    // once it is heard, so a mandate given then stands (engine notebook/clock, #15).
     const refreshProbe = useRef(probe.refresh);
     useEffect(() => {
         refreshProbe.current = probe.refresh;

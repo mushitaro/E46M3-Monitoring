@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { liveMandate, runnablePlan, type NotebookEntry } from './rules';
-import { retimed } from './clock';
+import { liveMandate, runnablePlan, type NotebookEntry } from './rules.ts';
+import { retimed } from './clock.ts';
 
 /** CO-WORK written before the page heard the server's time, put right on the device (T15, #15). */
 

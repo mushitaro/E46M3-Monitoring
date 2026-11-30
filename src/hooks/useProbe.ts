@@ -4,7 +4,7 @@ import { startTransition, useCallback, useEffect, useRef, useState } from 'react
 import type { useDs2Link } from '@/hooks/useDs2Link';
 import type { EcuIndex } from '@tsunagi/monitoring-engine';
 import type { Ledger } from '@tsunagi/monitoring-engine';
-import { runnablePlan, type NotebookEntry, type RunnablePlan } from '@/lib/notebook/rules';
+import { runnablePlan, type NotebookEntry, type RunnablePlan } from '@tsunagi/monitoring-engine';
 
 type RunnablePlanRefusal = Extract<RunnablePlan, { ok: false }>['reason'];
 import { listAllEntries } from '@/lib/notebook/store';

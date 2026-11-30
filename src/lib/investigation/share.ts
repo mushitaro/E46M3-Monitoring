@@ -10,15 +10,15 @@
  *     mandate itself goes, and so does its withdrawal — without that the desk could not know to
  *     stop. Expired, nothing written after its end goes. Withdrawn, nothing more goes at all, not
  *     even what was written before and has not gone yet: a withdrawal takes the mandate back
- *     (lib/notebook/rules `liveMandate`), it does not merely end it.
+ *     (the engine's notebook/rules `liveMandate`), it does not merely end it.
  *   - **The desk reads only what was delegated, and writes as itself.** It sees a record only while
  *     a mandate stands now. It writes plans, facts, readings, questions and their status as `desk`;
- *     never a mandate or a note (lib/notebook/rules refuses those for `desk` already), never an
+ *     never a mandate or a note (the engine's notebook/rules refuses those for `desk` already), never an
  *     answer to a question it was not asked, and never a status on someone else's entry.
  *
  * Pure: no DOM, no Workers globals.
  */
-import { addProblem, liveMandate, statusOf, type NotebookEntry, type NotebookBody } from '../notebook/rules';
+import { addProblem, liveMandate, statusOf, type NotebookEntry, type NotebookBody } from '@tsunagi/monitoring-engine';
 
 type Mandate = NotebookEntry & { body: Extract<NotebookBody, { kind: 'mandate' }> };
 const isMandate = (e: NotebookEntry): e is Mandate => e.body.kind === 'mandate';

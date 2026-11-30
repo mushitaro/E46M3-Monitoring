@@ -3,7 +3,7 @@ import { insertEntries, recordEntries } from '../../_lib/investigation';
 import { clockShift, settleUndated, shiftEntry } from '../../_lib/deviceClock';
 import { wakeDesk, wakeWorthy } from '../../_lib/wake';
 import { type SyncContext, isRowId } from '../../_lib/sync';
-import { addProblem, entryProblem, mergeEntries, type NotebookEntry } from '../../../src/lib/notebook/rules';
+import { addProblem, entryProblem, mergeEntries, type NotebookEntry } from '../../../packages/monitoring-engine/src/notebook/rules';
 import { sendableEntry } from '../../../src/lib/investigation/share';
 
 /**
@@ -13,7 +13,7 @@ import { sendableEntry } from '../../../src/lib/investigation/share';
  * Only a delegated record is kept here, and only what was written while it was delegated — the
  * policy's 「調査の記録」. The tab sends nothing else, and this route refuses anything else, by the
  * same function (lib/investigation/share `sendableEntry`). Entries go through the same rules as on
- * the device (lib/notebook/rules `addProblem`), checked against the record as stored. The tab never
+ * the device (the engine's notebook/rules `addProblem`), checked against the record as stored. The tab never
  * writes as `desk`: what the desk writes comes only through the desk Worker.
  */
 

@@ -7,7 +7,7 @@
  * already holds; the only one that adds a frame to the K-line is `monitoring_faults` with
  * `refresh`, and that goes through the gate like the screen's READ.
  *
- * Who an entry is written as follows the CO-WORK rules (notebook/rules.ts): the assistant relays
+ * Who an entry is written as follows the CO-WORK rules (the engine's notebook/rules.ts): the assistant relays
  * the owner's words as the driver's — a mandate, a note, an answer, withdrawing a mandate — and
  * writes its own work as `chat` — a plan, a fact, a reading, a question, a step mark.
  *
@@ -25,7 +25,7 @@ import { compareRuns, trend } from '@tsunagi/monitoring-engine';
 import type { ProbeExchange, ProbeSample } from '@tsunagi/monitoring-engine';
 import { runStats } from '@tsunagi/monitoring-engine';
 import type { ProbeLive, StoredRun } from '../probe/runStore';
-import { formOf, lineage, nextSession, type NextRefusal } from '../probe/sessions';
+import { formOf, lineage, nextSession, type NextRefusal } from '@tsunagi/monitoring-engine';
 import { TAB_ORDER, type Mode, type Tab } from '../tabs';
 import {
     INVESTIGATION_MODES,
@@ -39,7 +39,7 @@ import {
     type NotebookAuthor,
     type NotebookBody,
     type NotebookEntry,
-} from '../notebook/rules';
+} from '@tsunagi/monitoring-engine';
 import type { MonitoringToolName } from './tools';
 import { capabilitiesNow } from './capabilities';
 

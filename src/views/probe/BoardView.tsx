@@ -10,14 +10,14 @@ import { DataList, DataRow, Field, Pane, Pill, Provenance, Section, humanName } 
 import { text as resolveText, type EcuProfile } from '@tsunagi/monitoring-engine';
 import { normCode } from '@/lib/faultCode';
 import { useLang } from '@/lib/i18n';
-import { currentPlan } from '@/lib/notebook/rules';
+import { currentPlan } from '@tsunagi/monitoring-engine';
 import { boardPicture, plannedChannels as plannedChannelsOf, type BoardPicture, type Part, type PartKind, type ProbeSample } from '@tsunagi/monitoring-engine';
 import { ComparePanel } from './ComparePanel';
 import { channelStats, compareRuns, type Comparison } from '@tsunagi/monitoring-engine';
 import { ProbeGraph } from './ProbeGraph';
 import type { ProbeLive, StoredRun } from '@/lib/probe/runStore';
 import type { ScanRun } from '@tsunagi/monitoring-engine';
-import { formOf } from '@/lib/probe/sessions';
+import { formOf } from '@tsunagi/monitoring-engine';
 import { standing } from '@/views/diagnosis/ScanView';
 import type { ProbeSessions } from './useProbeSessions';
 

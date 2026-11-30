@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { addProblem, currentPlan, entryProblem, liveMandate, mergeEntries, notebookLine, openAsks, runnablePlan, STALE_PLAN, statusOf, type NotebookEntry } from './rules';
-import { ramSegment, stepsProblem, type ProbeStep } from '@tsunagi/monitoring-engine';
+import { addProblem, currentPlan, entryProblem, liveMandate, mergeEntries, notebookLine, openAsks, runnablePlan, STALE_PLAN, statusOf, type NotebookEntry } from './rules.ts';
+import { ramSegment, stepsProblem, type ProbeStep } from '../probe/plan.ts';
 
 const T0 = 1_800_000_000_000;
 let seq = 0;

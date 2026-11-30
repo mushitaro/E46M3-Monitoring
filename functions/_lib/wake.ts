@@ -13,7 +13,7 @@
  * and read nothing). Never throws, and never holds up the request that stored the record: the
  * route hands the promise to waitUntil.
  */
-import type { NotebookEntry } from '../../src/lib/notebook/rules';
+import type { NotebookEntry } from '../../packages/monitoring-engine/src/notebook/rules';
 import type { D1Database } from './sync';
 
 export interface WakeEnv {

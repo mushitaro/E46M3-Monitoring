@@ -1,7 +1,7 @@
 import { json } from '../../_owner-gate/owner';
 import { devRecordOf, verifyDevTicket, type DevEnv } from '../../_lib/devTicket';
 import { recordEntries } from '../../_lib/investigation';
-import type { NotebookEntry } from '../../../src/lib/notebook/rules';
+import type { NotebookEntry } from '../../../packages/monitoring-engine/src/notebook/rules';
 
 /**
  * GET /api/bridge/dev-status?limit=N — what went to the development desk from the relay, and what

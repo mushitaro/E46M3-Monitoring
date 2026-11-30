@@ -1099,6 +1099,9 @@ export default function Home() {
             ? { text: notSentLine(link.notSent, t), tone: 'error' as const }
             : onLine
               ? { text: onLine, tone: 'info' as const }
+              // On ACTUATOR a stop just made outranks the car moving: what the press did is said first (U4, IJ12).
+              : tab === 'actuator' && stopLine
+                ? { text: stopLine, tone: 'info' as const }
               : movingLine
                 ? { text: movingLine, tone: 'info' as const }
               : stopLine

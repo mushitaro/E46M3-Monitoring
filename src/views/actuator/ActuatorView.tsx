@@ -1,7 +1,7 @@
 'use client';
 
 import { Play, Square } from 'lucide-react';
-import { useEffect, useMemo, useState } from 'react';
+import { startTransition, useEffect, useMemo, useState } from 'react';
 import { GateDialog } from '../../components/gate/GateDialog';
 import { DataList, LABEL, ListControls, OutputRow, Pill, Section, TextButton, humanName } from '../../components/ui';
 import type { Arming } from '../../hooks/useActuatorArming';
@@ -600,13 +600,20 @@ function ItemList({ rows, filter, render }: { rows: readonly JobRow[]; filter: s
     const { t } = useLang();
     const first = rows.filter((r) => !r.item || r.item.featured);
     const rest = rows.filter((r) => r.item && !r.item.featured);
+    // The folded rows come in a transition after the first paint: React renders them in slices, so the
+    // MSS54's long list does not hold the page in one long task (T13, design D10). They are in the page a
+    // moment later, closed or open, as before.
+    const [restReady, setRestReady] = useState(false);
+    useEffect(() => {
+        startTransition(() => setRestReady(true));
+    }, []);
     return (
         <>
             <DataList>{first.map(render)}</DataList>
             {rest.length > 0 && (
                 <details open={!!filter.trim() || undefined} data-items-more>
                     <summary className={`cursor-pointer select-none px-2 py-1.5 ${LABEL} text-slate-500`}>{t.actuator_more(rest.length)}</summary>
-                    <DataList>{rest.map(render)}</DataList>
+                    {restReady && <DataList>{rest.map(render)}</DataList>}
                 </details>
             )}
         </>

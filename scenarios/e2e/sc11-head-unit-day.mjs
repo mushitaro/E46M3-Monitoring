@@ -123,10 +123,10 @@ const scenario = {
             check: {
                 desc: '電波が無くても、部品を動かす項目と値の組が出る（SMG II の STEUERN_STELLGLIED と HYDROPUMPE の組）',
                 run: async (page) => {
-                    // The row is the job's own (data-row); its name is the words, and the SGBD's name shows only on a wide screen.
-                    if ((await page.locator('#pane-actuator li[data-row="STEUERN_STELLGLIED"]').count()) === 0) return '部品を動かす項目が出ない';
-                    const ok = await until(page, async () => (await page.locator('select option').allTextContents()).some((o) => /HYDROPUMPE/.test(o)), 6000, 300);
-                    return ok ? true : '値の組が出ない';
+                    // 設計 v20（M7、2026-11-29）：値の組は名前つきの項目の行に分かれた。油圧ポンプを入れるのは
+                    // STEUERN_STELLGLIED の HYDROPUMPE/AKTIV の行（SC06 と同じ）。確かめることは前と同じ：項目と値の組が出る。
+                    const ok = await until(page, async () => (await page.locator('#pane-actuator li[data-row^="STEUERN_STELLGLIED:HYDROPUMPE/"]').count()) > 0, 6000, 300);
+                    return ok ? true : '部品を動かす項目（STEUERN_STELLGLIED の HYDROPUMPE の組）が出ない';
                 },
             },
         },

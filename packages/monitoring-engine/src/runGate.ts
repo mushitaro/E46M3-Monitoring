@@ -159,6 +159,26 @@ export function isReadOnlyControl(control: number, moduleId: string): boolean {
 export const NON_READ_CONTROLS: ReadonlySet<number> = new Set([0x05, 0x07, 0x0c, 0x32, 0x33, 0x43, 0x60, 0x6c]);
 
 /**
+ * The DME's EWS initialisation (DS2 control 0x6c, 「EWS init」): it pairs the DME with the immobiliser, the
+ * DME's half of the immobiliser sync. The owner withheld the sync (D1, 2026-11-29: 「イモビの同期は出さない」;
+ * the plan's table 第 3 版 hides EWS3_INITIALISIEREN and STEUERN_SYNC_MODE), so a frame with it is never sent,
+ * whatever its job is called, by the screen, the assistant or PRACTICE.
+ */
+export const EWS_INIT_CONTROL = 0x6c;
+
+/** Whether any frame the job would send is the EWS initialisation (D1). */
+export function sendsEwsInit(telegram: Telegram | null | undefined, agreed?: { hex: string; sequence?: readonly string[] }): boolean {
+    const hexes = [
+        ...(telegram && !telegram.local ? (telegram.sequence && telegram.sequence.length > 1 ? telegram.sequence : [telegram.hex]) : []),
+        ...(agreed ? (agreed.sequence && agreed.sequence.length > 1 ? agreed.sequence : [agreed.hex]) : []),
+    ];
+    return hexes.some((h) => {
+        const b = telegramBytes(h);
+        return !!b && b.length > 2 && b[2] === EWS_INIT_CONTROL;
+    });
+}
+
+/**
  * DS2 control bytes that change the diagnostic session rather than read: 0x90 and 0x91 (a login, a
  * speed or mode for the session), 0x9e (keep diagnosis up) and 0x9f (end it). Never learned as reads,
  * whoever sends them; the airbag's own login goes inside its own read jobs only
@@ -510,6 +530,8 @@ export function mayRun(
         return { allowed: false, reason: 'run_block_policyOff' };
     }
     if (job.catalogOnly) return { allowed: false, reason: 'run_block_noTelegram' };
+    // The immobiliser sync is withheld by the owner (D1): its frames are never sent (EWS_INIT_CONTROL).
+    if (sendsEwsInit(telegram, ctx.agreed)) return { allowed: false, reason: 'run_block_policyOff' };
     // A job that sends nothing, on EdiabasLib's run and on its own code's here, is the app's to answer:
     // a read, and INFO (what the SGBD file is). Nothing reaches the car, so the car is not measured.
     // A job of another nature that sends nothing works on the interface (EDIC_RESET, UPROG_AUS), which

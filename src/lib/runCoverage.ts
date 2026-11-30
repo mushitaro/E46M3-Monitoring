@@ -27,6 +27,7 @@ import {
     operationFor,
     recordPracticeRun,
     runName,
+    sendsEwsInit,
     telegramOfAgreed,
     withAgreedFrames,
     type CatalogJob,
@@ -36,6 +37,7 @@ import {
     type Nature,
     type PolicyWho,
     type SgbdResultsTable,
+    type Telegram,
     type TelegramTable,
 } from '@tsunagi/monitoring-engine';
 import { choicesOf } from './agreedChoices';
@@ -88,6 +90,10 @@ export function runCoverage(input: CoverageInput): CoverageItem[] {
             const decision = decisionFor(m.id, job, m.group);
             // Reads too (2026-11-29): a read opens as a drive does, by the frames its own code and EdiabasLib build alike.
             if (decision.how !== 'run') continue;
+            // The DME's EWS initialisation is withheld by the owner (D1, the immobiliser sync; runGate.sendsEwsInit):
+            // not opened, like the sync to 0x44.
+            const ews = input.oracle.jobs[`${m.id}:${job.id}`]?.cases.some((c) => c.sends.some((h) => sendsEwsInit({ hex: h } as Telegram)));
+            if (ews || sendsEwsInit(bestTelegram(table, job.id))) continue;
             // A fault read whose code is not carried is read by the fault read itself (monitoring_faults): the
             // MSS54's own decoder, and the layouts EDIABAS checked for the modules of a car that is not an M3.
             if (job.id === 'FS_LESEN' && !results?.jobs.FS_LESEN) continue;

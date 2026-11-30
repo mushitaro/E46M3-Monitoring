@@ -25,7 +25,7 @@
  * the engine has natures and operations, not tabs). GREN BLUE SUITE puts the same jobs on its own
  * screens from the same natures.
  */
-import { decisionFor, OTHER_ADDRESS_WITHHELD, telegramBytes, type CatalogJob, type Nature, type Telegram } from '@tsunagi/monitoring-engine';
+import { decisionFor, OTHER_ADDRESS_WITHHELD, sendsEwsInit, telegramBytes, type CatalogJob, type Nature, type Telegram } from '@tsunagi/monitoring-engine';
 
 /** The MANUAL tabs that hold job rows (memory holds the records, not jobs). */
 export type JobTab = 'diagnosis' | 'datalog' | 'adaptation' | 'service' | 'actuator';
@@ -81,6 +81,8 @@ function framesOf(telegram: Telegram | null | undefined): Uint8Array[] {
 
 /** The frames go to an address the owner withheld for this module (D1: the immobiliser sync at 0x44). */
 function withheld(moduleId: string, job: Pick<CatalogJob, 'id'>, telegram: Telegram | null | undefined): boolean {
+    // The DME's half of the immobiliser sync, its EWS initialisation (runGate.sendsEwsInit), on any DME.
+    if (sendsEwsInit(telegram)) return true;
     const w = OTHER_ADDRESS_WITHHELD.filter((x) => x.modules.includes(moduleId));
     if (!w.length) return false;
     if (IMMOBILISER_SYNC.test(job.id)) return true;

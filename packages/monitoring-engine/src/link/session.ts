@@ -262,7 +262,12 @@ export interface LinkSnapshot {
     error: string | null;
     errorKind: Ds2ErrorKind | null;
     log: CommsLogLine[];
-    ident: { hex: string; length: number } | null;
+    /**
+     * The identity's answer data, and the frame asked and the frame answered (hex), so a screen can read
+     * it by the module's own IDENT job (canvas M2: 「SMG II の識別」). The frames are absent where the
+     * answer came from a group's own question.
+     */
+    ident: { hex: string; length: number; request?: string; answer?: string } | null;
     /** Which module each address said it is on this link (variants), the DME's first. */
     fitment: Fitment;
     faults: ErrorMemoryEntry[] | null;
@@ -1146,7 +1151,7 @@ export class LinkSession {
             if (target.kwp) {
                 const f = target.kwp.ident ?? refuse(`${target.moduleId}: its SGBD carries no identity frame; nothing is sent.`);
                 const answer = await this.kwpRead(link, target.address, target.moduleId, 'IDENT', f, requires);
-                const value = { hex: toHex(answer.data), length: answer.data.length };
+                const value = { hex: toHex(answer.data), length: answer.data.length, request: f.hex, answer: toHex(answer.bytes) };
                 this.identNow = value;
                 this.update({ ident: value });
                 return value;
@@ -1176,7 +1181,9 @@ export class LinkSession {
             } else if (frame) link.assertPositive(frame, 'Identity read');
             if (!payload) throw timeout;
             this.append('rx', toHex(payload));
-            const value = { hex: toHex(payload), length: payload.length };
+            // The frames, where this answer is the frame's own (not a group's question answered instead).
+            const frames = frame && payload === frame.payload ? { request: toHex(buildDs2Frame(to.address, ident.control, ident.payload)), answer: toHex(frameToBytes(frame)) } : {};
+            const value = { hex: toHex(payload), length: payload.length, ...frames };
             this.identNow = value;
             this.update({ ident: value });
             return value;

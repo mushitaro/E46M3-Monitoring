@@ -14,7 +14,6 @@ import {
   DataList,
   DataRow,
   FacetRow,
-  Field,
   LABEL,
   ListControls,
   Pane,
@@ -83,36 +82,36 @@ export function DatalogView({
   /** The module's reads as rows (lib/rows), the same the assistant reads. */
   jobRows?: JobRowsProps | null;
 }) {
-  const { t } = useLang();
+  const { lang, t } = useLang();
   const look = useLook(datalog);
   const last = datalog.samples[datalog.samples.length - 1];
-  const showGear = !datalog.selected.includes(GEAR_CHANNEL);
+  // Another module than the DME (canvas J1): its 「値を見る」 rows come first, under its name; the DME's
+  // recorder is drawn only once something is chosen into the record.
+  const recorder = mss54 || datalog.selected.length > 0 || datalog.running;
+  const name = jobRows ? (lang === "ja" ? jobRows.profile.name || jobRows.profile.name_en : jobRows.profile.name_en || jobRows.profile.name).split(/\s*[（(]/)[0] : "";
   return (
     <Pane>
-      {/* Readouts, not a bare strip of mono text. This row was the one
-                place in the app that looked like neither a section nor a list. */}
-      <Section title={t.datalog_run} note={datalog.costNotice}>
-        <div className="flex flex-wrap items-baseline gap-x-6 gap-y-2">
-          <Field label={t.samples} value={datalog.samples.length} />
-          <Field
-            label={t.rate}
-            value={datalog.rateHz ? datalog.rateHz.toFixed(1) : "—"}
-            unit={datalog.rateHz ? "Hz" : undefined}
-          />
-          <Field
-            label={t.datalog_elapsed}
-            value={last ? clockOf(last.time) : "—"}
-          />
-        </div>
+      {!mss54 && jobRows && <JobRows tab="datalog" {...jobRows} title={`${name} · ${t.rows_title.datalog}`} />}
+      {recorder && (
+      <>
+      {/* 「記録」 and at its right 「記録中 · 0:06」, then one line of how many and how fast (canvas M4). The
+          cost per sample and the gear's block are not on the screen: the hub says what the recording costs. */}
+      <Section
+        title={t.datalog_run}
+        actions={
+          last ? (
+            <span className="font-mono text-[11px] normal-case tabular-nums text-slate-400" data-datalog-head="">
+              {datalog.running ? t.datalog_recordingAt(clockOf(last.time)) : clockOf(last.time)}
+            </span>
+          ) : undefined
+        }
+      >
         {/* Per second, and over how many modules: each module more is asked in turn on the same K-line
             (audit M9). Kept as a line even before a recording, so nothing below it moves. */}
-        <p className="mt-1 text-[11px] text-slate-500" data-datalog-rate="">
+        <p className="text-[11px] text-slate-500" data-datalog-rate="">
+          {t.samples} <span className="font-mono tabular-nums text-slate-300">{datalog.samples.length}</span>
+          {" · "}
           {t.datalog_rate(datalog.rateHz ? datalog.rateHz.toFixed(1) : "—", channelModules(datalog.selected))}
-        </p>
-        {/* Reserved: the gear line and the export note keep their height
-                    whether or not they have anything to say. */}
-        <p className="mt-2 min-h-[16px] truncate text-[11px] leading-relaxed text-slate-500">
-          {mss54 && showGear ? t.datalog_gearNote : ""}
         </p>
         {/* The export describes the RUN. Once the selection has moved on
                     from it, say so — otherwise the file and the list above
@@ -124,10 +123,11 @@ export function DatalogView({
         </p>
       </Section>
 
-      {datalog.segments.length > 1 && <Segments datalog={datalog} />}
+      {/* The recording's cuts (canvas M4: 「区切り」), from its start. */}
+      {datalog.segments.length > 0 && <Segments datalog={datalog} />}
       {plan && <PlanSteps plan={plan} datalog={datalog} />}
 
-      <Section title={t.channels} count={datalog.selected.length}>
+      <Section title={t.channels_now} count={datalog.selected.length}>
         <DataList>
           {datalog.selected.map((id) => {
             const ch = MSS54_CHANNELS.get(id);
@@ -145,9 +145,6 @@ export function DatalogView({
                   ch?.field.symbol ??
                   (other ? `${other.module} · ${other.result}` : id)
                 }
-                // The block is part of the channel's identity, so
-                // it is shown where the identity is shown.
-                code={ch ? String(ch.block.selection) : undefined}
                 trailing={
                   <span className="shrink-0 font-mono text-xs tabular-nums text-slate-200">
                     {formatValue(v, l.unit)}
@@ -169,14 +166,22 @@ export function DatalogView({
         </DataList>
       </Section>
 
-      {mss54 && <ChannelPicker
-        selected={datalog.selected}
-        onToggle={datalog.toggle}
-      />}
+      {/* The channels to choose from, folded (canvas M4: 「▸ チャンネルを選ぶ（213）」). */}
+      {mss54 && (
+        <details className="border-t border-slate-800/60" data-channel-picker="">
+          <summary className={`cursor-pointer select-none py-1.5 ${LABEL} normal-case tracking-normal text-slate-500`}>
+            {t.channels_pick}
+            <span className="font-mono text-slate-600">（{MSS54_CHANNELS.size}）</span>
+          </summary>
+          <ChannelPicker selected={datalog.selected} onToggle={datalog.toggle} />
+        </details>
+      )}
+      </>
+      )}
       {datalog.moduleInfos.length > 0 && <OtherModules datalog={datalog} />}
       {/* The module's reads, one row a job (lib/surface): READ reads it now, while moving too where the
           gate says so. Recording keeps choosing results as channels above (module:JOB:RESULT). */}
-      {jobRows && <JobRows tab="datalog" {...jobRows} />}
+      {mss54 && jobRows && <JobRows tab="datalog" {...jobRows} />}
     </Pane>
   );
 }

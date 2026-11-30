@@ -1,7 +1,7 @@
 'use client';
 
 import { Zap } from 'lucide-react';
-import { DataList, DataRow, Field, Section, humanName } from '../../components/ui';
+import { DataList, DataRow, Field, MultiTitle, humanName } from '../../components/ui';
 import type { ArmedJob, Stopped } from '../../lib/arming';
 import type { JobRunResult } from '@tsunagi/monitoring-engine';
 import { label, type EcuProfile } from '@tsunagi/monitoring-engine';
@@ -49,9 +49,7 @@ export function ActuatorViz({
         return (
             <div className="flex h-full flex-col">
                 <div className="px-4 pt-4">
-                    <Section title={t.actuator_title} count={0}>
-                        <span />
-                    </Section>
+                    <MultiTitle>{t.actuator_title}</MultiTitle>
                 </div>
                 <div className="min-h-0 flex-1">
                     <Awaiting icon={Zap} label={t.actuator_none} />
@@ -73,7 +71,8 @@ export function ActuatorViz({
 
     const byId = new Map(profile.jobs.map((j) => [j.id, j]));
     return (
-        <Section title={t.actuator_title} count={armed.length}>
+        <div className="p-4">
+            <MultiTitle count={armed.length}>{t.actuator_title}</MultiTitle>
             <DataList>
                 {armed.map((e) => {
                     const job = byId.get(e.jobId);
@@ -84,19 +83,18 @@ export function ActuatorViz({
                         <DataRow
                             key={e.jobId}
                             name={humanName(`${part ? `${lang === 'ja' ? part.ja : part.en} · ` : ''}${job ? label(job, lang) : e.jobId}`)}
-                            ident={e.jobId}
                             leading={<span className="size-1.5 shrink-0 animate-pulse rounded-full bg-amber-400" />}
                             detail={
                                 <div className="flex flex-wrap items-baseline gap-x-6 gap-y-1">
                                     {left !== null && <Field label={t.actuator_left(left)} value={left} unit="s" />}
-                                    {run && <Field label={t.run_request} value={run.request} />}
-                                    {run && <Field label={t.run_response} value={run.error ? run.error : 'OK'} />}
+                                    {/* The bytes are the >_ log's (canvas N2: 「油圧ポンプ · 残り [値] 秒」); only a refusal is said here. */}
+                                    {run?.error && <Field label={t.run_response} value={run.error} />}
                                 </div>
                             }
                         />
                     );
                 })}
             </DataList>
-        </Section>
+        </div>
     );
 }

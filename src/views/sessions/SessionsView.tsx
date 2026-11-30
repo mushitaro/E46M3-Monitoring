@@ -1,9 +1,9 @@
 'use client';
 
 import { memo, useMemo, useState } from 'react';
-import { ArrowLeft, CloudUpload, Database, Eye, Link2, Trash2 } from 'lucide-react';
+import { ArrowLeft, Database, Eye, Link2, Trash2 } from 'lucide-react';
 import { ConfirmDialog } from '../../components/ConfirmDialog';
-import { DataList, DataRow, Field, Pane, Pill, Section, TextButton, Well, humanName } from '../../components/ui';
+import { DataList, DataRow, Field, MultiTitle, Pane, Pill, Section, TextButton, Well, humanName } from '../../components/ui';
 import { useLang } from '../../lib/i18n';
 import { faultEntries, faultSourceOfRaw, type EcuProfile } from '@tsunagi/monitoring-engine';
 import { KEEP_MS, expiresAt, type Episode, type JournalEvent } from '@tsunagi/monitoring-engine';
@@ -50,14 +50,13 @@ export const SessionsView = memo(function SessionsView({
     sessions: s,
     catalog,
     ecuId,
-    onOpenSync,
     crashes = [],
 }: {
     sessions: MemoryViewState;
     /** 落ちた記録 (lib/crashRecord): the pages of this app that died without closing, oldest first. */
     crashes?: readonly CrashRecord[];
-    /** Opens SESSION SYNC (SyncPanel), which the shell owns so the menu sheet opens the same one. */
-    onOpenSync: () => void;
+    /** Opens SESSION SYNC (SyncPanel). The hub's SYNC opens it now (canvas M8); kept for the menu sheet's callers. */
+    onOpenSync?: () => void;
     /** The loaded module's catalogue, used to name a saved fault when the session is for the same module. */
     catalog: EcuProfile | null;
     ecuId: string;
@@ -103,23 +102,28 @@ export const SessionsView = memo(function SessionsView({
                 title={t.sessions_current}
                 info={t.sessions_current_info}
                 actions={
-                    // From 900px only. Below it SAVE and SYNC are the menu sheet's SESSION cells,
-                    // where TUNER keeps them — two doors on a phone would be two to one job
-                    // (tsunagi-m-ux §11). SYNC opens SESSION SYNC, whose first control sends —
-                    // TUNER's door beside NEW SESSION. Labels, sentences and tones from
-                    // lib/sync/status, so the two places cannot disagree.
-                    <span className="hidden items-baseline gap-4 min-[900px]:flex">
-                        <StatusButton look={s.saveLook} tones={SAVE_TONE} Icon={Database} busy={busy} onClick={() => void s.save()} />
+                    // The state words only, at the right of the head (canvas M8: 「NOTHING YET · SYNCED」). The
+                    // presses are SAVE in the row below and the hub's SAVE and SYNC; below 900px the menu
+                    // sheet's SESSION cells, where TUNER keeps them (tsunagi-m-ux §11). Words and tones from
+                    // lib/sync/status, so the places cannot disagree.
+                    <span className="flex items-baseline gap-2 font-mono text-[11px]" data-memory-state>
+                        <span className={SAVE_TONE[s.saveLook.tone] ?? 'text-slate-400'} title={s.saveLook.title}>{s.saveLook.label}</span>
                         {s.syncLook && (
-                            <StatusButton look={{ ...s.syncLook, disabled: false }} tones={SYNC_TONE} Icon={CloudUpload} busy={false} onClick={onOpenSync} />
+                            <>
+                                <span className="text-slate-600">·</span>
+                                <span className={SYNC_TONE[s.syncLook.tone] ?? 'text-slate-400'} title={s.syncLook.title}>{s.syncLook.label}</span>
+                            </>
                         )}
                     </span>
                 }
             >
                 <div className="flex flex-col gap-1.5">
-                    <p className="text-xs text-slate-300">
+                    <div className="flex items-baseline justify-between gap-3 text-xs text-slate-300">
                         {s.content ? <CurrentCounts s={s} /> : <span className="text-slate-500">{t.sessions_nothing}</span>}
-                    </p>
+                        <span className="hidden min-[900px]:inline">
+                            <StatusButton look={s.saveLook} tones={SAVE_TONE} Icon={Database} busy={busy} onClick={() => void s.save()} />
+                        </span>
+                    </div>
                     {/* Reserved: the outcome of the last SAVE or SYNC appears here without moving
                         the lists below it. */}
                     <p className={`min-h-[18px] text-[11px] ${s.notice ? NOTICE_TONE[s.notice.tone] : ''}`}>
@@ -304,9 +308,12 @@ function CurrentCounts({ s }: { s: MemoryViewState }) {
     // When it was recorded: the time, or that the time is not yet certain (a head unit's clock that woke
     // in 2006 has not been put right yet; lib/clock) — never the device's wrong date (SC11 step 1).
     const when = ep ? (ep.undated ? t.sessions_timeUnsure : new Date(ep.start).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })) : null;
+    // 「保存するもの：故障の読み取り 2 · 記録 1」 (canvas M8): how many reads and recordings SAVE keeps.
+    const reads = ep ? ep.events.filter((e) => e.kind === 'faults' || e.kind === 'rawFaults' || e.kind === 'scan').length : s.current.faults === null ? 0 : 1;
+    const records = ep ? ep.events.filter((e) => e.kind === 'datalog').length : s.current.samples > 0 ? 1 : 0;
     return (
-        <span className="font-mono">
-            {t.sessions_counts(ep ? lastFaultCount(ep) : s.current.faults, s.current.samples, s.current.failures)}
+        <span data-memory-keeps>
+            {t.sessions_keeps(reads, records, s.current.failures)}
             {when && ` · ${when}`}
         </span>
     );
@@ -449,5 +456,12 @@ function SessionViewer({
 /** The right column on MEMORY: how many sessions this device holds. */
 export function SessionsViz({ count }: { count: number }) {
     const { t } = useLang();
-    return <CountReadout value={count} tone="text-slate-200" caption={t.viz_sessions} />;
+    return (
+        <div className="flex h-full flex-col p-4">
+            <MultiTitle>{t.viz_saved}</MultiTitle>
+            <div className="flex min-h-0 flex-1 items-center justify-center">
+                <CountReadout value={count} tone="text-slate-200" caption={t.viz_sessions} />
+            </div>
+        </div>
+    );
 }

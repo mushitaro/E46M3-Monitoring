@@ -1,11 +1,11 @@
 'use client';
 
 import { memo } from 'react';
-import { ChevronRight, MousePointerClick } from 'lucide-react';
+import { MousePointerClick } from 'lucide-react';
 import { DscHydraulicsPane } from '../../components/DscHydraulics';
 import { JobDetail, SequenceView } from '../../components/JobDetail';
 import { JobRows, type JobRowsProps } from '../../components/JobRows';
-import { DataList, DataRow, Pane, Pill, Section, TextButton, humanName } from '../../components/ui';
+import { DataList, DataRow, Pane, Pill, Section, humanName } from '../../components/ui';
 import type { JobRunResult } from '../../hooks/useDs2Link';
 import type { DscHydraulics } from '../../lib/dscHydraulics';
 import { jobIndex, type CatalogJob, type EcuProfile } from '@tsunagi/monitoring-engine';
@@ -38,7 +38,6 @@ export const ServiceView = memo(function ServiceView({
     jobRows,
     car,
     procedureGate,
-    onMeasure,
     onToActuator,
 }: {
     /** SERVICE's rows: the steps (checks, test programs, modes, resets) and the memory reads (lib/rows). */
@@ -47,8 +46,6 @@ export const ServiceView = memo(function ServiceView({
     car: { motion: Motion; vehicle: VehicleState | null };
     /** The gate's refusal of a procedure (runGate.mayRunProcedure), or null where it may run. */
     procedureGate: (programId: string) => RunBlockKey | null;
-    /** Measure the conditions again (the DME's speed, battery and engine); absent while not connected. */
-    onMeasure?: () => void;
     /** To ACTUATOR, where what moves a part is (canvas M6). */
     onToActuator: () => void;
     profile: EcuProfile;
@@ -74,7 +71,7 @@ export const ServiceView = memo(function ServiceView({
                 onSelect={onSelect}
                 car={car}
                 gate={procedureGate}
-                onMeasure={onMeasure}
+               
                 filter={jobRows?.filter ?? ''}
             />
             {/* DSC's per-wheel hydraulics. Above the job list for the same
@@ -107,8 +104,7 @@ export const ServiceView = memo(function ServiceView({
             {jobRows && <JobRows tab="service" {...jobRows} title={t.svc_jobs} folds={folds} />}
             <div>
                 <button type="button" onClick={onToActuator} data-to-actuator className="inline-flex items-center gap-1 px-2 py-1 text-[11px] text-blue-400 hover:text-blue-300">
-                    {t.svc_toActuator}
-                    <ChevronRight className="size-3" />
+                    {t.svc_toActuator} ›
                 </button>
             </div>
         </Pane>
@@ -195,7 +191,6 @@ function ProcedureSection({
     onSelect,
     car,
     gate,
-    onMeasure,
     filter,
 }: {
     ecuId: string;
@@ -204,7 +199,6 @@ function ProcedureSection({
     onSelect: (job: CatalogJob) => void;
     car: { motion: Motion; vehicle: VehicleState | null };
     gate: (programId: string) => RunBlockKey | null;
-    onMeasure?: () => void;
     filter: string;
 }) {
     const { lang, t } = useLang();
@@ -235,7 +229,7 @@ function ProcedureSection({
                 code={p.id}
                 name={humanName(lang === 'en' ? p.name.en : p.name.ja)}
                 trailing={<span className="shrink-0 font-mono text-[11px] text-slate-500">{p.durMax}</span>}
-                below={selected ? <ProcedureConditions procedure={p} car={car} refused={gate(p.id)} onMeasure={onMeasure} /> : undefined}
+                below={selected ? <ProcedureConditions procedure={p} car={car} refused={gate(p.id)} /> : undefined}
             />
         );
     };
@@ -294,12 +288,10 @@ function ProcedureConditions({
     procedure: p,
     car,
     refused,
-    onMeasure,
 }: {
     procedure: Smg2Procedure;
     car: { motion: Motion; vehicle: VehicleState | null };
     refused: RunBlockKey | null;
-    onMeasure?: () => void;
 }) {
     const { lang, t } = useLang();
     const { list, next } = conditionsOf(p, car);
@@ -333,11 +325,6 @@ function ProcedureConditions({
             </ul>
             <div className="flex items-baseline justify-between gap-3">
                 {refused ? <ReasonTag reason={refused} /> : <p data-proc-next className="text-[11px] text-indigo-300">{t.cond_next[next]}</p>}
-                {onMeasure && (
-                    <TextButton tone="neutral" onClick={onMeasure}>
-                        {t.cond_remeasure}
-                    </TextButton>
-                )}
             </div>
         </div>
     );

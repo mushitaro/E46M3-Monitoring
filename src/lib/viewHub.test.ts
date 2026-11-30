@@ -12,6 +12,7 @@ const ICONS = {
     run: icon('RUN'),
     start: icon('START'),
     probe: icon('PROBE'),
+    save: icon('SAVE'),
 };
 
 const T = {
@@ -29,6 +30,7 @@ const T = {
     probe: 'PROBE',
     probe_notRunnable: 'no plan may run',
     runBlock: (r: string) => `blocked: ${r}`,
+    save_hub: 'Save',
 };
 
 const state = (over: Partial<ViewHubState> = {}): ViewHubState => ({
@@ -133,18 +135,32 @@ describe('each tab supplies its own verb', () => {
         expect(cfg?.disabled).toBeFalsy();
     });
 
-    it('ADAPTATION says WHY it cannot, rather than going quiet', () => {
-        // "No decoder ported" and "this module has learned nothing" are
-        // different sentences, and only one of them is true here.
+    // Design v20 (canvas G, owner-approved 2026-11-29) changed this: a module whose learnt values the app does
+    // not read has its adjustments as the tab, and the ring runs the one chosen. It still says why it cannot,
+    // rather than going quiet: until a row is chosen, it says to choose one.
+    it('ADAPTATION without a reader runs the chosen adjustment, and says why it cannot before one is chosen', () => {
         const cfg = viewHubFor(state({ tab: 'adaptation', adaptation: { decoded: false, read: () => {} } }));
+        expect(cfg?.label).toBe(T.op_run);
         expect(cfg?.disabled).toBe(true);
         expect(cfg?.onClick).toBeUndefined();
-        expect(cfg?.notice).toBe('no decoder ported');
+        expect(cfg?.notice).toBe(T.plan_selectHint);
+        const run = vi.fn();
+        const chosen = viewHubFor(state({ tab: 'adaptation', adaptation: { decoded: false, read: () => {}, run } }));
+        expect(chosen).toMatchObject({ label: T.op_run, tone: 'ready' });
+        chosen?.onClick?.();
+        expect(run).toHaveBeenCalledOnce();
     });
 
-    it('ACTUATOR supplies nothing — its rows carry their own controls', () => {
+    // Design v20 (canvas M7) changed this: the ring is RUN for the row chosen in the list.
+    it('ACTUATOR with nothing on: RUN for the chosen row, and why not before one is chosen', () => {
         expect(viewHubFor(state({ tab: 'actuator' }))).toBeNull();
-        expect(viewHubFor(state({ tab: 'actuator', actuator: { on: false, stop: () => {} } }))).toBeNull();
+        const none = viewHubFor(state({ tab: 'actuator', actuator: { on: false, stop: () => {} } }));
+        expect(none).toMatchObject({ label: T.op_run, disabled: true, notice: T.plan_selectHint });
+        const run = vi.fn();
+        const chosen = viewHubFor(state({ tab: 'actuator', actuator: { on: false, stop: () => {}, run } }));
+        expect(chosen).toMatchObject({ label: T.op_run, tone: 'ready' });
+        chosen?.onClick?.();
+        expect(run).toHaveBeenCalledOnce();
     });
 
     it('ACTUATOR with a part on: the ring is its STOP, with what and how long (canvas N2)', () => {
@@ -250,7 +266,9 @@ describe('a module is offered only what its own SGBD lets the app send it', () =
     it('does not offer RECORD on a module whose live blocks it cannot decode', () => {
         const start = vi.fn();
         const cfg = viewHubFor(state({ tab: 'datalog', datalog: { ...state().datalog, decoded: false, start } }));
-        expect(cfg).toMatchObject({ disabled: true, notice: 'no live-block layout' });
+        // Design v20 (canvas J1): the ring is READ for the module's chosen 「値を見る」 row, and says nothing of the
+        // MSS54's blocks; before a row is chosen it says to choose one. It never offers RECORD.
+        expect(cfg).toMatchObject({ label: T.hub_read, disabled: true, notice: T.plan_selectHint });
         cfg?.onClick?.();
         expect(start).not.toHaveBeenCalled();
     });

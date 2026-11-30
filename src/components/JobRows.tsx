@@ -41,6 +41,7 @@ export function JobRows({
     busy = false,
     title,
     folds = [],
+    below,
 }: {
     tab: JobTab;
     profile: EcuProfile;
@@ -62,6 +63,8 @@ export function JobRows({
      * that names it.
      */
     folds?: ReadonlyArray<{ key: string; rows: readonly JobRow[]; summary: (first: string, n: number) => React.ReactNode }>;
+    /** Lines under the chosen row (canvas G: 「このジョブは舵角センサ（0x57）にも送ります」). */
+    below?: (row: JobRow) => React.ReactNode;
 }) {
     const { lang, t } = useLang();
     const [choices, setChoices] = useState<ReadonlyMap<string, AgreedChoice[]>>(new Map());
@@ -111,6 +114,7 @@ export function JobRows({
             leading: risk(r),
             when: when(r),
             nameTag: t.name_tag[r.words],
+            below: r.job === selectedId && below ? (below(r) ?? undefined) : undefined,
         };
         const go = r.when === 'moving' || r.when === 'parked';
         if (r.part === 'pick') {
@@ -203,7 +207,7 @@ export function RowFilter({ value, onChange }: { value: string; onChange: (v: st
     return (
         <div className="flex items-center gap-2 border-b border-slate-800 px-3 py-1.5" role="search">
             <label className="flex min-w-0 flex-1 items-center gap-2">
-                <span className={`shrink-0 ${LABEL} text-slate-500`}>{t.filter_label}</span>
+                <span className="shrink-0 text-[11px] font-bold text-slate-400">⌕ {t.filter_label}</span>
                 <SearchInput value={value} onChange={onChange} placeholder={t.filter_placeholder} className="min-w-0 flex-1" />
             </label>
             {value && (

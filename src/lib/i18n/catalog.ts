@@ -38,6 +38,9 @@ export interface Localised {
     channels_other: string;
     channels_otherNote: string;
     channels_module: string;
+    channels_now: string;
+    datalog_recordingAt: (elapsed: string) => string;
+    datalog_graph: string;
     channels_pick: string;
     datalog_run: string;
     channels_search: string;
@@ -313,6 +316,8 @@ export interface Localised {
     /** The line dropped and PROBE begins the plan again (lib useProbe RESUME_AFTER_MS). */
     probe_resuming: (v: number, resumes: number) => string;
     /** MEMORY and SESSION SYNC — the preview's saved sessions and SYNC (lib/features.ts `sessionSync`). */
+    sessions_keeps: (reads: number, records: number, failures: number) => string;
+    viz_saved: string;
     sessions_current: string;
     /** The explanation behind this connection's ⓘ: what SAVE and SYNC each do. */
     sessions_current_info: string;
@@ -484,6 +489,21 @@ export interface Localised {
     fault_notSaid: string;
     fault_times: (n: number) => string;
     fault_lamp: (on: boolean) => string;
+    /** The lamp chip when the SGBD does not say (canvas M2: the chip is always there). */
+    fault_lampUnknown: string;
+    /** After 「いつ」 when it is the odometer (canvas M3). */
+    fault_whenOdo: string;
+    /** After the marks (canvas M3). */
+    fault_marksNote: string;
+    fault_moreValues: (n: number) => string;
+    /** The SGBD's own words for the fault, in the folded rest of the detail. */
+    fault_sgbdText: string;
+    /** The faults' head: how many, when read, from where (canvas M2, J2). */
+    fault_readAt: (n: number, at: string | null, source: string | null) => string;
+    /** Where the faults were read from, named by the module (canvas M2 head). */
+    fault_source: (via: 'mss54-decoder' | 'sgbd-job' | 'fault-layout' | 'kwp-iso14230', module: string) => string;
+    /** The same, short, for the detail's chip (canvas M3). */
+    fault_sourceShort: (via: 'mss54-decoder' | 'sgbd-job' | 'fault-layout' | 'kwp-iso14230', module: string) => string;
     fault_sporadic: (on: boolean) => string;
     /** One record of the conditions a fault was stored with (F_UW_SATZ, a freeze frame). */
     fault_record: (n: number) => string;
@@ -497,7 +517,19 @@ export interface Localised {
     fault_other: string;
     /** The press at the end of a fault's row that opens its six questions in MULTI (canvas M2, M3, N1). */
     fault_detail: string;
+    /** MULTI's heading on one module's DIAGNOSIS (canvas M2: 「SMG II の識別」). */
+    ident_of: (module: string) => string;
+    ident_count: (n: number) => string;
+    ident_more: (n: number) => string;
+    ident_rows: Record<'part' | 'hw' | 'sw' | 'coding' | 'diag' | 'made' | 'supplier', string>;
+    /** On ALL MODULES' opened rows (canvas M1). */
+    fault_detailMore: string;
     /** ACTUATOR: the module's other items, folded under those the design draws first (canvas M7). */
+    actuator_head: (module: string, n: number) => string;
+    actuator_group: (module: string) => string;
+    actuator_moreOf: (n: number, parts: readonly string[]) => string;
+    actuator_pickedStops: string;
+    actuator_pickedMeasures: string;
     actuator_more: (n: number) => string;
     /** ACTUATOR's MULTI heading (design v20, M7). */
     actuator_title: string;
@@ -648,6 +680,10 @@ export interface Localised {
     svc_other: (first: string, n: number) => string;
     svc_toActuator: string;
     /** ADAPTATION's table (canvas M5): where the values come from and when they were read; MULTI's heading and count. */
+    adapt_alsoTo: (part: string, address: number) => string;
+    adapt_resets: string;
+    adapt_resetNote: string;
+    adapt_more: (n: number) => string;
     adapt_source: (time: string | null) => string;
     adapt_title: string;
     adapt_valuesRead: string;
@@ -785,6 +821,7 @@ export interface Localised {
     log_bytes: (n: number) => string;
     log_openBytes: string;
     log_close: string;
+    log_title: string;
     log_crashed: string;
     log_noneFiltered: string;
     gate_happens: string;

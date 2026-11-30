@@ -7,6 +7,7 @@ import { useLang } from '../../lib/i18n';
 import { TEST_ID, tid } from '../../lib/testIds';
 import { GEAR_CHANNEL, gearAt, nearestSample, sameQuantity } from '../../lib/datalogRun';
 import { Awaiting } from '../shared/Awaiting';
+import { MultiTitle } from '../../components/ui';
 
 /** A channel's name, unit and series colour, wherever it comes from (the DME's blocks or another module). */
 export interface ChannelLook {
@@ -144,15 +145,17 @@ export function DatalogViz({
 
   if (!view) return <Awaiting icon={Activity} label={t.awaiting_samples} />;
 
-  const groups = groupChannels(channels);
+  // A few channels share one graph, each line on its own scale (canvas M4: 「記録のグラフ」, two lines and
+  // their legend under it); more are drawn a graph per unit, as before.
+  const groups = channels.length <= SHARED_MAX ? [channels] : groupChannels(channels);
+  const shared = channels.length <= SHARED_MAX;
   const cursorSample = view.cursor ? datalog.samples[view.cursor.i] : null;
   const cursorGear = view.cursor ? gearAt(datalog.samples, view.cursor.i) : null;
   return (
-    <div className="flex h-full flex-col gap-1">
+    <div className="flex h-full flex-col gap-1 p-4">
+      <MultiTitle>{t.datalog_graph}</MultiTitle>
       <div className="flex min-h-[16px] items-baseline justify-between gap-2 font-mono text-[10px] text-slate-500">
-        <span>
-          {t.datalog_window(Math.round(Math.min(WINDOW_S, view.end)))}
-        </span>
+        <span />
         {/* Reserved: the cursor's line is there whether or not one is set. */}
         <span
           data-moment={view.cursor ? view.cursor.t.toFixed(2) : undefined}
@@ -177,12 +180,29 @@ export function DatalogViz({
             marks={view.marks}
             cursor={view.cursor ? { x: view.cursor.x, values: cursorSample?.values ?? {} } : null}
             latest={datalog.latest}
+            own={shared}
           />
         ))}
       </div>
+      {/* The legend under the graph: each line by its symbol and colour, and how long a stretch it shows. */}
+      <p className="font-mono text-[10px] text-slate-500" data-graph-legend="">
+        {channels.map((c, k) => {
+          const l = look(c);
+          return (
+            <span key={c}>
+              <span style={{ color: seriesOf(l.unit, k > 0) }}>{c.split(":").pop()}</span>
+              {" · "}
+            </span>
+          );
+        })}
+        {t.datalog_window(Math.round(Math.min(WINDOW_S, view.end)))}
+      </p>
     </div>
   );
 }
+
+/** Up to this many channels share one graph (canvas M4). */
+const SHARED_MAX = 3;
 
 const ALTS = new Map<string, string[]>();
 /** A channel's value in a sample, or the same quantity's from another block (a run's channels can change). */
@@ -204,7 +224,10 @@ function Trace({
   marks,
   cursor,
   latest,
+  own = false,
 }: {
+  /** Each line on its own scale (one graph for a few channels of different units). */
+  own?: boolean;
   group: string[];
   look: (id: string) => ChannelLook;
   thin: DatalogPlot["samples"];
@@ -224,7 +247,19 @@ function Trace({
     }
   const has = Number.isFinite(min);
   const span = max - min || 1;
-  const y = (v: number) => 92 - ((v - min) / span) * 84;
+  const scale = new Map<string, (v: number) => number>();
+  if (own)
+    for (const c of group) {
+      let lo = Infinity;
+      let hi = -Infinity;
+      for (const s of thin) {
+        const v = q(s.values, c);
+        if (v !== null) [lo, hi] = [Math.min(lo, v), Math.max(hi, v)];
+      }
+      const w = hi - lo || 1;
+      scale.set(c, (v: number) => 92 - ((v - lo) / w) * 84);
+    }
+  const yOf = (c: string) => scale.get(c) ?? ((v: number) => 92 - ((v - min) / span) * 84);
   return (
     <div className="flex min-h-0 flex-col">
       <div className="flex min-w-0 items-baseline gap-2 text-[10px]">
@@ -240,7 +275,7 @@ function Trace({
             </span>
           </span>
         ))}
-        <span className="ml-auto shrink-0 font-mono text-slate-500">{looks[0].unit}</span>
+        {!own && <span className="ml-auto shrink-0 font-mono text-slate-500">{looks[0].unit}</span>}
       </div>
       <svg
         viewBox="0 0 100 100"
@@ -267,7 +302,7 @@ function Trace({
             const pts = thin
               .map((s) => [s.time, q(s.values, c)] as const)
               .filter((p): p is readonly [number, number] => typeof p[1] === "number" && Number.isFinite(p[1]))
-              .map(([time, v]) => `${x(time)},${y(v)}`)
+              .map(([time, v]) => `${x(time)},${yOf(c)(v)}`)
               .join(" ");
             return (
               <polyline

@@ -7,17 +7,17 @@ import {
     DataRow,
     LABEL,
     MicroLabel,
+    MultiTitle,
     ListControls,
-    Pane,
     Section,
 } from '../../components/ui';
 import type { ErrorMemoryEntry } from '@tsunagi/ds2-mss54';
 import type { RawFaultRead } from '@tsunagi/monitoring-engine';
 import { useLang } from '../../lib/i18n';
 import { JobRows, type JobRowsProps } from '../../components/JobRows';
-import { faultEntries, faultSourceOfRaw, text as resolveText, type EcuProfile } from '@tsunagi/monitoring-engine';
+import { appNow, faultEntries, faultSourceOfRaw, text as resolveText, type EcuProfile } from '@tsunagi/monitoring-engine';
+import { ModuleIdentity } from './ModuleIdentity';
 import { Awaiting } from '../shared/Awaiting';
-import { CountReadout } from '../shared/CountReadout';
 import { FaultDetailPanel, FaultEntries } from '../shared/FaultEntries';
 import { useFaultDetail } from '../shared/FaultDetail';
 
@@ -69,6 +69,7 @@ export const DiagnosisView = memo(function DiagnosisView({
         [faults, rawFaults],
     );
     const entries = useMemo(() => (source ? faultEntries(source, catalog) : null), [source, catalog]);
+    const readAt = useReadClock(source);
 
     // No slice, and no empty-on-empty-query. Returning [] with no query made the
     // counter read `0 / 226`, which is what "no matches" looks like — on a list
@@ -87,9 +88,12 @@ export const DiagnosisView = memo(function DiagnosisView({
 
     const hex = catalog ? `0x${catalog.address.toString(16).toUpperCase().padStart(2, '0')}` : null;
     const name = catalog ? (lang === 'ja' ? catalog.name || catalog.name_en : catalog.name_en || catalog.name) : null;
+    // The module's short name (before its parentheses), for 「出所 SMG II 自身の FS_LESEN」.
+    const short = name ? name.split(/\s*[（(]/)[0] : '';
+    const via = entries?.[0]?.via ?? source?.via ?? null;
 
     return (
-        <Pane>
+        <div className="flex min-h-full flex-col gap-6">
             {/* The module, by its name and address (canvas M2). Its identity's bytes are not on the main
                 screen or in the header any more (design v20: 「ヘッダは IDENT の16進をやめ、モジュール名だけ」);
                 they are in the record, and its parts are MULTI's on ALL MODULES. */}
@@ -100,9 +104,16 @@ export const DiagnosisView = memo(function DiagnosisView({
                 </div>
             )}
 
+            {/* 「故障」, and at its right how many, when read and where from (canvas M2, J2). */}
             <Section
                 title={t.faults_read}
-                count={entries?.length ?? faults?.length}
+                actions={
+                    entries ? (
+                        <span className="text-[11px] normal-case text-slate-500" data-faults-head>
+                            {t.fault_readAt(entries.length, readAt, via ? t.fault_source(via, short) : null)}
+                        </span>
+                    ) : undefined
+                }
                 note={rawFaults && !source ? t.faults_raw_note(rawFaults.length) : undefined}
             >
                 {/* One part for every reading (views/shared/FaultEntries): the MSS54's decoder, the module's own
@@ -116,6 +127,7 @@ export const DiagnosisView = memo(function DiagnosisView({
                         unverified={source?.via === 'fault-layout' ? t.faults_layout_unverified : source?.via === 'kwp-iso14230' ? t.faults_kwp_estimated : undefined}
                         emptyText={t.faults_none}
                         where={hex ?? ''}
+                        module={short}
                     />
                 ) : rawFaults ? (
                     // Nothing reads this answer: its bytes are all there is, one press away.
@@ -125,7 +137,9 @@ export const DiagnosisView = memo(function DiagnosisView({
                 )}
             </Section>
 
-            {/* The ECU's learned values have their own tab (views/adaptation). */}
+            {/* The ECU's learned values have their own tab (views/adaptation). The folds sit at the foot of the
+                window (canvas M2). */}
+            <div className="mt-auto">
 
             {/* The module's own jobs on DIAGNOSIS (its identity, coding and fault reads, the clear), folded
                 under the faults: the faults are what this tab is for (audit H6, canvas M2). Opened, they are
@@ -143,7 +157,9 @@ export const DiagnosisView = memo(function DiagnosisView({
                         setShutFor(open ? null : foldKey);
                     }}
                 >
-                    <summary className={`cursor-pointer select-none py-1.5 ${LABEL} text-slate-500`}>{t.rows_title.diagnosis}</summary>
+                    <summary className={`cursor-pointer select-none py-1.5 ${LABEL} normal-case tracking-normal text-slate-500`}>
+                        {t.rows_title.diagnosis} <span className="font-mono text-slate-600">{jobRows.rows.length}</span>
+                    </summary>
                     <JobRows tab="diagnosis" {...jobRows} />
                 </details>
             )}
@@ -153,8 +169,9 @@ export const DiagnosisView = memo(function DiagnosisView({
                 table rather than invented. */}
             {catalog && (
                 <details className="border-t border-slate-800/60" data-fault-table>
-                    <summary className={`cursor-pointer select-none py-1.5 ${LABEL} text-slate-500`}>
-                        {t.faultRef} <span className="font-mono normal-case tracking-normal text-slate-600">({catalog.faultText.length})</span>
+                    <summary className={`cursor-pointer select-none py-1.5 ${LABEL} normal-case tracking-normal text-slate-500`}>
+                        {t.faultRef}
+                        <span className="font-mono text-slate-600">（{catalog.faultText.length}）</span>
                     </summary>
                     <Section title={t.faultRef} count={catalog.faultText.length} info={t.faultRef_info}>
                         <ListControls
@@ -184,7 +201,8 @@ export const DiagnosisView = memo(function DiagnosisView({
                     </Section>
                 </details>
             )}
-        </Pane>
+            </div>
+        </div>
     );
 });
 
@@ -196,25 +214,44 @@ export const DiagnosisView = memo(function DiagnosisView({
  * Nothing read yet is an EMPTY state, not a zero: the canonical placeholder says what the instrument is
  * waiting for instead.
  */
-export function DiagnosisViz({ faults, rawFaults = null }: Pick<FaultRead, 'faults'> & Partial<Pick<FaultRead, 'rawFaults'>>) {
-    const { t } = useLang();
+export function DiagnosisViz({
+    faults,
+    rawFaults = null,
+    ident = null,
+    catalog = null,
+}: Pick<FaultRead, 'faults'> & Partial<Pick<FaultRead, 'rawFaults' | 'ident'>> & { catalog?: EcuProfile | null }) {
+    const { lang, t } = useLang();
     const { shown } = useFaultDetail();
     const entries = useMemo(() => {
         const source = faults ? ({ via: 'mss54-decoder', entries: faults } as const) : rawFaults ? faultSourceOfRaw(rawFaults) : null;
         return source ? faultEntries(source, null) : null;
     }, [faults, rawFaults]);
     if (shown) return <FaultDetailPanel shown={shown} />;
-    if (!entries) return <Awaiting icon={ScanLine} label={t.awaiting_read} />;
-    const n = entries.length;
-    const said = entries.filter((e) => e.present !== null);
+    const name = catalog ? (lang === 'ja' ? catalog.name || catalog.name_en : catalog.name_en || catalog.name) : null;
+    const short = name ? name.split(/\s*[（(]/)[0] : '';
+    if (!entries && !ident) return <Awaiting icon={ScanLine} label={t.awaiting_read} />;
+    const n = entries?.length ?? 0;
+    const said = entries?.filter((e) => e.present !== null) ?? [];
     const now = said.length ? said.filter((e) => e.present).length : null;
     const past = said.length ? said.filter((e) => !e.present).length : null;
+    // The module's identity, read by its own IDENT job, and the fault count in one line (canvas M2, J2).
     return (
-        <div className="flex h-full flex-col">
-            <div className="min-h-0 flex-1">
-                <CountReadout value={n} tone={n === 0 ? 'text-emerald-400' : 'text-red-400'} caption={n === 0 ? t.viz_clean : t.viz_faults} />
-            </div>
-            <p className="px-4 pb-3 text-center text-[11px] text-slate-500">{t.fault_summary(n, now, past)}</p>
+        <div className="flex h-full flex-col p-4" data-module-identity>
+            <MultiTitle>{t.ident_of(short)}</MultiTitle>
+            <ModuleIdentity moduleId={catalog?.id ?? null} ident={ident} />
+            {entries && <p className="mt-3 text-[11px] text-slate-500" data-fault-summary>{t.fault_summary(n, now, past)}</p>}
         </div>
     );
+}
+
+/** The clock time a read came in (HH:MM), taken when its value changes: the faults' head says when it was read. */
+function useReadClock(value: unknown): string | null {
+    // Derived during render when the value changes (React's "adjusting state on a prop change"), not in an effect.
+    const [stamp, setStamp] = useState<{ value: unknown; at: string | null }>({ value: null, at: null });
+    if (stamp.value !== value) {
+        const at = value ? new Date(appNow()).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : null;
+        setStamp({ value, at });
+        return at;
+    }
+    return stamp.at;
 }

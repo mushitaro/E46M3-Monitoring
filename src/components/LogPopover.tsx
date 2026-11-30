@@ -92,10 +92,21 @@ export function LogPopover({
     // page died is what #17 is read from (audit U6, canvas N4). It ends with the page, as it always did.
     const panel = (place: string) => (
         <div data-log-panel className={`${place} z-50 flex flex-col rounded-lg border border-slate-700 bg-slate-900 shadow-xl duration-200 animate-in fade-in zoom-in-95`}>
+            {/* The head: ">_ ログ", the four filters (each with how many lines it would show), export and close,
+                on one row (canvas N4). */}
             <div className="flex h-[44px] shrink-0 items-center gap-3 border-b border-slate-800 px-4">
-                <span className={`${LABEL} text-slate-400`}>{t.tab_log}</span>
-                <span className="font-mono text-[10px] text-slate-600">{all.length}</span>
-                <span className="ml-auto flex items-center gap-4">
+                <span className={`flex shrink-0 items-center gap-1.5 ${LABEL} text-slate-300`}>
+                    <Terminal className="size-3.5" aria-hidden="true" />
+                    {t.log_title}
+                </span>
+                <span className="flex min-w-0 items-center gap-1 overflow-x-auto" role="group" aria-label={t.tab_log}>
+                    {LOG_FILTERS.map((f) => (
+                        <Chip key={f} active={filter === f} count={counts[f]} onClick={() => setFilter(f)}>
+                            {t.log_filter[f]}
+                        </Chip>
+                    ))}
+                </span>
+                <span className="ml-auto flex shrink-0 items-center gap-4">
                     <button
                         type="button"
                         onClick={onExport}
@@ -116,14 +127,6 @@ export function LogPopover({
                         <X className="size-3.5" />
                     </button>
                 </span>
-            </div>
-            {/* すべて・AI・エラー・送受, each with how many lines it would show. */}
-            <div className="flex shrink-0 items-center gap-1 overflow-x-auto border-b border-slate-800 px-3 py-1.5" role="group" aria-label={t.tab_log}>
-                {LOG_FILTERS.map((f) => (
-                    <Chip key={f} active={filter === f} count={counts[f]} onClick={() => setFilter(f)}>
-                        {t.log_filter[f]}
-                    </Chip>
-                ))}
             </div>
 
             <div ref={bodyRef} className="min-h-0 flex-1 overflow-auto px-4 py-3 font-mono text-[11px] leading-relaxed">
@@ -154,7 +157,14 @@ export function LogPopover({
                     open ? 'bg-slate-800 text-blue-400' : 'hover:bg-slate-800'
                 }`}
             >
-                <Terminal className="size-4" />
+                {openUp ? (
+                    <Terminal className="size-4" />
+                ) : (
+                    // The right column's bar: ">_ AI" (canvas v20, every board) — the log holds the assistant's acts too.
+                    <span className="font-mono text-[11px] font-bold tracking-wider">
+                        &gt;_ <span className="text-blue-400">AI</span>
+                    </span>
+                )}
                 {/* A count, not a dot: "3 errors" is actionable, a dot is not. A ///M badge: square-ish, not a pill. */}
                 {errors > 0 && (
                     <span className="absolute right-0 top-0 min-w-3 rounded-sm bg-red-500 px-1 text-center font-mono text-[10px] leading-3 text-red-100">
@@ -170,12 +180,12 @@ export function LogPopover({
                         {panel('fixed inset-x-3 bottom-[60px] h-[min(calc(100svh-72px),420px)]')}
                     </Portal>
                 ) : (
-                    <>
-                        <Portal>
-                            <div className="fixed inset-0 z-40" onClick={() => setOpen(false)} />
-                        </Portal>
-                        {panel('absolute right-0 top-10 h-[420px] w-[min(560px,90vw)]')}
-                    </>
+                    // From the right column's bar, hung at the right under the bars and over both columns (canvas
+                    // N4). Portalled with its catcher: the column scrolls, and an absolute panel in it would be cut.
+                    <Portal>
+                        <div className="fixed inset-0 z-40" onClick={() => setOpen(false)} />
+                        {panel('fixed right-5 top-[92px] h-[420px] w-[min(620px,90vw)]')}
+                    </Portal>
                 ))}
         </div>
     );

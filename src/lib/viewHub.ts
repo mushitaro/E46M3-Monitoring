@@ -36,6 +36,7 @@ import type { RunVerdict } from '@tsunagi/monitoring-engine';
 import type { Tab } from '@/lib/tabs';
 
 export interface ViewHubStrings {
+    save_hub: string;
     hub_read: string;
     hub_record: string;
     hub_stop: string;
@@ -61,6 +62,7 @@ export interface ViewHubIcons {
     run: LucideIcon;
     start: LucideIcon;
     probe: LucideIcon;
+    save: LucideIcon;
 }
 
 export interface ViewHubState {
@@ -85,7 +87,13 @@ export interface ViewHubState {
      */
     probeRun?: { runnable: boolean; run: () => void };
     /** ACTUATOR with something on: the ring stops it, and `line` says what and how long it has left. */
-    actuator?: { on: boolean; stop: () => void; line?: string };
+    actuator?: {
+        on: boolean;
+        stop: () => void;
+        line?: string;
+        /** Nothing on: the ring is RUN for the row chosen in the list (canvas M7), or null while none may go. */
+        run?: (() => void) | null;
+    };
     datalog: {
         /** This module's live-block layout is ported. Only the MSS54's is. */
         decoded: boolean;
@@ -96,11 +104,17 @@ export interface ViewHubState {
         costNotice: string;
         start: () => void;
         stop: () => void;
+        /** Without the DME's blocks: READ for the row chosen in 「値を見る」, when it may go (canvas J1). */
+        readRow?: (() => void) | null;
     };
+    /** MEMORY: SAVE this connection's record, when there is something to save (canvas M8). */
+    memory?: { save: (() => void) | null };
     adaptation: {
         /** A ported decoder exists for this module. Absent is not "none". */
         decoded: boolean;
         read: () => void;
+        /** Without a decoder: the adjustment chosen in the list, when it may go (canvas G: RUN · STOP). */
+        run?: (() => void) | null;
     };
     service: {
         /** Null when nothing is selected: a verb with no object. */
@@ -154,14 +168,13 @@ export function viewHubFor(s: ViewHubState): HubConfig | null {
                   };
 
         case 'datalog':
+            // Without the DME's blocks the tab is the module's 「値を見る」 rows: the ring reads the one chosen
+            // (canvas J1: READ), and says nothing about the MSS54.
             if (!s.datalog.decoded) {
-                return {
-                    label: s.t.hub_record,
-                    Icon: s.icons.record,
-                    tone: 'idle',
-                    disabled: true,
-                    notice: s.t.datalog_noDecoder,
-                };
+                const run = s.datalog.readRow ?? null;
+                return run
+                    ? { label: s.t.hub_read, Icon: s.icons.read, tone: 'ready', onClick: run }
+                    : { label: s.t.hub_read, Icon: s.icons.read, tone: 'idle', disabled: true, notice: s.t.plan_selectHint };
             }
             return {
                 label: s.t.hub_record,
@@ -177,15 +190,11 @@ export function viewHubFor(s: ViewHubState): HubConfig | null {
         case 'adaptation':
             return s.adaptation.decoded
                 ? { label: s.t.hub_read, Icon: s.icons.read, tone: 'ready', onClick: s.adaptation.read }
-                : {
-                      label: s.t.hub_read,
-                      Icon: s.icons.read,
-                      tone: 'idle',
-                      disabled: true,
-                      // "No decoder ported" is a different sentence from "this
-                      // module has none", and the hub says which one it means.
-                      notice: s.t.adaptations_noDecoder,
-                  };
+                : // No learnt values to read here: the tab is its adjustments, and the ring runs the one chosen
+                  // (canvas G). The notice line keeps a refusal only; MAIN does not draw an unreadable section.
+                  s.adaptation.run
+                  ? { label: s.t.op_run, Icon: s.icons.run, tone: 'ready', onClick: s.adaptation.run }
+                  : { label: s.t.op_run, Icon: s.icons.run, tone: 'idle', disabled: true, notice: s.t.plan_selectHint };
 
         case 'service': {
             const sel = s.service.selected;
@@ -223,15 +232,22 @@ export function viewHubFor(s: ViewHubState): HubConfig | null {
             };
         }
 
+        // On: the ring is the part's STOP (canvas N2). Off: RUN for the row chosen in the list (canvas M7).
         case 'actuator':
-            return s.actuator?.on ? { label: s.t.hub_stop, Icon: s.icons.stop, tone: 'armed', onClick: s.actuator.stop, notice: s.actuator.line } : null;
+            if (!s.actuator) return null;
+            if (s.actuator.on) return { label: s.t.hub_stop, Icon: s.icons.stop, tone: 'armed', onClick: s.actuator.stop, notice: s.actuator.line };
+            return s.actuator.run
+                ? { label: s.t.op_run, Icon: s.icons.run, tone: 'ready', onClick: s.actuator.run }
+                : { label: s.t.op_run, Icon: s.icons.run, tone: 'idle', disabled: true, notice: s.t.plan_selectHint };
 
         // SAVE and SYNC work with or without a link, and the hub's first tier is the link's own
         // (CONNECT while disconnected). Put there, SAVE would vanish exactly when the cable is
         // unplugged — which is when an owner sits down to look back at a session. They live in
         // the pane, beside the thing they save.
+        // SAVE is the ring, SYNC the word under it (canvas M8).
         case 'memory':
-            return null;
+            if (!s.memory) return null;
+            return { label: s.t.save_hub, Icon: s.icons.save, tone: s.memory.save ? 'ready' : 'idle', disabled: !s.memory.save, onClick: s.memory.save ?? undefined };
 
         // PROBE's board: the one thing to do here is run the session's form. Present only with the
         // link up (the link tier answers CONNECT before this), and said plainly when it may not.

@@ -283,6 +283,23 @@ export function MicroLabel({ children, className = '' }: { children: React.React
 }
 
 /**
+ * The first line of every window on the right (MULTI): the name of what it shows now, and MULTI at its right
+ * (canvas v20: 「右上の窓の見出しは、いま出しているものの名前」). `count` sits beside the name when the window
+ * counts something. The design checks find it by `data-multi-title`.
+ */
+export function MultiTitle({ children, count }: { children: React.ReactNode; count?: React.ReactNode }) {
+    return (
+        <div data-multi-title className="mb-3 flex items-baseline justify-between gap-3">
+            <span className="flex min-w-0 items-baseline gap-2 truncate font-mono text-[11px] font-bold tracking-wider text-slate-300">
+                {children}
+                {count !== undefined && <span className="font-normal tabular-nums text-slate-500">{count}</span>}
+            </span>
+            <span className="shrink-0 font-mono text-[10px] tracking-widest text-slate-500">MULTI</span>
+        </div>
+    );
+}
+
+/**
  * Render `**bold**` in authored safety copy.
  *
  * One marker, one meaning, and deliberately not a markdown parser: a stray
@@ -720,9 +737,11 @@ export interface JobRowProps {
     nameTag?: string;
     /** The SGBD's name drawn small beside the name, where it is not the job's (an item: `HYDROPUMPE/AKTIV`). */
     ident?: string;
+    /** Lines under the row, the row's whole width (canvas M7: how the chosen row stops, what is measured). */
+    below?: React.ReactNode;
 }
 
-function JobRowFrame({ job, name, selected = false, onSelect, leading, when, action, middle, kind, nameTag, ident }: JobRowProps & { middle?: React.ReactNode; kind: 'value' | 'pick' | 'output' | 'step' }) {
+function JobRowFrame({ job, name, selected = false, onSelect, leading, when, action, middle, kind, nameTag, ident, below }: JobRowProps & { middle?: React.ReactNode; kind: 'value' | 'pick' | 'output' | 'step' }) {
     // The name keeps room to be read (basis 6rem): what follows it gives way first (design v20, M7 —
     // a row whose name was squeezed to nothing by the SGBD's name and the reserved badges).
     const nameLine = (
@@ -750,6 +769,7 @@ function JobRowFrame({ job, name, selected = false, onSelect, leading, when, act
             {middle}
             {when !== undefined && <span className="shrink-0">{when}</span>}
             {action !== undefined && <span className="shrink-0">{action}</span>}
+            {below !== undefined && <span className="basis-full pl-2">{below}</span>}
         </li>
     );
 }

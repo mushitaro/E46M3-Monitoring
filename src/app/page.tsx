@@ -1,7 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
-import { AlertTriangle, ArrowRight, Download, Plus, Radar, RotateCcw, SkipForward, Square } from 'lucide-react';
+import { AlertTriangle, ArrowRight, CloudUpload, Download, Plus, Radar, RotateCcw, SkipForward, Square } from 'lucide-react';
 import { AppHeader } from '@/components/AppHeader';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
 import { CreditsDialog } from '@/components/CreditsDialog';
@@ -75,7 +75,7 @@ import { moduleProtocol, noProtocol } from '@tsunagi/monitoring-engine';
 import { recordRead } from '@/lib/sync/readRecords';
 import { ActuatorView } from '@/views/actuator/ActuatorView';
 import { ActuatorViz } from '@/views/actuator/ActuatorViz';
-import { AdaptationView, AdaptationViz } from '@/views/adaptation/AdaptationView';
+import { AdaptationView, AdaptationViz, hasDecoder } from '@/views/adaptation/AdaptationView';
 import { DiagnosisView, DiagnosisViz } from '@/views/diagnosis/DiagnosisView';
 import { ScanList, ScanViz } from '@/views/diagnosis/ScanView';
 import { rememberTab, takeRememberedTab } from '@/lib/returnTab';
@@ -977,6 +977,14 @@ export default function Home() {
         const left = e.timeoutS ? Math.min(e.timeoutS, Math.max(0, Math.ceil((e.at + e.timeoutS * 1000 - armedNow) / 1000))) : null;
         return t.actuator_hubLine(lang === 'en' ? p.en : p.ja, left);
     })();
+    // ACTUATOR's row chosen in its list: the ring's RUN presses it (canvas M7). The panel says whether one
+    // that may go now is chosen, and puts its press in the ref.
+    const actuatorRunRef = useRef<(() => void) | null>(null);
+    const [actuatorAvailable, setActuatorAvailable] = useState(false);
+    const actuatorHub = useMemo(
+        () => ({ setRun: (press: (() => void) | null) => { actuatorRunRef.current = press; }, onAvailable: setActuatorAvailable }),
+        [],
+    );
     const { hub, notice } = useHub({
         tab,
         link,
@@ -998,7 +1006,15 @@ export default function Home() {
         scan: scopeAll ? { run: () => void startScan(), progress: link.scanProgress } : undefined,
         // ACTUATOR with a part on: the ring is its STOP; what and how long are the notice line's (onLine).
         // While a part is on, the ring is its STOP and the line under it says which part and the seconds left (design N2).
-        actuator: tab === 'actuator' ? { on: arming.anyArmed, stop: () => void stopAll('stop'), line: armedLine ?? undefined } : undefined,
+        memory: tab === 'memory' && sessionsEnabled ? { save: sessions.content && sessions.busy === null ? () => void sessions.save() : null } : undefined,
+        rowRun:
+            (tab === 'adaptation' || tab === 'datalog') && selectedJob && !hasDecoder(ecuId)
+                ? (() => {
+                      const r = moduleRows?.rows.find((x) => x.job === selectedJob.id && x.tab === tab);
+                      return r && (r.when === 'moving' || r.when === 'parked') && link.state === 'connected' ? () => runRow(r.job) : null;
+                  })()
+                : null,
+        actuator: tab === 'actuator' ? { on: arming.anyArmed, stop: () => void stopAll('stop'), line: armedLine ?? undefined, run: actuatorAvailable ? () => actuatorRunRef.current?.() : null } : undefined,
         probeRun:
             tab === 'probe' && probeSessions.current
                 ? { runnable: probeSessions.runnable, run: () => void probe.start(probeSessions.current ?? undefined) }
@@ -1167,7 +1183,6 @@ export default function Home() {
                     const v = mayRunProcedure(ecuId, start, program, ledger, link.motion);
                     return v.allowed ? null : v.reason;
                 }}
-                onMeasure={link.state === 'connected' ? () => void link.readRunConditions() : undefined}
                 onToActuator={() => changeTab('actuator')}
             />
         ) : (
@@ -1192,6 +1207,7 @@ export default function Home() {
                 items={actuatorItems}
                 rowsTotal={rowTotals.actuator.total}
                 filter={rowFilter}
+                hub={actuatorHub}
             />
         ) : (
             <AwaitingCatalog />
@@ -1222,7 +1238,7 @@ export default function Home() {
         diagnosis: scopeAll ? (
             <ScanViz run={link.scan} progress={link.scanProgress} index={ecuIndex} onSelect={setScanOpen} ownerChose={(address) => choiceFor(variantChoices, car, address)} />
         ) : (
-            <DiagnosisViz faults={link.faults} rawFaults={link.rawFaults} />
+            <DiagnosisViz faults={link.faults} rawFaults={link.rawFaults} ident={link.ident} catalog={catalog} />
         ),
         datalog: <DatalogViz datalog={datalog} active={tab === 'datalog' && pictureUp} />,
         adaptation: <AdaptationViz blocks={link.adaptations} />,
@@ -1288,13 +1304,7 @@ export default function Home() {
                     id="narrow-list"
                     className={`relative flex min-h-0 flex-col border-slate-900 bg-slate-950/40 [grid-area:1/1] min-[900px]:h-full min-[900px]:w-[61.8%] min-[900px]:border-r min-[900px]:[grid-area:auto] ${pane === 'list' ? '' : NARROW_HIDDEN}`}
                 >
-                    <TabBar tab={tab} enabled={modeTabs} onChange={changeTab}>
-                        <LogPopover
-                            pinned={crashPinned}
-                            log={link.log}
-                            onExport={() => exportCommsLog(link.log)}
-                        />
-                    </TabBar>
+                    <TabBar tab={tab} enabled={modeTabs} onChange={changeTab} />
                     {/* The filter at MAIN's head, for every job tab and the assistant's too (PR 4). Its row
                         is kept on MANUAL's other tab, unseen, so the tabs below never move (予約スロット). */}
                     {mode === 'manual' && (
@@ -1326,10 +1336,10 @@ export default function Home() {
                 <aside className="relative z-20 flex min-h-0 flex-col overflow-y-auto overflow-x-hidden bg-slate-900/20 min-[900px]:w-[38.2%] min-[900px]:flex-none min-[900px]:backdrop-blur-sm max-[900px]:contents">
                     {/* Wide only. It lines up with the tab bar across the split, and below 900
                         there is no split to line up across — the footer already names the window. */}
+                    {/* The right column's bar holds the >_ log, ">_ AI" (canvas v20: every board draws it here). Each
+                        window below names itself on its own first line, with MULTI at its right (MultiTitle). */}
                     <div className={`${BAR} max-[900px]:hidden`}>
-                        <span className={`truncate ${LABEL} text-slate-500`}>
-                            {t.pane_visualization}
-                        </span>
+                        <LogPopover pinned={crashPinned} log={link.log} onExport={() => exportCommsLog(link.log)} />
                     </div>
 
                     {/* The φ split, on the vertical axis too.
@@ -1408,6 +1418,12 @@ export default function Home() {
                             )}
                             {/* DISCONNECT was here. It is now on the MODULE row —
                                 see the note in Chrome.tsx. */}
+                            {/* MEMORY: SYNC under the ring's SAVE (canvas M8); it opens SESSION SYNC. */}
+                            {tab === 'memory' && sessionsEnabled && sessions.syncLook && (
+                                <TextButton Icon={CloudUpload} onClick={() => setSyncOpen(true)}>
+                                    {sessions.syncLook.label}
+                                </TextButton>
+                            )}
                             {tab === 'datalog' && datalog.samples.length > 0 && (
                                 <TextButton onClick={datalog.exportCsv} Icon={Download}>
                                     {t.exportCsv}
@@ -1452,7 +1468,7 @@ export default function Home() {
                                 once. */}
                             {/* Not while the car is measured moving (F10): drawn, not pressable, with the word
                                 that says why. The press measures the speed again anyway (session preflight). */}
-                            {tab === 'diagnosis' && link.state === 'connected' && link.faults !== null && (
+                            {tab === 'diagnosis' && link.state === 'connected' && (link.faults !== null || link.rawFaults !== null) && (
                                 <>
                                     <TextButton
                                         onClick={() => setClearOpen(true)}
@@ -1493,7 +1509,8 @@ export default function Home() {
                                     title={arming.anyArmed ? undefined : t.stop_nothingOn}
                                     onClick={() => void stopAll('stop')}
                                 >
-                                    {operationFor(selectedJob).kind === 'procedure' ? t.op_abort : t.op_stop}
+                                    {/* STOP for a procedure too (canvas M6); its dialog keeps its ABORT. */}
+                                    {t.op_stop}
                                 </TextButton>
                             )}
                         </ControlPanel>

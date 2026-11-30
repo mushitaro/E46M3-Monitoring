@@ -1,7 +1,6 @@
 'use client';
 
 import { MonitoringTabBar } from '@tsunagi/monitoring-ui';
-import { Cpu } from 'lucide-react';
 import { LABEL, TextButton } from '../ui';
 import { ALL_MODULES, type EcuIndex, type LinkMode, type LinkState } from '@tsunagi/monitoring-engine';
 import { useLang, type Lang } from '../../lib/i18n';
@@ -145,8 +144,8 @@ export function ModuleRow({
     return (
         <div className="flex h-[32px] items-center gap-3 px-2 [@media(max-width:899px)_and_(orientation:landscape)]:h-16 [@media(max-width:899px)_and_(orientation:landscape)]:flex-wrap [@media(max-width:899px)_and_(orientation:landscape)]:gap-y-0">
             <div className="flex min-w-0 items-center gap-3 [@media(max-width:899px)_and_(orientation:landscape)]:h-8 [@media(max-width:899px)_and_(orientation:landscape)]:basis-full">
-                <span className={`flex shrink-0 items-center gap-1.5 ${LABEL} text-slate-500`}>
-                    <Cpu className="size-3" />
+                {/* MODULE, the word only (canvas v20). Where the row is short it yields and stays for a reader. */}
+                <span className={`shrink-0 ${LABEL} text-slate-500`}>
                     <span className="sr-only min-[1280px]:not-sr-only">{t.module}</span>
                 </span>
                 <EcuSelect index={index} value={all && allowAll ? ALL_MODULES : ecuId} module={ecuId} connected={connected} allowAll={allowAll} onChange={onChangeEcu} hidden={hidden} language={readoutLanguage} />
@@ -312,7 +311,12 @@ function EcuSelect({
     // the name ends in an ellipsis inside the chip.
     const { t } = useLang();
     return (
-        <div className="flex min-w-0 items-center rounded bg-slate-800 px-2 py-0.5">
+        // The closed chip says the chosen module's name, without the fitment hint the open list needs to tell two
+        // modules at one address apart (canvas v20: 「SMG II (E46 M3) ▾」). The select lies over it, unseen.
+        <div className="relative flex min-w-0 items-center rounded bg-slate-800 px-2 py-0.5">
+            <span aria-hidden="true" className="pointer-events-none min-w-0 max-w-52 truncate text-[10px] font-bold text-blue-400">
+                {chosenName(index, value, t.module_all, language)} ▾
+            </span>
             <select
                 aria-label={t.module}
                 value={value}
@@ -322,7 +326,7 @@ function EcuSelect({
                 // silently retarget it.
                 disabled={!index || index.modules.length === 0 || (connected && !allowAll)}
                 onChange={(e) => onChange(e.target.value)}
-                className="min-w-0 max-w-52 cursor-pointer truncate bg-transparent text-[10px] font-bold text-blue-400 outline-none disabled:cursor-not-allowed disabled:opacity-60"
+                className="absolute inset-0 w-full cursor-pointer opacity-0 disabled:cursor-not-allowed"
             >
                 {allowAll && (
                     <option value={ALL_MODULES} className="bg-slate-900 text-slate-300">
@@ -347,4 +351,12 @@ function EcuSelect({
             </select>
         </div>
     );
+}
+
+/** The name the closed module chip shows: the module's, in the language of the list, or ALL MODULES. */
+function chosenName(index: EcuIndex | null, value: string, all: string, language: Lang): string {
+    if (value === ALL_MODULES) return all;
+    const e = index?.modules.find((x) => x.id === value);
+    if (!e) return value || '—';
+    return language === 'ja' ? e.name || e.name_en : e.name_en || e.name;
 }

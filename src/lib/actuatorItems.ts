@@ -53,6 +53,13 @@ const FEATURED: Readonly<Record<string, readonly string[]>> = {
     'smg2:STEUERN_STELLGLIED': ['HYDROPUMPE/AKTIV', 'HYDROPUMPE/INAKTIV', 'MAGNETVENTIL_KUPPLUNG/POSITIONSVORGABE', 'SHIFTLOCK/AKTIV'],
 };
 
+/** The jobs drawn by themselves after a module's folded items (canvas M7: the SMG II's TESTPRG_STOP). */
+const TAIL: Readonly<Record<string, readonly string[]>> = {
+    smg2: ['TESTPRG_STOP'],
+};
+
+export const tailOf = (moduleId: string): readonly string[] => TAIL[moduleId] ?? [];
+
 /** 「電磁弁 クラッチ」 → 「クラッチの電磁弁」: the part said so that a verb can follow it. */
 export function partWords(ja: string): string {
     const m = /^電磁弁 (.+)$/.exec(ja);

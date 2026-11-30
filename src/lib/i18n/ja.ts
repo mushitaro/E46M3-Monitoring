@@ -36,6 +36,9 @@ export const ja: Localised = {
     channels_other: 'ほかのモジュールの値',
     channels_otherNote: '選んだモジュールの読み取りを 1 サンプルに 1 回送り、そのモジュールの SGBD 自身のコードで値にします。状態の値の読み取りは、運営者の表に従って走行中も読みます。停車中だけの読み取りは、走行中は空になります。',
     channels_module: 'モジュール',
+    channels_now: 'チャンネル（今の値）',
+    datalog_recordingAt: (elapsed) => `記録中 · ${elapsed}`,
+    datalog_graph: '記録のグラフ',
     channels_pick: '記録するチャンネルを選ぶ',
     datalog_run: '記録',
     channels_search: '検索（シンボル名・項目名）',
@@ -46,7 +49,7 @@ export const ja: Localised = {
     channels_alsoIn: (b) => `＋${b}`,
     channels_alsoInNote:
         'この量は他のブロックにもあります。すでに読んでいるブロックの方を選べば往復が増えません。ブロックが違えば別チャンネルとして記録されます。',
-    faults_read: '読み取った故障',
+    faults_read: '故障',
     faultRef_search: '検索（コード・訳文・独語原文）',
     channels_selected: (n: number, blocks: number) =>
         `${n} 項目 / ${blocks} ブロック = 1サンプルあたり ${blocks} 往復`,
@@ -244,7 +247,7 @@ export const ja: Localised = {
     // katakana word in that row read as a different app's control.
     module: 'MODULE',
     module_linkTitle: (name) => `回線は ${name} に開きます。全モジュールの故障は、この回線で順に読みます。`,
-    faultRef: '故障本文リファレンス',
+    faultRef: '故障コード一覧',
     faultRef_info: 'SGBD の故障本文表（FORTTEXTE）です。読み取った故障には、ここの本文が付きます。コード・訳文・独語原文で引けます。',
     catalog_jobs: (n: number) => `${n} 件`,
     cancel: 'キャンセル',
@@ -303,7 +306,11 @@ export const ja: Localised = {
         // Short (design v20, M1): the names without their variants' parentheses, said once each; how many
         // variants, where that is more than the names said.
         const distinct = [...new Set(names.map((n) => n.split(/ ?[（(]/)[0].trim()))];
-        const which = distinct.length <= 2 ? distinct.join(' か ') : `${distinct.join('、')} のどれか`;
+        // A word every name starts with is said once (「エアバッグ MRS3 か MRS4」, canvas M1).
+        const words = distinct.map((n) => n.split(' '));
+        const shared = words.length > 1 && words.every((w) => w.length > 1 && w[0] === words[0][0]);
+        const said = shared ? distinct.map((n, i) => (i === 0 ? n : n.slice(words[0][0].length + 1))) : distinct;
+        const which = said.length <= 2 ? said.join(' か ') : `${said.join('、')} のどれか`;
         const many = names.length > distinct.length ? `（${names.length} 種のどれか）` : '';
         return `? ${which}${many}${byYear ? '（年式で決まる）' : ''}`;
     },
@@ -435,7 +442,11 @@ export const ja: Localised = {
     svc_memory: (first, n) => `メモリを読む（${first}${n > 1 ? ' ほか' : ''}）`,
     svc_other: (first, n) => `ほかのジョブ（${first}${n > 1 ? ' ほか' : ''}）`,
     svc_toActuator: '部品を動かすものは ACTUATOR',
-    adapt_source: (time) => `出所 MSS54 の SGBD と karter16 の表${time ? `・読取 ${time}` : ''}`,
+    adapt_alsoTo: (part, address) => `このジョブは${part}（0x${address.toString(16).toUpperCase()}）にも送ります`,
+    adapt_resets: '学習値のリセット',
+    adapt_resetNote: 'リセットは停車中に、読み返してから。',
+    adapt_more: (n) => `ほか ${n}`,
+    adapt_source: (time) => `出所 MSS54 の SGBD${time ? ` · 読取 ${time}` : ''}`,
     adapt_title: '学習値',
     adapt_valuesRead: '項目を読取',
     adapt_blockFailed: (b, e) => `ブロック ${b} は読めませんでした（${e}）`,
@@ -500,7 +511,7 @@ export const ja: Localised = {
         'SGBD は結果の名前を持ちますが、バイト位置を公表していません。生バイトのまま出します——名前に当てはめるのはレイアウトの捏造になります。ライブ値・適応値・故障メモリ・識別はそれぞれ専用のデコーダを通っており、この経路ではありません。',
     adaptations: '適応値（学習値）',
     adaptations_info:
-        'ECU が走行を通じて学習した値です。読取のみで、車には何も書きません。',
+        'ECU が走行を通じて学習した値です。読取のみで、車には何も書きません。値の読み方は MSS54 の SGBD と karter16 の表から。',
     adaptations_short: (g, n) => `応答 ${g} バイト（この表は最低 ${n} バイト必要）——欠けた項目は表示しません。`,
     adaptations_noDecoder: 'このモジュールの学習値は、このアプリでは読めません。',
     adaptations_noDecoderInfo:
@@ -699,6 +710,8 @@ export const ja: Localised = {
     },
 
     // --- MEMORY and SESSION SYNC (preview only) ------------------------------------------------
+    sessions_keeps: (reads, records, failures) => `保存するもの：故障の読み取り ${reads} · 記録 ${records}${failures ? ` · 失敗 ${failures}` : ''}`,
+    viz_saved: '保存',
     sessions_current: 'この接続',
     assistant_consent: {
         title: 'ASSISTANT をオンにする',
@@ -896,14 +909,22 @@ export const ja: Localised = {
     readout_mean: '平均',
     graph_noValue: 'この回にはまだこの値の読み取りがありません。',
     faults_layout_unverified: '故障コードは、このモジュール自身の SGBD が読むのと同じ場所から読みました（EDIABAS の模擬で確かめた読み方）。実車ではまだ確かめていません。畳んだバイトが答えそのものです。',
-    fault_present_now: '現在あり',
-    fault_stored: '記録のみ',
+    fault_present_now: '今ある',
+    fault_stored: '過去（記録のみ）',
     fault_unnamed: 'この場所の名前は SGBD に無い',
     fault_q: { what: '何が', state: '今か過去か', when: 'いつ', conditions: '条件', count: '何回', marks: '印' },
     fault_unknown: '分からない',
     fault_notSaid: 'SGBD は言っていない',
     fault_times: (n) => `${n} 回`,
-    fault_lamp: (on) => (on ? '警告灯が点く' : '警告灯は点かない'),
+    fault_lamp: (on) => (on ? '警告灯 あり' : '警告灯 なし'),
+    fault_lampUnknown: '警告灯 分からない',
+    fault_whenOdo: '（記録したときの走行距離）',
+    fault_marksNote: '（SGBD が言うこと。アプリは重要度を作らない）',
+    fault_moreValues: (n) => `ほかの値 ${n}`,
+    fault_sgbdText: 'SGBD の文',
+    fault_readAt: (n, at, source) => [`${n} 件`, at ? `${at} に読取` : null, source].filter(Boolean).join(' · '),
+    fault_source: (via, m) => ({ 'mss54-decoder': `出所 ${m} の解読器`, 'sgbd-job': `出所 ${m} 自身の FS_LESEN（アプリの中で動かす）`, 'fault-layout': `出所 ${m} の SGBD が読む場所から`, 'kwp-iso14230': `出所 ${m} の答えの形からの推定` })[via],
+    fault_sourceShort: (via, m) => ({ 'mss54-decoder': `出所 ${m} の解読器`, 'sgbd-job': `出所 ${m} の FS_LESEN`, 'fault-layout': `出所 ${m} の SGBD が読む場所`, 'kwp-iso14230': `出所 ${m} の推定` })[via],
     fault_sporadic: (on) => (on ? '散発' : '常時（散発でない）'),
     fault_record: (n) => `記録 ${n}`,
     fault_moreRecords: (n, alike) => (alike ? `ほかの記録 ${n} つ（記録 1 と同じ値）` : `ほかの記録 ${n} つ`),
@@ -911,6 +932,12 @@ export const ja: Localised = {
     fault_bytes: 'バイトを見る（生の答え）',
     fault_other: 'ほかの結果（SGBD の名前のまま）',
     fault_detail: '詳細',
+    fault_detailMore: '詳細 ›',
+    actuator_head: (module, n) => `${module} · 名前つき項目 ${n} 件`,
+    actuator_group: (module) => `部品を動かす（${module} の作動テスト）`,
+    actuator_moreOf: (n, parts) => (parts.length ? `… ほか（${parts.join('・')}）${n} 件` : `ほか ${n} 件`),
+    actuator_pickedStops: '時間切れで止まる · 一度に一つ',
+    actuator_pickedMeasures: '停車・電圧・エンジンを直前に測る',
     actuator_more: (n) => `ほか ${n} 件`,
     actuator_title: '作動中のもの',
     actuator_how: { stop: '止めた', timeout: '時間切れで止まった', switch: '切り替えで止めた', lineBack: '接続が戻って止めた', leave: '閉じるときに止めた' },
@@ -922,10 +949,14 @@ export const ja: Localised = {
     fault_sixFrom: 'SGBD の結果から',
     fault_records: (n) => `記録時の状態 ${n} つ`,
     fault_clearNote: '消すときは、停車を確かめて読み返してから。',
-    fault_summary: (n, now, past) => [`故障 ${n} 件`, now === null ? null : `今ある ${now}`, past === null ? null : `過去 ${past}`].filter(Boolean).join('・'),
+    fault_summary: (n, now, past) => [`故障 ${n} 件`, now === null ? null : `今ある ${now}`, past === null ? null : `過去 ${past}`].filter(Boolean).join(' · '),
+    ident_of: (m) => `${m} の識別`,
+    ident_rows: { part: '部品番号', hw: 'ハードウェア', sw: 'ソフト', coding: 'コーディング', diag: '診断インデックス', made: '製造（週/年）', supplier: '供給元' },
     ident_title: 'モジュールの識別',
     ident_cols: { module: 'モジュール', part: '部品番号', sw: 'ソフト', made: '製造（週/年）' },
     ident_open: '行を押すと、一覧でそのモジュールを開きます',
+    ident_count: (n) => `${n} モジュールの識別`,
+    ident_more: (n) => `… ほか ${n} · 行を押すとそのモジュールへ`,
     fault_via: {
         'mss54-decoder': '出所：MSS54 の解読器',
         'sgbd-job': '出所：このモジュール自身の FS_LESEN（アプリの中で動かす）',
@@ -1093,7 +1124,7 @@ export const ja: Localised = {
     crash_detail: (running, open, gap, down) => `動いていた時間 ${running}・開いてから ${open}・最後の足跡の間隔 ${gap}・次に開くまで ${down}`,
     crash_weight: (task, heap) => `いちばん長い処理 ${task}・JS ヒープ ${heap}`,
     crash_duration: (s) => (s < 60 ? `${s} 秒` : s < 3600 ? `${Math.floor(s / 60)} 分 ${s % 60} 秒` : `${Math.floor(s / 3600)} 時間 ${Math.floor((s % 3600) / 60)} 分`),
-    rows_title: { diagnosis: '識別と故障のジョブ', datalog: '値を見る', adaptation: '合わせる・学習', service: '手順とメモリ', actuator: '部品を動かす' },
+    rows_title: { diagnosis: 'ジョブ（識別・故障の読み出し・消去ほか）', datalog: '値を見る', adaptation: '合わせる・学習', service: '手順とメモリ', actuator: '部品を動かす' },
     rows_count: (shown, total) => (shown === total ? `${total} 件` : `${shown} / ${total} 件`),
     rows_none: 'このモジュールには、このタブの行がありません。',
     rows_noneFiltered: (filter) => `「${filter}」に当たる行はありません。`,
@@ -1109,6 +1140,8 @@ export const ja: Localised = {
     log_bytes: (n) => `‹${n} バイト›`,
     log_openBytes: '開くとバイトが出ます',
     log_close: '閉じる',
+    // The log's head (canvas N4).
+    log_title: 'ログ',
     log_crashed: '落ちた',
     log_noneFiltered: 'この絞り込みに当たる行はありません。',
     gate_happens: '何が起きるか',

@@ -1,9 +1,9 @@
 import { connectPractice, tool } from './_lib.mjs';
 import { PUMP_OFF, PUMP_ON, always, armedOnScreen, check, measure, onModule, pageNow, screenText, startPump, untilStartable, wireSince } from './_ij.mjs';
 
-/** The STEUERN_STELLGLIED row's tag (札) on ACTUATOR: the reason it cannot run now, in a word. */
+/** 「油圧ポンプを入れる」の行の札（設計 M7）：今動かせない理由を一語で。 */
 const rowTag = async (page) => {
-    const row = page.getByText('STEUERN_STELLGLIED', { exact: true }).first().locator('xpath=ancestor::*[.//*[@data-test="tj-start"]][1]');
+    const row = page.locator('li[data-row="STEUERN_STELLGLIED:HYDROPUMPE/AKTIV"]').first();
     return (await row.count()) ? row.innerText() : '';
 };
 

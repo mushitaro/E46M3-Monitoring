@@ -171,6 +171,8 @@ export function useDs2Link(
         vehicleState: snapshot.vehicleState,
         motion: snapshot.motion,
         readVehicleState: session.readVehicleState,
+        /** The speed, the battery and the engine, read for the screen (SERVICE's conditions, canvas M6). */
+        readRunConditions: session.readRunConditions,
         adaptations: snapshot.adaptations,
         transportKind,
         connect,

@@ -15,7 +15,8 @@ import { execStyleOf } from '../../lib/execStyle';
 import { useLang } from '../../lib/i18n';
 import { cautionFor, type JobTextTable } from '../../lib/jobText';
 import { placeOf } from '../../lib/surface';
-import type { JobRow } from '../../lib/rows';
+import { rowId, type JobRow } from '../../lib/rows';
+import { valueOf, type ActuatorItem } from '../../lib/actuatorItems';
 import type { Ledger } from '@tsunagi/monitoring-engine';
 import type { RunVerdict, SendRequirement } from '@tsunagi/monitoring-engine';
 import { TEST_ID, tid } from '../../lib/testIds';
@@ -98,6 +99,8 @@ interface ActuatorPanelProps {
     variant: VariantState;
     /** ACTUATOR's rows under MAIN's filter (lib/rows), the same the assistant reads; absent, its own search. */
     rows?: readonly JobRow[];
+    /** The items of the jobs that split into them (lib/actuatorItems), by job: one row each. */
+    items?: ReadonlyMap<string, readonly ActuatorItem[]>;
     /** Its rows without the filter, for the head's count. */
     rowsTotal?: number;
     filter?: string;
@@ -107,12 +110,14 @@ interface ActuatorPanelProps {
 }
 
 export function ActuatorPanel({
-    profile, telegrams, ledger, motion, jobText, mode, arming, parts, pick, variant, onConfirmVariant, execute, rows, rowsTotal, filter,
+    profile, telegrams, ledger, motion, jobText, mode, arming, parts, pick, variant, onConfirmVariant, execute, rows, rowsTotal, filter, items,
 }: ActuatorPanelProps) {
     const { lang, t } = useLang();
     const [query, setQuery] = useState('');
     const [onlyRunnable, setOnlyRunnable] = useState(false);
     const [pending, setPending] = useState<{ job: CatalogJob; phase: Phase; verdict: Extract<RunVerdict, { allowed: true }>; choice?: AgreedChoice } | null>(null);
+    // The value chosen on an item's row, where it has more than one (a position), by row.
+    const [itemChosen, setItemChosen] = useState<ReadonlyMap<string, number>>(new Map());
     // The seconds left on what is on, counted down while something is.
     const now = useNow(arming.anyArmed ? 500 : null);
 
@@ -218,12 +223,61 @@ export function ActuatorPanel({
         setPending({ job, phase, verdict: v, choice: job.args.length > 0 ? choiceOf(job.id) : undefined });
     };
 
+    // An item's set (its chosen value, or its one), the gate's answer for it, and whether it is the one on.
+    const itemChoice = (r: JobRow, it: ActuatorItem) => it.choices[itemChosen.get(rowId(r)) ?? 0] ?? it.choices[0];
+    const itemVerdict = (job: CatalogJob, c: AgreedChoice) =>
+        mayActuate(job, telegramOfAgreed(c.start), ledger, { moduleId: profile.id, mode, motion, group: profile.group, args: c.start.args, agreed: c.start });
+    const itemOn = (job: CatalogJob, it: ActuatorItem) => {
+        const e = arming.armed.get(job.id);
+        return !!e && e.args?.[0] === it.part && e.args?.[1] === it.mode;
+    };
+    const openItem = (job: CatalogJob, it: ActuatorItem, c: AgreedChoice) => {
+        const v = itemVerdict(job, c);
+        if (!v.allowed || variant.state !== 'ok') return;
+        if (arming.anyArmed) return;
+        setPending({ job, phase: it.phase, verdict: v, choice: c });
+    };
+
     const confirm = async () => {
         const p = pending;
         if (!p) return;
         setPending(null);
         if (p.phase === 'stop') return;
         await execute({ ...p, phase: p.phase });
+    };
+
+    const renderRow = (job: CatalogJob) => {
+        const entry = arming.armed.get(job.id);
+        const c = choiceOf(job.id);
+        const left = entry?.timeoutS ? Math.min(entry.timeoutS, Math.max(0, Math.ceil((entry.at + entry.timeoutS * 1000 - now) / 1000))) : null;
+        return (
+            <Row
+                key={job.id}
+                job={job}
+                verdict={verdicts.get(job.id) ?? null}
+                motion={motion}
+                variantOk={variant.state === 'ok'}
+                armed={!!entry}
+                secondsLeft={left}
+                part={partOf(entry?.args ?? c?.start.args)}
+                otherOn={arming.anyArmed && !arming.armed.has(job.id)}
+                choices={choices.get(job.id)}
+                parts={parts}
+                chosen={chosen.get(`${profile.id}:${job.id}`)}
+                onChoose={(i) =>
+                    setChosen((m) => {
+                        const n = new Map(m);
+                        if (i === undefined) n.delete(`${profile.id}:${job.id}`);
+                        else n.set(`${profile.id}:${job.id}`, i);
+                        return n;
+                    })
+                }
+                lang={lang}
+                onStart={() => open(job, 'start')}
+                onRunOnce={() => open(job, 'pulse')}
+                onStop={() => void arming.stop(job.id)}
+            />
+        );
     };
 
     const partOf = (args: readonly string[] | undefined) => {
@@ -250,59 +304,66 @@ export function ActuatorPanel({
                 {filter !== undefined && filter.trim() && shown.length === 0 && jobs.length > 0 && (
                     <p className="py-2 text-[11px] text-slate-500">{t.rows_noneFiltered(filter.trim())}</p>
                 )}
-                <ListControls
-                    query={rows ? '' : query}
-                    onQuery={rows ? undefined : setQuery}
-                    placeholder={t.search}
-                    shown={shown.length}
-                    total={jobs.length}
-                >
-                    <label className={`flex cursor-pointer items-center gap-1.5 ${LABEL} text-slate-500`}>
-                        <input
-                            type="checkbox"
-                            checked={onlyRunnable}
-                            onChange={() => setOnlyRunnable((v) => !v)}
-                            className="size-3 accent-blue-500"
-                        />
-                        {t.actuator_onlyRunnable}
-                    </label>
-                </ListControls>
-
-                <DataList>
-                    {shown.map((job) => {
-                        const entry = arming.armed.get(job.id);
-                        const c = choiceOf(job.id);
-                        const left = entry?.timeoutS ? Math.min(entry.timeoutS, Math.max(0, Math.ceil((entry.at + entry.timeoutS * 1000 - now) / 1000))) : null;
-                        return (
-                            <Row
-                                key={job.id}
-                                job={job}
-                                verdict={verdicts.get(job.id) ?? null}
-                                motion={motion}
-                                variantOk={variant.state === 'ok'}
-                                armed={!!entry}
-                                secondsLeft={left}
-                                part={partOf(entry?.args ?? c?.start.args)}
-                                otherOn={arming.anyArmed && !arming.armed.has(job.id)}
-                                choices={choices.get(job.id)}
-                                parts={parts}
-                                chosen={chosen.get(`${profile.id}:${job.id}`)}
-                                onChoose={(i) =>
-                                    setChosen((m) => {
-                                        const n = new Map(m);
-                                        if (i === undefined) n.delete(`${profile.id}:${job.id}`);
-                                        else n.set(`${profile.id}:${job.id}`, i);
-                                        return n;
-                                    })
-                                }
-                                lang={lang}
-                                onStart={() => open(job, 'start')}
-                                onRunOnce={() => open(job, 'pulse')}
-                                onStop={() => void arming.stop(job.id)}
+                {/* Without the shared rows, its own search and the runnable-only switch (a host that lays
+                    the tab out itself). With them, MAIN's filter is the one filter (design v20, M7). */}
+                {!rows && (
+                    <ListControls
+                        query={rows ? '' : query}
+                        onQuery={rows ? undefined : setQuery}
+                        placeholder={t.search}
+                        shown={shown.length}
+                        total={jobs.length}
+                    >
+                        <label className={`flex cursor-pointer items-center gap-1.5 ${LABEL} text-slate-500`}>
+                            <input
+                                type="checkbox"
+                                checked={onlyRunnable}
+                                onChange={() => setOnlyRunnable((v) => !v)}
+                                className="size-3 accent-blue-500"
                             />
-                        );
-                    })}
-                </DataList>
+                            {t.actuator_onlyRunnable}
+                        </label>
+                    </ListControls>
+                )}
+
+                {rows ? (
+                    <ItemList
+                        rows={rows}
+                        filter={filter ?? ''}
+                        render={(r) => {
+                            const job = jobs.find((j) => j.id === r.job);
+                            if (!job) return null;
+                            const it = r.item ? items?.get(r.job)?.find((x) => x.key === r.item!.key) : undefined;
+                            if (it) {
+                                const c = itemChoice(r, it);
+                                const on = itemOn(job, it);
+                                const entry = arming.armed.get(job.id);
+                                const left = on && entry?.timeoutS ? Math.min(entry.timeoutS, Math.max(0, Math.ceil((entry.at + entry.timeoutS * 1000 - now) / 1000))) : null;
+                                return (
+                                    <ItemRow
+                                        key={rowId(r)}
+                                        row={r}
+                                        item={it}
+                                        job={job}
+                                        verdict={itemVerdict(job, c)}
+                                        motion={motion}
+                                        on={on}
+                                        secondsLeft={left}
+                                        blocked={(arming.anyArmed && !on) || variant.state !== 'ok'}
+                                        chosen={itemChosen.get(rowId(r)) ?? 0}
+                                        onChoose={(i) => setItemChosen((m) => new Map(m).set(rowId(r), i))}
+                                        lang={lang}
+                                        onRun={() => openItem(job, it, c)}
+                                        onStop={() => void arming.stop(job.id)}
+                                    />
+                                );
+                            }
+                            return renderRow(job);
+                        }}
+                    />
+                ) : (
+                    <DataList>{shown.map((job) => renderRow(job))}</DataList>
+                )}
             </Section>
 
             {pending && (
@@ -527,5 +588,121 @@ function ChoiceSelect({
                 ])}
             </select>
         </span>
+    );
+}
+
+/**
+ * The rows of ACTUATOR: the plain rows and the items the design draws first (canvas M7), then the module's
+ * other items folded under 「ほか」. The fold opens while the filter is on, so a row looked for is shown; the
+ * rows stay in the page either way, so the assistant's status and the screen list the same rows (T7).
+ */
+function ItemList({ rows, filter, render }: { rows: readonly JobRow[]; filter: string; render: (r: JobRow) => React.ReactNode }) {
+    const { t } = useLang();
+    const first = rows.filter((r) => !r.item || r.item.featured);
+    const rest = rows.filter((r) => r.item && !r.item.featured);
+    return (
+        <>
+            <DataList>{first.map(render)}</DataList>
+            {rest.length > 0 && (
+                <details open={!!filter.trim() || undefined} data-items-more>
+                    <summary className={`cursor-pointer select-none px-2 py-1.5 ${LABEL} text-slate-500`}>{t.actuator_more(rest.length)}</summary>
+                    <DataList>{rest.map(render)}</DataList>
+                </details>
+            )}
+        </>
+    );
+}
+
+/**
+ * One item (lib/actuatorItems): its name in the owner's words, the part and mode small beside it, the
+ * gate's word for now (停車中, or why not), its value where one is chosen, and RUN. While it is on, the
+ * seconds left in place of the word and STOP in place of RUN: never disabled, no confirmation.
+ */
+function ItemRow({
+    row,
+    item,
+    job,
+    verdict,
+    motion,
+    on,
+    secondsLeft,
+    blocked,
+    chosen,
+    onChoose,
+    lang,
+    onRun,
+    onStop,
+}: {
+    row: JobRow;
+    item: ActuatorItem;
+    job: CatalogJob;
+    verdict: RunVerdict;
+    motion: Motion;
+    on: boolean;
+    secondsLeft: number | null;
+    /** Another part is on (one at a time), or the module at this address is not settled. */
+    blocked: boolean;
+    chosen: number;
+    onChoose: (i: number) => void;
+    lang: 'ja' | 'en';
+    onRun: () => void;
+    onStop: () => void;
+}) {
+    const { t } = useLang();
+    const drives = job.class !== 'read';
+    const reason = !verdict.allowed ? (motion === 'moving' && drives && verdict.reason === 'run_block_needsArgs' ? 'run_block_moving' : verdict.reason) : null;
+    const word = on ? (
+        <span className={`${LABEL} text-amber-400`}>{t.actuator_left(secondsLeft ?? 10)}</span>
+    ) : reason ? (
+        <ReasonTag reason={reason} />
+    ) : (
+        <span className={`${LABEL} ${verdict.allowed && !verdict.actuation && verdict.requires !== 'parked' ? 'text-blue-400' : 'text-slate-500'}`}>
+            {verdict.allowed && !verdict.actuation && verdict.requires !== 'parked' ? t.row_when.moving : t.row_when.parked}
+        </span>
+    );
+    return (
+        <OutputRow
+            job={rowId(row)}
+            ident={item.key}
+            name={humanName(lang === 'ja' ? item.name.ja : item.name.en)}
+            nameTag={t.name_tag.draft}
+            leading={
+                <Pill tone={job.risk === 'high' ? 'danger' : job.risk === 'medium' ? 'caution' : 'neutral'}>
+                    {job.risk === 'high' ? t.risk_high : job.risk === 'medium' ? t.risk_medium : t.risk_low}
+                </Pill>
+            }
+            state={
+                item.choices.length > 1 ? (
+                    <span className="min-w-0 max-w-[8rem] shrink rounded bg-slate-800 px-1.5 py-0.5">
+                        <select
+                            aria-label={t.actuator_values}
+                            title={t.actuator_values}
+                            value={chosen}
+                            disabled={on}
+                            onChange={(e) => onChoose(Number(e.target.value))}
+                            className="w-full cursor-pointer bg-transparent font-mono text-[11px] text-slate-200 outline-none disabled:cursor-not-allowed disabled:opacity-50"
+                        >
+                            {item.choices.map((c, i) => (
+                                <option key={c.start.hex} value={i} className="bg-slate-900">
+                                    {valueOf(c)}
+                                </option>
+                            ))}
+                        </select>
+                    </span>
+                ) : undefined
+            }
+            when={word}
+            action={
+                on ? (
+                    <TextButton onClick={onStop} tone="destructive" Icon={Square} {...tid(TEST_ID.actuatorStop)}>
+                        {t.op_stop}
+                    </TextButton>
+                ) : (
+                    <TextButton onClick={onRun} disabled={!verdict.allowed || blocked} Icon={Play} {...tid(TEST_ID.actuatorRun)}>
+                        {t.op_run}
+                    </TextButton>
+                )
+            }
+        />
     );
 }

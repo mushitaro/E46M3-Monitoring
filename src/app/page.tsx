@@ -15,6 +15,8 @@ import { ControlPanel } from '@/components/shell/ControlPanel';
 import { ModeCorner } from '@/components/shell/ModeCorner';
 import { Overlaid } from '@/components/shell/Overlaid';
 import { ShowDetailProvider } from '@/components/shell/ShowDetail';
+import { FaultDetailProvider, type FaultShown } from '@/views/shared/FaultDetail';
+import { FaultDetailPanel } from '@/views/shared/FaultEntries';
 import { LABEL, TextButton } from '@/components/ui';
 import { takeLeftRunning, useActuatorArming, type LeftRunning } from '@/hooks/useActuatorArming';
 import type { Stopped } from '@/lib/arming';
@@ -30,6 +32,7 @@ import { ADOPT_AFTER_DISCONNECTED_MS, shouldAdoptBuild } from '@/lib/adoptBuild'
 import { REPASS_AFTER_DISCONNECTED_MS, lapseAction, markRepass, repassAllowed } from '@/lib/signInLapse';
 import { useDs2Link, type ParkedObservation } from '@/hooks/useDs2Link';
 import { useHub } from '@/hooks/useHub';
+import { useActuatorItems } from '@/hooks/useActuatorItems';
 import { useProbe } from '@/hooks/useProbe';
 import { useInvestigationSync } from '@/hooks/useInvestigationSync';
 import { useAssistantBridge } from '@/hooks/useAssistantBridge';
@@ -58,7 +61,7 @@ import { PRIVACY_PREVIEW } from '@/lib/links';
 import { loadDscHydraulics, type DscHydraulics } from '@/lib/dscHydraulics';
 import { enabledTabs, featureEnabled } from '@/lib/features';
 import { EMPTY_LEDGER, applyKillList, fetchKillList, grantMovingOk, permitFor, readFramesOf, recordClear, recordParkedObservation, recordPracticeRun, recordVehicleRun, type KillList, type Ledger } from '@tsunagi/monitoring-engine';
-import { mayActuate, mayRun, practiceCar, telegramOfAgreed, type RunVerdict } from '@tsunagi/monitoring-engine';
+import { mayActuate, mayRun, mayRunProcedure, practiceCar, telegramOfAgreed, type RunVerdict } from '@tsunagi/monitoring-engine';
 import { isJobTab, rowsOf, rowsOn, tabCounts, verdictFor } from '@/lib/rows';
 import { placeOf } from '@/lib/surface';
 import { RowFilter, type RowValue } from '@/components/JobRows';
@@ -351,9 +354,12 @@ export default function Home() {
      * the same object, under the same filter (PR 4: 「画面と status を同じ rowsOf() から組む」).
      */
     const [rowFilter, setRowFilter] = useState('');
+    const [workflows, setWorkflows] = useState<Smg2Workflows | null>(null);
+    // A job that takes values, split into the items a person runs (design v20, M7: 「油圧ポンプを入れる」).
+    const actuatorItems = useActuatorItems(catalog && catalog.id === ecuId ? catalog : null, telegrams, workflows);
     const moduleRows = useMemo(
-        () => (catalog && catalog.id === ecuId ? rowsOf({ profile: catalog, telegrams, ledger, motion: link.motion, mode: link.mode }) : null),
-        [catalog, ecuId, telegrams, ledger, link.motion, link.mode],
+        () => (catalog && catalog.id === ecuId ? rowsOf({ profile: catalog, telegrams, ledger, motion: link.motion, mode: link.mode, items: actuatorItems }) : null),
+        [catalog, ecuId, telegrams, ledger, link.motion, link.mode, actuatorItems],
     );
     // What each row last read, by job: its first value, or how many bytes came back (no hex on the row).
     const [rowValues, setRowValues] = useState<ReadonlyMap<string, RowValue>>(new Map());
@@ -621,6 +627,17 @@ export default function Home() {
      * K-line. The other tabs need one module, so they keep showing it.
      */
     const scopeAll = allModules && tab === 'diagnosis';
+    // The fault whose six questions MULTI shows (views/shared/FaultDetail; canvas M2, M3, N1). A new read, another
+    // module or another tab puts MULTI back to what it shows with none chosen.
+    const [faultPick, setFaultPick] = useState<{ f: FaultShown; on: readonly unknown[] } | null>(null);
+    const faultOn = [ecuId, scopeAll, tab, link.faults, link.rawFaults, link.scan];
+    const faultShown = faultPick && faultPick.on.every((x, i) => x === faultOn[i]) ? faultPick.f : null;
+    // The header names the module the link is on, the part before its parenthesis (design v20: no IDENT bytes).
+    const headerModule = useMemo(() => (moduleName(ecuIndex, ecuId) ?? ecuId).split(' (')[0], [ecuIndex, ecuId]);
+    const faultDetail = useMemo(
+        () => ({ shown: faultShown, show: (f: FaultShown) => setFaultPick({ f, on: [ecuId, scopeAll, tab, link.faults, link.rawFaults, link.scan] }) }),
+        [faultShown, ecuId, scopeAll, tab, link.faults, link.rawFaults, link.scan],
+    );
     const [scanOpen, setScanOpen] = useState<string | null>(null);
     const ledgerRef = useRef(ledger);
     useEffect(() => {
@@ -707,7 +724,6 @@ export default function Home() {
     const tabLabels = useTabLabels();
 
     const [jobText, setJobText] = useState<JobTextTable | null>(null);
-    const [workflows, setWorkflows] = useState<Smg2Workflows | null>(null);
     const [hydraulics, setHydraulics] = useState<DscHydraulics | null>(null);
 
     useEffect(() => {
@@ -953,6 +969,14 @@ export default function Home() {
 
     // Two pure deciders, wired to this app's glyphs and strings in one hook —
     // `lib/hub` for the link's tiers, `lib/viewHub` for the view's.
+    const armedNow = useNow(arming.anyArmed ? 500 : null);
+    const armedLine = (() => {
+        const e = [...arming.armed.values()][0];
+        if (!e) return null;
+        const p = partName(e.moduleId ?? ecuId, catalog?.jobs.find((j) => j.id === e.jobId) ?? { id: e.jobId }, e.args, workflows);
+        const left = e.timeoutS ? Math.min(e.timeoutS, Math.max(0, Math.ceil((e.at + e.timeoutS * 1000 - armedNow) / 1000))) : null;
+        return t.actuator_hubLine(lang === 'en' ? p.en : p.ja, left);
+    })();
     const { hub, notice } = useHub({
         tab,
         link,
@@ -973,7 +997,8 @@ export default function Home() {
         probe: probe.progress ? { progress: probe.progress, stop: probe.stop, moduleName: (id) => moduleName(ecuIndex, id) ?? id } : undefined,
         scan: scopeAll ? { run: () => void startScan(), progress: link.scanProgress } : undefined,
         // ACTUATOR with a part on: the ring is its STOP; what and how long are the notice line's (onLine).
-        actuator: tab === 'actuator' ? { on: arming.anyArmed, stop: () => void stopAll('stop') } : undefined,
+        // While a part is on, the ring is its STOP and the line under it says which part and the seconds left (design N2).
+        actuator: tab === 'actuator' ? { on: arming.anyArmed, stop: () => void stopAll('stop'), line: armedLine ?? undefined } : undefined,
         probeRun:
             tab === 'probe' && probeSessions.current
                 ? { runnable: probeSessions.runnable, run: () => void probe.start(probeSessions.current ?? undefined) }
@@ -1108,7 +1133,7 @@ export default function Home() {
                 linkModule={ecuId}
             />
         ) : (
-            <DiagnosisView ident={link.ident} faults={link.faults} rawFaults={link.rawFaults} catalog={catalog} jobRows={rowProps('diagnosis')} />
+            <DiagnosisView faults={link.faults} rawFaults={link.rawFaults} catalog={catalog} jobRows={rowProps('diagnosis')} />
         ),
         datalog: <DatalogView datalog={datalog} plan={datalogPlan} jobRows={rowProps('datalog')} />,
         adaptation: (
@@ -1131,8 +1156,19 @@ export default function Home() {
                 onSelect={(job) => {
                     selectJob(job);
                     showDetail();
+                    // A procedure chosen shows its conditions with what the DME says now (canvas M6): read them.
+                    if (procedureForJob(job, workflows) && link.state === 'connected') void link.readRunConditions();
                 }}
                 jobRows={rowProps('service')}
+                car={{ motion: link.motion, vehicle: link.vehicleState }}
+                procedureGate={(program) => {
+                    const start = catalog.jobs.find((j) => j.id === 'TESTPRG_STARTEN');
+                    if (!start) return 'run_block_noTelegram';
+                    const v = mayRunProcedure(ecuId, start, program, ledger, link.motion);
+                    return v.allowed ? null : v.reason;
+                }}
+                onMeasure={link.state === 'connected' ? () => void link.readRunConditions() : undefined}
+                onToActuator={() => changeTab('actuator')}
             />
         ) : (
             <AwaitingCatalog />
@@ -1153,6 +1189,7 @@ export default function Home() {
                 onSentOnce={noteSentOnce}
                 onRun={link.runRead}
                 rows={shownRows('actuator')}
+                items={actuatorItems}
                 rowsTotal={rowTotals.actuator.total}
                 filter={rowFilter}
             />
@@ -1182,7 +1219,11 @@ export default function Home() {
     };
 
     const vizzes: Record<Tab, React.ReactNode> = {
-        diagnosis: scopeAll ? <ScanViz run={link.scan} progress={link.scanProgress} /> : <DiagnosisViz faults={link.faults} />,
+        diagnosis: scopeAll ? (
+            <ScanViz run={link.scan} progress={link.scanProgress} index={ecuIndex} onSelect={setScanOpen} ownerChose={(address) => choiceFor(variantChoices, car, address)} />
+        ) : (
+            <DiagnosisViz faults={link.faults} rawFaults={link.rawFaults} />
+        ),
         datalog: <DatalogViz datalog={datalog} active={tab === 'datalog' && pictureUp} />,
         adaptation: <AdaptationViz blocks={link.adaptations} />,
         service: (
@@ -1194,6 +1235,7 @@ export default function Home() {
                 jobText={jobText}
                 workflows={workflows}
                 runVerdict={runVerdict}
+                car={{ motion: link.motion, vehicle: link.vehicleState }}
             />
         ),
         // ACTUATOR's rows carry their own controls, their own gate verdict and
@@ -1202,16 +1244,18 @@ export default function Home() {
         // module. Same component SERVICE falls back to, because it is the same
         // question and the numbers are about the module, not the tab.
         actuator: <ActuatorViz profile={catalog} arming={arming} workflows={workflows} lastRun={link.lastRun} />,
-        memory: sessionsEnabled ? <SessionsViz count={sessions.local?.length ?? 0} /> : null,
+        // A fault chosen in a saved session's list: its six questions, as on DIAGNOSIS (canvas M3).
+        memory: sessionsEnabled ? faultShown ? <FaultDetailPanel shown={faultShown} /> : <SessionsViz count={sessions.local?.length ?? 0} /> : null,
         startup: probeEnabled ? <StartupViz s={probeSessions} /> : null,
         probe: probeEnabled ? <BoardViz s={probeSessions} live={probe.live()} /> : null,
     };
 
     return (
         <ShowDetailProvider value={showDetail}>
+        <FaultDetailProvider value={faultDetail}>
         <div className="flex h-dvh flex-col overflow-hidden bg-slate-950">
             <AppHeader
-                ident={link.ident}
+                module={headerModule}
                 state={link.state}
                 mode={link.mode}
                 hasError={!!link.error}
@@ -1428,6 +1472,19 @@ export default function Home() {
                                 up pressing start twice. `latching` gets none — it
                                 has no release job, and a disabled STOP would imply
                                 one exists. */}
+                            {/* ACTUATOR: STOP ALL, where it always is, pressable while anything is on (design v20, M7:
+                                the place is kept whether or not anything is). */}
+                            {tab === 'actuator' && (
+                                <TextButton
+                                    tone="destructive"
+                                    Icon={Square}
+                                    disabled={!arming.anyArmed}
+                                    title={arming.anyArmed ? undefined : t.stop_nothingOn}
+                                    onClick={() => void stopAll('stop')}
+                                >
+                                    {t.stop_all}
+                                </TextButton>
+                            )}
                             {tab === 'service' && selectedJob && hasStopControl(operationFor(selectedJob)) && (
                                 <TextButton
                                     tone="destructive"
@@ -1626,6 +1683,7 @@ export default function Home() {
                 />
             )}
         </div>
+        </FaultDetailProvider>
         </ShowDetailProvider>
     );
 }

@@ -54,10 +54,10 @@ import type { LinkState, LinkMode } from '@/hooks/useDs2Link';
  * this is, and what cannot live anywhere else:
  *
  *   - the wordmark drops to 11px (WORDMARK in ui.tsx): 143.5px wide, not 189.9;
- *   - the version and the identity readouts step aside. IDENT and LEN are the
- *     first thing the DIAGNOSIS pane shows, with the whole hex, and the M menu's
- *     VEHICLE band; the version is at the foot of CREDITS and under the M menu's
- *     strip;
+ *   - the module readout steps aside (the module select under the hub says it). The
+ *     header names the module and nothing else about it (design v20, 2026-11-29:
+ *     「ヘッダは IDENT の16進をやめ、モジュール名だけ」); the identity's bytes are in
+ *     the record, and its parts are MULTI's on ALL MODULES;
  *   - the icons step aside too, into the M menu's strip — PRIVACY | GITHUB |
  *     CREDITS | RELOAD in this order, the family's (tsunagi-m-chrome §1). The
  *     credits are what the licence of the work under this app asks to stay
@@ -80,7 +80,7 @@ import type { LinkState, LinkMode } from '@/hooks/useDs2Link';
  * already gives.
  */
 export function AppHeader({
-    ident,
+    module,
     state,
     mode,
     hasError,
@@ -92,7 +92,8 @@ export function AppHeader({
     signIn = 'ok',
     onReauth = null,
 }: {
-    ident: { hex: string; length: number } | null;
+    /** The module the link is on, by its name (design v20: the identity's bytes are not the header's). */
+    module: string | null;
     state: LinkState;
     mode: LinkMode;
     hasError: boolean;
@@ -174,8 +175,7 @@ export function AppHeader({
                     a core identity cue, not a font preference. Desk only: the
                     rule and its margins alone are 65px of a phone's 312. */}
                 <div className="ml-8 hidden min-w-0 flex-1 items-center gap-4 overflow-hidden whitespace-nowrap border-l border-slate-800 pl-8 font-mono text-[10px] text-slate-500 min-[900px]:flex">
-                    <Readout label={t.field_ident} value={ident ? truncate(ident.hex, 26) : '—'} />
-                    <Readout label={t.field_len} value={ident ? String(ident.length) : '—'} />
+                    <span className="truncate text-slate-300" data-header-module>{module ?? '—'}</span>
                 </div>
             </div>
 
@@ -316,17 +316,4 @@ function HeaderIcon({
             {glyph}
         </button>
     );
-}
-
-function Readout({ label, value }: { label: string; value: string }) {
-    return (
-        <span className="flex min-w-0 items-center gap-1.5">
-            <span className="shrink-0 uppercase tracking-wider">{label}</span>
-            <span className="truncate text-slate-300">{value}</span>
-        </span>
-    );
-}
-
-function truncate(s: string, n: number): string {
-    return s.length <= n ? s : `${s.slice(0, n)}…`;
 }

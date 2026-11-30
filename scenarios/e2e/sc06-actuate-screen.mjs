@@ -1,4 +1,4 @@
-import { all, ask, pressAndTime, rowOf, rowText, screenText, wire } from './_sc01-07.mjs';
+import { all, ask, pressAndTime, rowText, screenText, wire } from './_sc01-07.mjs';
 
 /**
  * SC06 部品を動かす（画面）— SMG II の油圧ポンプ。docs/VIRTUAL-CAR-TESTS.md M1。
@@ -6,18 +6,18 @@ import { all, ask, pressAndTime, rowOf, rowText, screenText, wire } from './_sc0
  * 無くなった）、PRACTICE で動かし、実車モードに戻って見る。実車で START → 実行（手順 7）は実車のみ（FINDINGS に書く）。
  * 時間切れで止まるところは、PRACTICE で確かめる。
  */
-const JOB = 'STEUERN_STELLGLIED';
-const SET = 'HYDROPUMPE · AKTIV · 0';
+// 設計 v20（M7、2026-11-29）：値のあるジョブは名前つきの項目の行に分かれる。油圧ポンプを入れるのは一つの行。
+const ITEM = 'STEUERN_STELLGLIED:HYDROPUMPE/AKTIV';
 const START_FRAME = /^32 07 0c 05 01 00 3d$/;
 const STOP_FRAME = /^32 07 0c 05 00 00 3c$/;
 
-const row = (page) => rowOf(page, JOB, 'tj-start');
+const row = (page) => page.locator(`li[data-row="${ITEM}"]`).first();
 
 const scenario = {
     id: 'SC06',
-    title: '部品を動かす（画面）：SMG II の油圧ポンプ — 実車モードに「練習から」は出ない → PRACTICE で値を選んで START → 確認 → 動作中 → STOP → 実車モードでも出ない',
+    title: '部品を動かす（画面）：SMG II の油圧ポンプ — 実車モードに「練習から」は出ない → PRACTICE で「油圧ポンプを入れる」の RUN → 確認 → 動作中 → STOP → 実車モードでも出ない',
     story:
-        '実車モード・停車で SMG II の ACTUATOR を開いても、油圧ポンプの行に「練習から」は出ない（2026-11-26 から練習はビルドが済ませる）。PRACTICE にして値を選び、START の確認に何が動くか・前提・秒数が出る。' +
+        '実車モード・停車で SMG II の ACTUATOR を開いても、油圧ポンプの行に「練習から」は出ない（2026-11-26 から練習はビルドが済ませる）。PRACTICE にして「油圧ポンプを入れる」の RUN を押すと、確認に何が動くか・前提・秒数が出る。' +
         '実行すると「動作中 残り n 秒」と STOP、結果欄に送信と応答。STOP で「止まった」。実車モードに戻っても「練習から」は出ない。実車では測ってから動き、時間切れで止まる。',
     steps: all([
         // 1. 実車モード・停車で、SMG II の ACTUATOR を開く
@@ -28,9 +28,8 @@ const scenario = {
                 desc: '手順 1：油圧ポンプを選んでも「練習から」の札は出ない（練習はビルドが済ませる。2026-11-26）。押せないなら、行の札がその理由を言う',
                 run: async (page) => {
                     const r = row(page);
-                    for (let i = 0; i < 20 && (await r.locator('select').count()) === 0; i++) await page.waitForTimeout(250);
-                    await r.locator('select').selectOption({ label: SET });
-                    await page.waitForTimeout(400);
+                    for (let i = 0; i < 20 && (await r.count()) === 0; i++) await page.waitForTimeout(250);
+                    if ((await r.count()) === 0) return '「油圧ポンプを入れる」の行が無い';
                     const t = await rowText(r);
                     if (t.includes('練習から')) return `札：${t.replace(/\n/g, ' / ')}`;
                     return true;
@@ -44,22 +43,23 @@ const scenario = {
         { ui: 'tab', name: 'ACTUATOR', settle: 800 },
         {
             check: {
-                desc: '手順 2：選ぶまで START は押せない',
+                desc: '手順 2：油圧ポンプを入れる行は、選ぶ値が無く、停車中なら RUN が押せる（値の組の一覧から選ばない。設計 M7）',
                 run: async (page) => {
                     const r = row(page);
-                    await r.locator('select').selectOption({ index: 0 });
-                    await page.waitForTimeout(300);
-                    return (await r.locator('[data-test="tj-start"]').isDisabled()) ? true : 'START が押せる';
+                    if ((await r.locator('select').count()) > 0) return '値を選ぶ欄がある';
+                    return (await r.locator('[data-test="tj-run"]').isEnabled()) ? true : 'RUN が押せない';
                 },
             },
         },
         {
             check: {
-                desc: '手順 2：選べるものが部品の名前で並ぶ（番号ではない）',
+                desc: '手順 2：部品ごとの項目が名前で並ぶ（番号ではない）：入れる・切る・位置で動かす',
                 run: async (page) => {
-                    const labels = await row(page).locator('select option').allTextContents();
-                    if (!labels.includes(SET)) return `「${SET}」が無い`;
-                    return labels.some((l) => /0x[0-9A-F]{2}/i.test(l)) ? 'PIN の番号が混じる' : true;
+                    const names = await page.locator('li[data-row^="STEUERN_STELLGLIED:"] [data-row-name]').allTextContents();
+                    const want = ['油圧ポンプを入れる', '油圧ポンプを切る', 'クラッチの電磁弁を位置で動かす'];
+                    const missing = want.filter((w) => !names.includes(w));
+                    if (missing.length) return `無い：${missing.join('、')}`;
+                    return names.some((l) => /0x[0-9A-F]{2}/i.test(l)) ? 'PIN の番号が混じる' : true;
                 },
             },
         },
@@ -67,21 +67,19 @@ const scenario = {
             check: {
                 desc: '手順 2：部品の名前が日本語で読める（「油圧ポンプ」。HYDROPUMPE のままでない）',
                 run: async (page) => {
-                    const labels = await row(page).locator('select option').allTextContents();
-                    const n = labels.length - 1;
-                    return labels.some((l) => l.includes('油圧ポンプ')) ? true : `${n} 個の組がすべて SGBD のドイツ語（${labels.slice(1, 3).join(' | ')} …）`;
+                    const name = await row(page).locator('[data-row-name]').innerText();
+                    return name.includes('油圧ポンプ') ? true : `行の名前：${name}`;
                 },
             },
         },
         // 3. START
         {
             check: {
-                desc: '手順 3：値を選んで START、1 秒以内に確認が出る（U1）',
+                desc: '手順 3：RUN を押すと、1 秒以内に確認が出る（U1）',
                 run: async (page, st) => {
                     const r = row(page);
-                    await r.locator('select').selectOption({ label: SET });
-                    await page.waitForTimeout(300);
-                    const ms = await pressAndTime(page, r.locator('[data-test="tj-start"]'));
+                    st.runBox = await r.locator('[data-test="tj-run"]').boundingBox();
+                    const ms = await pressAndTime(page, r.locator('[data-test="tj-run"]'));
                     await page.locator('[role=dialog]').first().waitFor({ timeout: 3000 });
                     st.dialog = await page.locator('[role=dialog]').first().innerText();
                     return ms !== null && ms <= 1000 ? true : `${ms} ms`;
@@ -140,7 +138,7 @@ const scenario = {
                     const heard = await wire(page, st.t0);
                     const t = await rowText(row(page));
                     if (!heard.some((h) => START_FRAME.test(h))) return `始めの電文が無い：${heard.join(' | ')}`;
-                    return t.includes('作動中') ? true : `行：${t.replace(/\n/g, ' / ')}`;
+                    return /残り\s*\d+\s*秒/.test(t) ? true : `行：${t.replace(/\n/g, ' / ')}`;
                 },
             },
         },
@@ -153,7 +151,7 @@ const scenario = {
                     const why = [];
                     if (!/残り\s*\d+\s*秒/.test(t)) why.push('残り秒数が無い');
                     if (!(await row(page).locator('[data-test="tj-stop"]').isEnabled())) why.push('STOP が押せない');
-                    if (!/油圧ポンプ|HYDROPUMPE/.test(await rowText(row(page)))) why.push('何が動いているか（油圧ポンプ）が行に無い（選択は「値を選ぶ」に戻る）');
+                    if (!/油圧ポンプ/.test(await page.locator('#narrow-visu').innerText())) why.push('何が動いているか（油圧ポンプ）が右の窓に無い');
                     return why.length ? why.join('、') : true;
                 },
             },
@@ -173,16 +171,16 @@ const scenario = {
                 desc: '手順 5：STOP で止めの電文が届き、動作中の表示が消える',
                 run: async (page, st) => {
                     const t0 = Date.now();
-                    const before = await row(page).locator('[data-test="tj-start"]').boundingBox();
+                    const before = st.runBox;
                     await row(page).locator('[data-test="tj-stop"]').click();
                     await page.waitForTimeout(1200);
                     st.afterStop = await screenText(page);
-                    const after = await row(page).locator('[data-test="tj-start"]').boundingBox();
+                    const after = await row(page).locator('[data-test="tj-run"]').boundingBox();
                     const heard = await wire(page, t0);
                     const why = [];
                     if (!heard.some((h) => STOP_FRAME.test(h))) why.push(`止めの電文が無い：${heard.join(' | ')}`);
-                    if ((await rowText(row(page))).includes('作動中')) why.push('作動中のまま');
-                    if (before && after && (Math.abs(before.x - after.x) > 1 || Math.abs(before.y - after.y) > 1)) why.push(`START の位置が動いた（U7）：${JSON.stringify([before, after])}`);
+                    if (/残り\s*\d+\s*秒/.test(await rowText(row(page)))) why.push('作動中のまま');
+                    if (before && after && (Math.abs(before.x - after.x) > 1 || Math.abs(before.y - after.y) > 1)) why.push(`RUN の位置が動いた（U7）：${JSON.stringify([before, after])}`);
                     return why.length ? why.join('、') : true;
                 },
             },
@@ -190,7 +188,7 @@ const scenario = {
         {
             check: {
                 desc: '手順 5：「止まった」と出る（U4：止まったら「止まった」が残る）',
-                run: async (_page, st) => (/止まりました|止めました|停止しました|止まった/.test(st.afterStop ?? '') ? true : '「止まった」が出ない（「作動中のものはありません」だけ）'),
+                run: async (_page, st) => (/止まりました|止めました|停止しました|止まった|止めた/.test(st.afterStop ?? '') ? true : '「止まった」が出ない（「作動中のものはありません」だけ）'),
             },
         },
         { shot: 's05-stopped' },
@@ -200,8 +198,7 @@ const scenario = {
                 desc: '手順 7（PRACTICE で）：もう一度動かすと、自分で止まり「時間切れで止まった」と出る（合格は 10 秒）',
                 run: async (page) => {
                     const r = row(page);
-                    await r.locator('select').selectOption({ label: SET });
-                    await r.locator('[data-test="tj-start"]').click();
+                    await r.locator('[data-test="tj-run"]').click();
                     const dialog = page.locator('[role=dialog]').first();
                     await dialog.waitFor({ timeout: 3000 });
                     for (const box of await dialog.locator('input[type=checkbox]').all()) await box.check();
@@ -210,7 +207,7 @@ const scenario = {
                     let off = null;
                     while (Date.now() - t0 < 75000) {
                         await page.waitForTimeout(1000);
-                        if (!(await rowText(r)).includes('作動中')) {
+                        if (!/残り\s*\d+\s*秒/.test(await rowText(r))) {
                             off = Date.now() - t0;
                             break;
                         }
@@ -236,8 +233,7 @@ const scenario = {
                 desc: '手順 6：実車モードで同じ行に「練習から」の札が出ない',
                 run: async (page) => {
                     const r = row(page);
-                    await r.locator('select').selectOption({ label: SET });
-                    await page.waitForTimeout(400);
+                    for (let i = 0; i < 20 && (await r.count()) === 0; i++) await page.waitForTimeout(250);
                     const t = await rowText(r);
                     return t.includes('練習から') ? `札が残る：${t.replace(/\n/g, ' / ')}` : true;
                 },

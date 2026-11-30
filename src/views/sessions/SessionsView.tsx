@@ -389,6 +389,7 @@ function SessionViewer({
                                                 <FaultEntries
                                                     entries={faultEntries(m.source, catalogs.get(m.source.via === 'mss54-decoder' ? 'mss54' : (m.module ?? '')) ?? null)}
                                                     bytes={m.reads}
+                                                    where={`memory:${m.address}`}
                                                 />
                                             ) : (
                                                 <p className="font-mono text-[11px] text-slate-400">

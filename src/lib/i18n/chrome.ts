@@ -102,6 +102,8 @@ export const CHROME = {
     op_stop: 'Stop',
     op_abort: 'Abort',
     op_start: 'Start',
+    // ACTUATOR: the sub-action under the hub that stops whatever is on, drawn whether or not anything is (design M7).
+    stop_all: 'STOP ALL',
     tab_adaptation: 'ADAPTATION',
     adaptations_read: 'Read adaptations',
     // The BUTTON is English like the rest of the row. Everything the dialog

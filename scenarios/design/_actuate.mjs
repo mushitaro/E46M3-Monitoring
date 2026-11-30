@@ -2,7 +2,7 @@
 export async function runRowNamed(page, name) {
     const row = page.locator('#narrow-list li[data-row]').filter({ hasText: name }).first();
     if ((await row.count()) === 0) return `「${name}」の行が無い`;
-    const run = row.getByRole('button', { name: /RUN|START/ }).first();
+    const run = row.getByRole('button', { name: /^(run|start)$/i }).first();
     if ((await run.count()) === 0) return `「${name}」の行に RUN が無い`;
     await run.click();
     const dialog = page.locator('[role=dialog]').first();

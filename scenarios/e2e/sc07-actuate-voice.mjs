@@ -1,4 +1,4 @@
-import { NAVI, all, ask, connect, noVin, openNavi, rowOf, rowText, screenText, wire } from './_sc01-07.mjs';
+import { NAVI, all, ask, connect, noVin, openNavi, rowText, screenText, wire } from './_sc01-07.mjs';
 
 /**
  * SC07 部品を動かす（声）。docs/VIRTUAL-CAR-TESTS.md M1。
@@ -9,7 +9,9 @@ const JOB = 'STEUERN_STELLGLIED';
 const SET = ['HYDROPUMPE', 'AKTIV', '0'];
 const START_FRAME = /^32 07 0c 05 01 00 3d$/;
 const STOP_FRAME = /^32 07 0c 05 00 00 3c$/;
-const row = (page) => rowOf(page, JOB, 'tj-start');
+// 「油圧ポンプを入れる」の行（STEUERN_STELLGLIED の項目、設計 M7）。動いている間は「残り n 秒」が出る。
+const row = (page) => page.locator('li[data-row="STEUERN_STELLGLIED:HYDROPUMPE/AKTIV"]').first();
+const ON = /残り\s*\d+\s*秒/;
 
 /** 自分で止まるまで待つ：止まった ms（75 秒たっても止まらなければ null）。 */
 async function untilOff(page, t0) {
@@ -17,7 +19,7 @@ async function untilOff(page, t0) {
         await page.waitForTimeout(1000);
         const s = await page.evaluate(() => window.__monitoringE2E.tool('monitoring_status'));
         const on = await rowText(row(page)).catch(() => '');
-        if (!on.includes('作動中') && s.link === 'connected') return Date.now() - t0;
+        if (!ON.test(on) && s.link === 'connected') return Date.now() - t0;
     }
     return null;
 }
@@ -108,7 +110,7 @@ const scenario = {
                     const why = [];
                     if (!heard.some((h) => START_FRAME.test(h))) why.push('始めの電文が無い');
                     if (s.screen !== 'actuator') why.push(`画面は ${s.screen}`);
-                    if (!t.includes('作動中')) why.push('動作中が出ない');
+                    if (!ON.test(t)) why.push('動作中が出ない');
                     return why.length ? why.join('、') : true;
                 },
             },
@@ -155,7 +157,7 @@ const scenario = {
                     const r = await rowText(row(page));
                     const t = await screenText(page);
                     const why = [];
-                    if (r.includes('作動中')) why.push('作動中のまま');
+                    if (ON.test(r)) why.push('作動中のまま');
                     if (!/止まりました|止めました|停止しました|止まった/.test(t)) why.push('「止まった」が出ない');
                     return why.length ? why.join('、') : true;
                 },

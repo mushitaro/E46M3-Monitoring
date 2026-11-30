@@ -98,7 +98,7 @@ const scenario = {
                     // STOP: the row's, or the hub's.
                     const stop = page.locator('[data-test="tj-stop"]:visible:not([disabled]), button:visible:not([disabled]):text-is("STOP")');
                     const armed = (await stop.count()) > 0;
-                    const running = /作動中(?!のものはありません)/.test(text);
+                    const running = /残り\s*\d+\s*秒|作動中(?!のもの)/.test(text);
                     // A job its SGBD sends once (the ECU ends it itself) has no stop: the screen says it was sent and answered.
                     if (r.on === false && /一度送りました/.test(text)) return true;
                     if (!running || !armed) {

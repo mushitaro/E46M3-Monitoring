@@ -54,6 +54,8 @@ export interface DecodedAdaptation {
     de?: string;
     unit: string;
     group: string;
+    /** The SGBD result it joins to (its name and its text in the module's catalogue), when one exists. */
+    sgbdResult?: string;
     /** null when the payload is too short to hold this field. */
     value: number | null;
 }
@@ -68,6 +70,7 @@ export function decodeAdaptationBlock(
         de: f.de,
         unit: f.unit,
         group: f.group,
+        ...(f.sgbdResult ? { sgbdResult: f.sgbdResult } : {}),
         value: decodeField(payload, f as FieldDef),
     }));
 }

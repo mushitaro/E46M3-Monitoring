@@ -72,6 +72,20 @@ const scenario = {
         { wait: 800 },
         {
             check: {
+                desc: 'DIAGNOSIS：0xB2 は一行で、いつ・条件は一覧に出さない。「詳細」で右の窓に六つの問い（設計 v20、M2・M3）',
+                run: async (page) => {
+                    const row = page.locator('#narrow-list [data-fault="0xB2"]:visible').first();
+                    if ((await row.count()) === 0) return '0xB2 の行が無い';
+                    const list = (await page.locator('#narrow-list').innerText()).replace(/[\s ]+/g, ' ');
+                    if (list.includes('173,480 km')) return '一覧に詳細が出ている';
+                    await row.getByText('詳細', { exact: true }).click();
+                    await page.waitForTimeout(500);
+                    return (await page.locator('#narrow-visu [data-fault-detail="0xB2"]').count()) > 0 ? true : '右の窓に詳細が無い';
+                },
+            },
+        },
+        {
+            check: {
                 desc: 'DIAGNOSIS：0xB2 が日本語の名前と、いつ・条件（単位つき）で読める。SGBD の結果の名前と 16 進は人の読む所に無い（バイトは畳む）',
                 run: async (page) => {
                     const t = await screen(page);
@@ -119,6 +133,8 @@ const scenario = {
                     if ((await row.count()) === 0) return '0x32 の行が無い';
                     await row.click();
                     await page.waitForTimeout(600);
+                    await page.locator('#narrow-list [data-fault="0xB2"]:visible').first().click();
+                    await page.waitForTimeout(500);
                     const t = await screen(page);
                     const missing = SEEN.filter((x) => !t.includes(x));
                     const present = UNSEEN.filter((x) => t.includes(x));
@@ -140,6 +156,9 @@ const scenario = {
                     const opened = page.locator('li button:has-text("0x32")').first();
                     if (await opened.count()) await opened.click();
                     await page.waitForTimeout(800);
+                    const fault = page.locator('[data-fault="0xB2"]:visible').first();
+                    if (await fault.count()) await fault.click();
+                    await page.waitForTimeout(500);
                     const t = await screen(page);
                     const missing = SEEN.filter((x) => !t.includes(x));
                     const present = UNSEEN.filter((x) => t.includes(x));

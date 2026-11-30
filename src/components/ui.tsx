@@ -593,9 +593,12 @@ export function DataRow({
     trailing,
     detail,
     below,
+    data,
 }: {
     selected?: boolean;
     onSelect?: () => void;
+    /** `data-*` marks on the row, for a test to find it by what it is (a fault by its code). */
+    data?: Record<`data-${string}`, string>;
     /** Pill or checkbox. Baseline-aligned with the name. */
     leading?: React.ReactNode;
     /**
@@ -648,9 +651,9 @@ export function DataRow({
         </>
     );
 
-    if (!onSelect) return <li className="px-2 py-2">{body}{below && <div className="mt-1 space-y-1">{below}</div>}</li>;
+    if (!onSelect) return <li className="px-2 py-2" {...data}>{body}{below && <div className="mt-1 space-y-1">{below}</div>}</li>;
     return (
-        <li>
+        <li {...data}>
             <button
                 type="button"
                 onClick={onSelect}
@@ -715,15 +718,19 @@ export interface JobRowProps {
     action?: React.ReactNode;
     /** Said quietly after a name that is not the owner's word (J4): 訳案, or 未訳 where the SGBD's name stands in. */
     nameTag?: string;
+    /** The SGBD's name drawn small beside the name, where it is not the job's (an item: `HYDROPUMPE/AKTIV`). */
+    ident?: string;
 }
 
-function JobRowFrame({ job, name, selected = false, onSelect, leading, when, action, middle, kind, nameTag }: JobRowProps & { middle?: React.ReactNode; kind: 'value' | 'pick' | 'output' | 'step' }) {
+function JobRowFrame({ job, name, selected = false, onSelect, leading, when, action, middle, kind, nameTag, ident }: JobRowProps & { middle?: React.ReactNode; kind: 'value' | 'pick' | 'output' | 'step' }) {
+    // The name keeps room to be read (basis 6rem): what follows it gives way first (design v20, M7 —
+    // a row whose name was squeezed to nothing by the SGBD's name and the reserved badges).
     const nameLine = (
         <>
             {leading}
-            <span className={`min-w-0 flex-1 truncate text-xs ${selected ? 'text-blue-300' : 'text-slate-200'}`}>{name || job}</span>
+            <span data-row-name className={`min-w-[6rem] flex-1 truncate text-xs ${selected ? 'text-blue-300' : 'text-slate-200'}`}>{name || job}</span>
             {nameTag && <span data-name-tag className="shrink-0 text-[10px] text-slate-600">{nameTag}</span>}
-            <span className="hidden min-w-0 shrink truncate font-mono text-[11px] text-slate-500 min-[720px]:inline">{job}</span>
+            <span className="hidden min-w-0 shrink truncate font-mono text-[11px] text-slate-500 min-[720px]:inline">{ident ?? job}</span>
         </>
     );
     return (

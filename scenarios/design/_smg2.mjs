@@ -4,4 +4,4 @@ export const SMG2_B2 = [0x01, 0xb2, 0x80, 0x00, ...RECORD, ...RECORD, ...RECORD,
 export const B2_CAR = { moduleFaults: { 0x32: SMG2_B2 } };
 
 /** The fault's row in MAIN: one per fault, marked with its code. */
-export const FAULT_ROW = '#narrow-list [data-fault="0xB2"]';
+export const FAULT_ROW = '#narrow-list [data-fault="0xB2"]:visible';

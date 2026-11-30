@@ -1,7 +1,9 @@
 'use client';
 
 import { useEffect, useMemo, useState } from 'react';
-import { DataList, DataRow, Field, Fold, LABEL, MicroLabel, Pill, Provenance, humanName } from '../../components/ui';
+import { DataList, DataRow, Field, Fold, LABEL, MicroLabel, Pill, Provenance, Section, humanName } from '../../components/ui';
+import { useShowDetail } from '../../components/shell/ShowDetail';
+import { isShown, useFaultDetail, type FaultShown } from './FaultDetail';
 import { useLang } from '../../lib/i18n';
 import { kindsIn } from '../../lib/faultKinds';
 import { conditionTitle, faultTitle, recordsAlike, recordsOf, valueText } from '../../lib/faultWords';
@@ -29,43 +31,51 @@ export function useCatalogs(ids: readonly string[], known?: ReadonlyMap<string, 
 }
 
 /**
- * A fault memory, drawn one way everywhere (要望 #14, PR 5; canvas M2・M3): DIAGNOSIS of one module, ALL
+ * A fault memory, drawn one way everywhere (要望 #14, PR 5; canvas M2・M3・N1): DIAGNOSIS of one module, ALL
  * MODULES opened under an address, and a saved session on MEMORY all hand their entries (engine
  * `faultEntries`) to this one part, so a fault reads the same in all three and the same as the assistant
  * hears it (lib/faultWords `describeFault`).
  *
- * The row is the code, the name in the reader's language, present or stored, the count and what the SGBD
- * marks it with. Under it, the six questions: what (with the SGBD's own German, small), present or stored,
- * when (the odometer reading), the conditions record by record (each named from the module's own table,
- * with the SGBD's name beside it), how many times, the marks. A question the read does not answer says
- * so (分からない) and is not filled in; there is no severity (D5).
+ * The list is one line a fault (design v20, 2026-11-29): the code, the name in the reader's language,
+ * present or stored, the count, what the SGBD marks it with, and 「詳細」. The six questions are MULTI's
+ * (`FaultDetailPanel`, chosen through ./FaultDetail): what (with the SGBD's own German, small), present or
+ * stored, when (the odometer reading), the conditions record by record, how many times, the marks. A
+ * question the read does not answer says so (分からない) and is not filled in; there is no severity (D5).
+ * Below 900 present-or-stored and the count stand down from the row (canvas N1) and are in the detail.
  *
- * The bytes are the answer: they are folded at the foot (バイトを見る), never dropped (audit K4, U10).
+ * The bytes are the answer: folded in the detail (バイトを見る), never dropped (audit K4, U10). A read that
+ * nothing names has only its bytes, and they are folded here, under the list.
  */
 export function FaultEntries({
     entries,
     bytes,
     unverified,
     emptyText,
+    where = '',
 }: {
     entries: readonly FaultEntry[];
-    /** The read's frames as sent and the bytes that came back, folded under the list. */
+    /** The read's frames as sent and the bytes that came back, folded in the detail. */
     bytes?: ReadonlyArray<{ request: string; response: string | null; source?: string }>;
     /** Said beside the list: the reading is not yet confirmed on a car. */
     unverified?: string;
     /** Said where the read holds no fault; omitted, nothing is said. */
     emptyText?: string;
+    /** Which list this is (the scan row's address), so the same code in two modules stays two faults. */
+    where?: string;
 }) {
     const { t } = useLang();
     const via = entries[0]?.via;
     return (
-        <div className="space-y-1" data-fault-list>
+        <div className="space-y-1" data-fault-list={entries.length > 0 ? 'rows' : 'bytes'}>
             {entries.length > 0 ? (
-                <DataList>
-                    {entries.map((e, i) => (
-                        <FaultEntryRow key={`${e.codeText}-${i}`} entry={e} />
-                    ))}
-                </DataList>
+                <>
+                    <FaultColumns />
+                    <DataList>
+                        {entries.map((e, i) => (
+                            <FaultEntryRow key={`${e.codeText}-${i}`} entry={e} where={where} bytes={bytes} unverified={unverified} />
+                        ))}
+                    </DataList>
+                </>
             ) : emptyText ? (
                 <p className="py-2 text-xs text-emerald-400">{emptyText}</p>
             ) : null}
@@ -74,25 +84,64 @@ export function FaultEntries({
                 {entries.some((e) => e.unverified) && <Pill tone="caution">{t.fault_unverifiedTag}</Pill>}
             </div>
             {unverified && <p className="text-[11px] text-slate-500">{unverified}</p>}
-            {bytes && bytes.some((b) => b.response !== null) && (
-                <Fold label={t.fault_bytes} note={bytes.filter((b) => b.response !== null).length}>
-                    {bytes
-                        .filter((b) => b.response !== null)
-                        .map((b, i) => (
-                            <p key={`${b.request}-${i}`} className="break-all font-mono text-[11px] text-slate-400">
-                                {b.request} → {b.response || '—'}
-                                {b.source && <span className="ml-2 text-slate-600">{b.source}</span>}
-                            </p>
-                        ))}
-                </Fold>
-            )}
+            {entries.length === 0 && bytes && <BytesFold bytes={bytes} />}
         </div>
     );
 }
 
-/** One fault: its row, and the six questions under it. */
-export function FaultEntryRow({ entry: e }: { entry: FaultEntry }) {
+/** The fold that holds a read's bytes. */
+function BytesFold({ bytes }: { bytes: ReadonlyArray<{ request: string; response: string | null; source?: string }> }) {
+    const { t } = useLang();
+    const answered = bytes.filter((b) => b.response !== null);
+    if (answered.length === 0) return null;
+    return (
+        <Fold label={t.fault_bytes} note={answered.length}>
+            {answered.map((b, i) => (
+                <p key={`${b.request}-${i}`} className="break-all font-mono text-[11px] text-slate-400">
+                    {b.request} → {b.response || '—'}
+                    {b.source && <span className="ml-2 text-slate-600">{b.source}</span>}
+                </p>
+            ))}
+        </Fold>
+    );
+}
+
+// The row's columns after the name, the same widths in the heading and in every row (canvas M2).
+const COL_STATE = 'hidden w-24 shrink-0 text-right min-[900px]:inline-block';
+const COL_COUNT = 'hidden w-12 shrink-0 text-right min-[900px]:inline-block';
+const COL_MARKS = 'w-24 shrink-0 text-right';
+const COL_DETAIL = 'w-10 shrink-0 text-right';
+
+/** The heading over the fault rows: what each column is. From 900 up; below it the row is code, name, mark. */
+function FaultColumns() {
+    const { t } = useLang();
+    return (
+        <div className={`hidden items-baseline gap-x-3 px-2 ${LABEL} normal-case tracking-normal text-slate-600 min-[900px]:flex`} aria-hidden>
+            <span className="w-10 shrink-0 text-right">{t.fault_cols.code}</span>
+            <span className="min-w-0 flex-1">{t.fault_cols.name}</span>
+            <span className={COL_STATE}>{t.fault_cols.state}</span>
+            <span className={COL_COUNT}>{t.fault_cols.count}</span>
+            <span className={COL_MARKS}>{t.fault_cols.marks}</span>
+            <span className={COL_DETAIL} />
+        </div>
+    );
+}
+
+/** One fault, one line. Pressed, its six questions go to MULTI (and below 900, VISU comes up). */
+export function FaultEntryRow({
+    entry: e,
+    where = '',
+    bytes,
+    unverified,
+}: {
+    entry: FaultEntry;
+    where?: string;
+    bytes?: FaultShown['bytes'];
+    unverified?: string;
+}) {
     const { lang, t } = useLang();
+    const { shown, show } = useFaultDetail();
+    const showDetail = useShowDetail();
     const title = faultTitle(e, lang);
     const state = e.present === null ? null : e.present ? t.fault_present_now : t.fault_stored;
     return (
@@ -100,15 +149,63 @@ export function FaultEntryRow({ entry: e }: { entry: FaultEntry }) {
             code={e.codeText}
             codeTone="danger"
             name={title?.text ?? humanName(t.fault_unnamed)}
+            selected={isShown(shown, where, e)}
+            onSelect={() => {
+                show({ entry: e, where, bytes, unverified });
+                showDetail();
+            }}
+            data={{ 'data-fault': e.codeText }}
             trailing={
-                <span className="flex shrink-0 items-baseline gap-x-2 font-mono text-[10px] text-slate-500">
-                    {state && <span>{state}</span>}
-                    {e.count !== null && <span>{t.fault_times(e.count)}</span>}
-                    {e.lamp === true && <Pill tone="danger">{t.fault_lamp(true)}</Pill>}
-                </span>
+                <>
+                    <span className={`${COL_STATE} font-mono text-[10px] text-slate-400`}>{state}</span>
+                    <span className={`${COL_COUNT} font-mono text-[10px] text-slate-500`}>{e.count !== null ? t.fault_times(e.count) : ''}</span>
+                    <span className={COL_MARKS}>{e.lamp !== null && <Pill tone={e.lamp ? 'danger' : 'neutral'}>{t.fault_lamp(e.lamp)}</Pill>}</span>
+                    <span className={`${COL_DETAIL} text-[11px] text-blue-400`}>
+                        <span>{t.fault_detail}</span>
+                    </span>
+                </>
             }
-            detail={<SixQuestions entry={e} />}
         />
+    );
+}
+
+/**
+ * MULTI with a fault chosen (canvas M3): its code and name, where it was read from, the six questions, the
+ * bytes folded, and what clearing it takes. The heading says which fault, its code as the module writes it.
+ */
+export function FaultDetailPanel({ shown }: { shown: FaultShown }) {
+    const { lang, t } = useLang();
+    const e = shown.entry;
+    const title = faultTitle(e, lang);
+    const records = recordsOf(e);
+    return (
+        <div className="space-y-3 p-4" data-fault-list="detail" data-fault-detail={e.codeText}>
+            <Section
+                title={
+                    <>
+                        {t.fault_detailTitle[0]}
+                        <span className="normal-case">{e.codeText}</span>
+                        {t.fault_detailTitle[1]}
+                    </>
+                }
+            >
+                <p className="flex items-baseline gap-x-2">
+                    <span className="font-mono text-sm text-red-400">{e.codeText}</span>
+                    <span className="min-w-0 text-sm font-bold text-slate-100">{title?.text ?? t.fault_unnamed}</span>
+                </p>
+                <div className="mt-1.5 flex flex-wrap items-baseline gap-1.5">
+                    <Pill>{t.fault_via[e.via]}</Pill>
+                    {records.length > 0 && <Pill>{t.fault_records(records.length)}</Pill>}
+                    {e.unverified && <Pill tone="caution">{t.fault_unverifiedTag}</Pill>}
+                </div>
+            </Section>
+            <Section title={t.fault_six} actions={<span className="text-[10px] text-slate-600">{t.fault_sixFrom}</span>}>
+                <SixQuestions entry={e} />
+            </Section>
+            {shown.unverified && <p className="text-[11px] text-slate-500">{shown.unverified}</p>}
+            {shown.bytes && <BytesFold bytes={shown.bytes} />}
+            <p className="text-[11px] text-slate-500">{t.fault_clearNote}</p>
+        </div>
     );
 }
 
@@ -127,7 +224,7 @@ function SixQuestions({ entry: e }: { entry: FaultEntry }) {
     ].filter((x, i, all): x is string => !!x && all.indexOf(x) === i);
     const unknown = <span className="text-slate-600">{t.fault_unknown}</span>;
     return (
-        <dl className="space-y-0.5 pl-[52px] text-[11px]" data-six-questions>
+        <dl className="text-[11px]" data-six-questions>
             <Q label={t.fault_q.what}>
                 <span className="text-slate-300">{title?.text || t.fault_unnamed}</span>
                 {title && !title.translated && <span className="ml-2 text-slate-600">{t.fault_untranslated}</span>}
@@ -175,7 +272,7 @@ function SixQuestions({ entry: e }: { entry: FaultEntry }) {
 /** One question and its answer. */
 function Q({ label, children }: { label: string; children: React.ReactNode }) {
     return (
-        <div className="flex items-baseline gap-x-3">
+        <div className="flex items-baseline gap-x-3 border-b border-slate-800/60 py-1.5 last:border-b-0">
             <dt className={`w-20 shrink-0 ${LABEL} text-slate-600`}>{label}</dt>
             <dd className="min-w-0 flex-1">{children}</dd>
         </div>

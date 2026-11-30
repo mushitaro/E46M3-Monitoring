@@ -40,6 +40,7 @@ export function JobRows({
     onRun,
     busy = false,
     title,
+    folds = [],
 }: {
     tab: JobTab;
     profile: EcuProfile;
@@ -55,6 +56,12 @@ export function JobRows({
     /** The link is busy: the presses wait. */
     busy?: boolean;
     title?: React.ReactNode;
+    /**
+     * Rows kept folded under the others, each fold said by what it holds (SERVICE's memory reads, canvas
+     * M6: 「メモリを読む（SPEICHER_LESEN ほか）」). Open while the filter finds one. A row is in the first fold
+     * that names it.
+     */
+    folds?: ReadonlyArray<{ key: string; rows: readonly JobRow[]; summary: (first: string, n: number) => React.ReactNode }>;
 }) {
     const { lang, t } = useLang();
     const [choices, setChoices] = useState<ReadonlyMap<string, AgreedChoice[]>>(new Map());
@@ -88,84 +95,103 @@ export function JobRows({
         );
     const risk = (r: JobRow) => (r.risk === 'high' ? <Pill tone="danger">{t.risk_label.high}</Pill> : r.risk === 'medium' ? <Pill tone="caution">{t.risk_label.medium}</Pill> : null);
 
+    const inFold = new Map<string, string>();
+    for (const f of folds) for (const r of f.rows) if (!inFold.has(r.job)) inFold.set(r.job, f.key);
+    const open = rows.filter((r) => !inFold.has(r.job));
+
+    const row = (r: JobRow) => {
+        const name = humanName(lang === 'en' ? r.name.en : r.name.ja);
+        const value = values.get(r.job);
+        const shown = value ? <span title={t.row_readAt(new Date(value.at).toLocaleTimeString())}>{value.text}</span> : undefined;
+        const base = {
+            job: r.job,
+            name,
+            selected: r.job === selectedId,
+            onSelect: () => onSelect(r.job),
+            leading: risk(r),
+            when: when(r),
+            nameTag: t.name_tag[r.words],
+        };
+        const go = r.when === 'moving' || r.when === 'parked';
+        if (r.part === 'pick') {
+            const list = choices.get(r.job) ?? [];
+            const i = chosen.get(r.job);
+            const choice = i === undefined ? undefined : list[i];
+            return (
+                <PickReadRow
+                    key={r.job}
+                    {...base}
+                    value={shown}
+                    picker={
+                        list.length ? (
+                            <select
+                                aria-label={t.row_pick}
+                                value={i ?? ''}
+                                onChange={(e) => setChosen((m) => new Map(m).set(r.job, Number(e.target.value)))}
+                                className="max-w-[12rem] rounded bg-slate-800 px-1 py-0.5 font-mono text-[11px] text-slate-200"
+                            >
+                                <option value="" disabled>
+                                    {t.row_pick}
+                                </option>
+                                {list.map((c, k) => (
+                                    <option key={c.label} value={k}>
+                                        {c.label}
+                                    </option>
+                                ))}
+                            </select>
+                        ) : (
+                            <span className="text-[11px] text-slate-600">—</span>
+                        )
+                    }
+                    action={
+                        <TextButton disabled={busy || !choice || r.when === 'refused'} onClick={() => choice && onRun(r.job, choice)}>
+                            {t.hub_read}
+                        </TextButton>
+                    }
+                />
+            );
+        }
+        if (r.part === 'value') {
+            return <ValueRow key={r.job} {...base} value={shown} action={<TextButton disabled={busy || !go} onClick={() => onRun(r.job)}>{t.hub_read}</TextButton>} />;
+        }
+        if (r.part === 'output') {
+            return <OutputRow key={r.job} {...base} action={<TextButton disabled={busy || !go} onClick={() => onRun(r.job)}>{t.op_run}</TextButton>} />;
+        }
+        return (
+            <StepRow
+                key={r.job}
+                {...base}
+                steps={shown}
+                action={
+                    <TextButton tone={r.risk === 'high' ? 'destructive' : 'primary'} disabled={busy || !go} onClick={() => onRun(r.job)}>
+                        {t.op_run}
+                    </TextButton>
+                }
+            />
+        );
+    };
+
     return (
         <Section title={title ?? t.rows_title[tab]} note={t.rows_count(rows.length, total)}>
             {rows.length === 0 ? (
                 <p className="py-2 text-[11px] text-slate-500">{filter.trim() && total > 0 ? t.rows_noneFiltered(filter.trim()) : t.rows_none}</p>
             ) : (
-                <DataList>
-                    {rows.map((r) => {
-                        const name = humanName(lang === 'en' ? r.name.en : r.name.ja);
-                        const value = values.get(r.job);
-                        const shown = value ? <span title={t.row_readAt(new Date(value.at).toLocaleTimeString())}>{value.text}</span> : undefined;
-                        const base = {
-                            job: r.job,
-                            name,
-                            selected: r.job === selectedId,
-                            onSelect: () => onSelect(r.job),
-                            leading: risk(r),
-                            when: when(r),
-                            nameTag: t.name_tag[r.words],
-                        };
-                        const go = r.when === 'moving' || r.when === 'parked';
-                        if (r.part === 'pick') {
-                            const list = choices.get(r.job) ?? [];
-                            const i = chosen.get(r.job);
-                            const choice = i === undefined ? undefined : list[i];
-                            return (
-                                <PickReadRow
-                                    key={r.job}
-                                    {...base}
-                                    value={shown}
-                                    picker={
-                                        list.length ? (
-                                            <select
-                                                aria-label={t.row_pick}
-                                                value={i ?? ''}
-                                                onChange={(e) => setChosen((m) => new Map(m).set(r.job, Number(e.target.value)))}
-                                                className="max-w-[12rem] rounded bg-slate-800 px-1 py-0.5 font-mono text-[11px] text-slate-200"
-                                            >
-                                                <option value="" disabled>
-                                                    {t.row_pick}
-                                                </option>
-                                                {list.map((c, k) => (
-                                                    <option key={c.label} value={k}>
-                                                        {c.label}
-                                                    </option>
-                                                ))}
-                                            </select>
-                                        ) : (
-                                            <span className="text-[11px] text-slate-600">—</span>
-                                        )
-                                    }
-                                    action={
-                                        <TextButton disabled={busy || !choice || r.when === 'refused'} onClick={() => choice && onRun(r.job, choice)}>
-                                            {t.hub_read}
-                                        </TextButton>
-                                    }
-                                />
-                            );
-                        }
-                        if (r.part === 'value') {
-                            return <ValueRow key={r.job} {...base} value={shown} action={<TextButton disabled={busy || !go} onClick={() => onRun(r.job)}>{t.hub_read}</TextButton>} />;
-                        }
-                        if (r.part === 'output') {
-                            return <OutputRow key={r.job} {...base} action={<TextButton disabled={busy || !go} onClick={() => onRun(r.job)}>{t.op_run}</TextButton>} />;
-                        }
+                <>
+                    {open.length > 0 && <DataList>{open.map(row)}</DataList>}
+                    {folds.map((f) => {
+                        const shut = rows.filter((r) => inFold.get(r.job) === f.key);
+                        if (!shut.length) return null;
                         return (
-                            <StepRow
-                                key={r.job}
-                                {...base}
-                                steps={shown}
-                                action={
-                                    <TextButton tone={r.risk === 'high' ? 'destructive' : 'primary'} disabled={busy || !go} onClick={() => onRun(r.job)}>
-                                        {t.op_run}
-                                    </TextButton>
-                                }
-                            />
+                            <details key={f.key} data-rows-fold={f.key} open={filter.trim() ? true : undefined} className="border-b border-slate-800/60">
+                                <summary className="flex cursor-pointer items-baseline justify-between gap-3 px-2 py-2 text-xs text-slate-400 hover:bg-slate-800/40">
+                                    <span className="min-w-0 truncate">{f.summary(shut[0].job, shut.length)}</span>
+                                    <span className="shrink-0 font-mono text-[11px] tabular-nums text-slate-500">{shut.length}</span>
+                                </summary>
+                                <DataList>{shut.map(row)}</DataList>
+                            </details>
                         );
                     })}
-                </DataList>
+                </>
             )}
         </Section>
     );

@@ -30,7 +30,7 @@ import { needsSync, sessionLabel, summarise } from '@tsunagi/monitoring-engine';
 import { expiresAt } from '@tsunagi/monitoring-engine';
 import { channelsForJob, datalogSummary, describeChannels, findChannels, momentOf, selectionCost, unknownChannels } from '@/lib/datalogQuery';
 import { channelModules, segmentStats } from '@/lib/datalogRun';
-import { isJobTab, rowsOn, tabCounts, type ModuleRows } from '@/lib/rows';
+import { isJobTab, rowId, rowsOn, tabCounts, type ModuleRows } from '@/lib/rows';
 
 /** Rows a status sends at a time; the rest by offset. */
 const ROWS_PAGE = 80;
@@ -62,6 +62,7 @@ import type { ProcedureEnd } from '@/lib/procedureEnd';
 import { procedureAsJob } from '@/views/service/ServiceView';
 import type { Smg2Workflows } from '@/lib/smg2Workflows';
 import { isProcedureStart, procedureRows, runWith } from '@/lib/catalogRoutes';
+import { adaptationTable } from '@/lib/adaptationTable';
 import type { Arming } from '@/hooks/useActuatorArming';
 
 
@@ -497,6 +498,21 @@ export function useMonitoringFacade(input: {
                   }
                 : {}),
             lastProcedure: input.lastProcedure ?? null,
+            // The learnt values as ADAPTATION's table shows them (canvas M5), once read: by name, symbol, value
+            // and unit, with where they come from and when they were read. Null before a read.
+            ...(() => {
+                const tb = adaptationTable(link.adaptations, catalog?.id === ecuId ? catalog : null);
+                if (!tb) return { adaptations: null };
+                return {
+                    adaptations: tb.entries.map((e) => ({ symbol: e.symbol, name: e.name.en, nameJa: e.name.ja, value: e.value, unit: e.unit || null, block: e.block })),
+                    adaptationsRead: {
+                        at: tb.at === null ? null : new Date(tb.at).toISOString(),
+                        source: "MSS54 adaptation blocks: positions and scales from karter16's MSS54 DS2 Tool, names and units from the module's SGBD. Not yet confirmed on a car.",
+                        failedBlocks: tb.failed,
+                        shortBlocks: tb.short,
+                    },
+                };
+            })(),
             // Pages of this app that died without closing (the tab killed, the browser crashed, out of
             // memory), found as the next one opened: what was running, by kind and job name. No bytes.
             crashes: input.crashes ? input.crashes() : null,
@@ -690,6 +706,9 @@ export function useMonitoringFacade(input: {
             const offset = ask.offset ?? 0;
             const page = list.slice(offset, offset + ROWS_PAGE).map((r) => ({
                 job: r.job,
+                // An item of a job that takes values (design M7): its row, and the values it runs with
+                // (monitoring_actuate's args).
+                ...(r.item ? { row: rowId(r), args: r.item.args, ...(r.item.values > 1 ? { valuesToChoose: r.item.values } : {}) } : {}),
                 name: jr.lang === 'en' ? r.name.en : r.name.ja,
                 part: r.part,
                 when: r.when,

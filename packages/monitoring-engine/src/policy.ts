@@ -156,6 +156,9 @@ export const OWNER_RULES = {
 /** The minimum battery voltage measured before a run (OWNER_RULES.measureBeforeSend). */
 export const MIN_RUN_VOLTAGE = 12;
 
+/** Below this the engine is not taken as running (an idling S54 is ~900 rpm; OWNER_RULES.measureBeforeSend). */
+export const ENGINE_RUNNING_RPM = 400;
+
 /** The time-out when the SGBD names none (OWNER_RULES.alwaysStoppable). */
 export const DEFAULT_RUN_TIMEOUT_S = 10;
 

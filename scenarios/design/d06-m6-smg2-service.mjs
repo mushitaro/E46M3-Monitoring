@@ -20,7 +20,14 @@ export default {
         { wait: 1000 },
         { shot: 'list' },
         check('手順の行に「稼働」「停止」の札が無い', (page) => has(page, MAIN, ['クラッチ食いつき点の学習'], ['稼働', /\b停止\b/])),
-        check('メモリを読むジョブは畳んである', (page) => has(page, MAIN, ['メモリを読む'], ['SPEICHER_LESEN ほか'])),
+        // 設計 M6 の行は「▸ メモリを読む（SPEICHER_LESEN ほか）」。畳みの見出しにその名があり、畳みは閉じている。
+        check('メモリを読むジョブは畳んである', async (page) => {
+            const fold = page.locator(`${MAIN} details[data-rows-fold="memory"]:visible`).first();
+            if ((await fold.count()) === 0) return '畳みが無い';
+            const summary = await fold.locator('summary').innerText();
+            const open = await fold.evaluate((d) => d.open);
+            return /メモリを読む（SPEICHER_LESEN/.test(summary) && !open ? true : `見出し「${summary}」、${open ? '開いている' : '閉じている'}`;
+        }),
         check('部品を動かすものは ACTUATOR へ、と言う', (page) => has(page, MAIN, ['ACTUATOR'])),
         check('手順を選ぶと、その下に条件（停車・電圧・エンジン、ニュートラルは表示だけ）', async (page) => {
             await page.locator(MAIN).getByText('クラッチ食いつき点の学習', { exact: true }).first().click();

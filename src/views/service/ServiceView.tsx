@@ -1,11 +1,11 @@
 'use client';
 
 import { memo } from 'react';
-import { ChevronRight, MousePointerClick } from 'lucide-react';
+import { MousePointerClick } from 'lucide-react';
 import { DscHydraulicsPane } from '../../components/DscHydraulics';
 import { JobDetail, SequenceView } from '../../components/JobDetail';
 import { JobRows, type JobRowsProps } from '../../components/JobRows';
-import { DataList, DataRow, Pane, Pill, Section, TextButton, humanName } from '../../components/ui';
+import { DataList, DataRow, LABEL, MultiTitle, Pane, Pill, Section, humanName } from '../../components/ui';
 import type { JobRunResult } from '../../hooks/useDs2Link';
 import type { DscHydraulics } from '../../lib/dscHydraulics';
 import { jobIndex, type CatalogJob, type EcuProfile } from '@tsunagi/monitoring-engine';
@@ -38,7 +38,6 @@ export const ServiceView = memo(function ServiceView({
     jobRows,
     car,
     procedureGate,
-    onMeasure,
     onToActuator,
 }: {
     /** SERVICE's rows: the steps (checks, test programs, modes, resets) and the memory reads (lib/rows). */
@@ -47,8 +46,6 @@ export const ServiceView = memo(function ServiceView({
     car: { motion: Motion; vehicle: VehicleState | null };
     /** The gate's refusal of a procedure (runGate.mayRunProcedure), or null where it may run. */
     procedureGate: (programId: string) => RunBlockKey | null;
-    /** Measure the conditions again (the DME's speed, battery and engine); absent while not connected. */
-    onMeasure?: () => void;
     /** To ACTUATOR, where what moves a part is (canvas M6). */
     onToActuator: () => void;
     profile: EcuProfile;
@@ -74,7 +71,7 @@ export const ServiceView = memo(function ServiceView({
                 onSelect={onSelect}
                 car={car}
                 gate={procedureGate}
-                onMeasure={onMeasure}
+               
                 filter={jobRows?.filter ?? ''}
             />
             {/* DSC's per-wheel hydraulics. Above the job list for the same
@@ -107,8 +104,7 @@ export const ServiceView = memo(function ServiceView({
             {jobRows && <JobRows tab="service" {...jobRows} title={t.svc_jobs} folds={folds} />}
             <div>
                 <button type="button" onClick={onToActuator} data-to-actuator className="inline-flex items-center gap-1 px-2 py-1 text-[11px] text-blue-400 hover:text-blue-300">
-                    {t.svc_toActuator}
-                    <ChevronRight className="size-3" />
+                    {t.svc_toActuator} ›
                 </button>
             </div>
         </Pane>
@@ -195,7 +191,6 @@ function ProcedureSection({
     onSelect,
     car,
     gate,
-    onMeasure,
     filter,
 }: {
     ecuId: string;
@@ -204,7 +199,6 @@ function ProcedureSection({
     onSelect: (job: CatalogJob) => void;
     car: { motion: Motion; vehicle: VehicleState | null };
     gate: (programId: string) => RunBlockKey | null;
-    onMeasure?: () => void;
     filter: string;
 }) {
     const { lang, t } = useLang();
@@ -231,18 +225,38 @@ function ProcedureSection({
                 data={{ 'data-procedure': p.id }}
                 selected={selected}
                 onSelect={() => onSelect(job)}
-                leading={<Pill tone={p.risk === 'high' ? 'danger' : 'caution'}>{p.risk === 'high' ? t.risk_high : t.risk_medium}</Pill>}
-                code={p.id}
+                // A head unit's width draws the short row (canvas N2: 名前 · 時間 · 停車中): no weight, no number.
+                leading={
+                    <span className="contents max-[899px]:hidden">
+                        <Pill tone={p.risk === 'high' ? 'danger' : 'caution'}>{p.risk === 'high' ? t.risk_high : t.risk_medium}</Pill>
+                        <span className="w-10 shrink-0 text-right font-mono text-[11px] tabular-nums text-slate-600">{p.id}</span>
+                    </span>
+                }
                 name={humanName(lang === 'en' ? p.name.en : p.name.ja)}
-                trailing={<span className="shrink-0 font-mono text-[11px] text-slate-500">{p.durMax}</span>}
-                below={selected ? <ProcedureConditions procedure={p} car={car} refused={gate(p.id)} onMeasure={onMeasure} /> : undefined}
+                trailing={
+                    <>
+                        <span className="shrink-0 font-mono text-[11px] text-slate-500">{p.durMax}</span>
+                        {/* Every procedure goes parked only (mayRunProcedure); the narrow row says so (canvas N2). */}
+                        <span className={`shrink-0 ${LABEL} text-slate-500 min-[900px]:hidden`}>{t.row_when.parked}</span>
+                    </>
+                }
+                below={selected ? <ProcedureConditions procedure={p} car={car} refused={gate(p.id)} /> : undefined}
             />
         );
     };
 
     return (
         <Pane>
-            <Section title={t.proc_title} count={workflows.procedures.length}>
+            {/* At the head unit's width the head is 「SERVICE · SMG II 14」 (canvas N2). */}
+            <Section
+                title={
+                    <>
+                        <span className="min-[900px]:hidden">SERVICE · SMG II</span>
+                        <span className="max-[899px]:hidden">{t.proc_title}</span>
+                    </>
+                }
+                count={workflows.procedures.length}
+            >
                 {found.length === 0 ? (
                     <p className="py-2 text-[11px] text-slate-500">{t.rows_noneFiltered(filter.trim())}</p>
                 ) : (
@@ -294,12 +308,10 @@ function ProcedureConditions({
     procedure: p,
     car,
     refused,
-    onMeasure,
 }: {
     procedure: Smg2Procedure;
     car: { motion: Motion; vehicle: VehicleState | null };
     refused: RunBlockKey | null;
-    onMeasure?: () => void;
 }) {
     const { lang, t } = useLang();
     const { list, next } = conditionsOf(p, car);
@@ -333,11 +345,6 @@ function ProcedureConditions({
             </ul>
             <div className="flex items-baseline justify-between gap-3">
                 {refused ? <ReasonTag reason={refused} /> : <p data-proc-next className="text-[11px] text-indigo-300">{t.cond_next[next]}</p>}
-                {onMeasure && (
-                    <TextButton tone="neutral" onClick={onMeasure}>
-                        {t.cond_remeasure}
-                    </TextButton>
-                )}
             </div>
         </div>
     );
@@ -354,7 +361,8 @@ function ProcedureProgress({ procedure: p, car }: { procedure: Smg2Procedure; ca
     const label = (s: ProcedureStep) => (s.key === 'work' ? `${t.proc_work[s.verb]}${s.duration ? `（${s.duration}）` : ''}` : t.proc_step[s.key]);
     return (
         <div className="flex h-full flex-col gap-4 overflow-y-auto pr-1">
-            <Section title={t.proc_progress}>
+            <div>
+                <MultiTitle>{t.proc_progress}</MultiTitle>
                 <div data-proc-progress className="flex flex-col items-center gap-3 py-5">
                     <p className="text-sm text-slate-100">
                         <span className="mr-2 font-mono">{p.id}</span>
@@ -372,7 +380,7 @@ function ProcedureProgress({ procedure: p, car }: { procedure: Smg2Procedure; ca
                         ))}
                     </ol>
                 </div>
-            </Section>
+            </div>
         </div>
     );
 }

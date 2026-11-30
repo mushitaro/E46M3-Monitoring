@@ -3,7 +3,7 @@ import { jobIndex, type EcuProfile } from '../ecuCatalog.ts';
 import { EMPTY_LEDGER, type Ledger } from '../ledger.ts';
 import { bestTelegram, type TelegramTable } from '../telegrams.ts';
 import { HAVE_SHIPPED_DATA, readShipped, readShippedTable } from '../testing/shipped.ts';
-import { isModuleChannel, moduleChannels, moduleLogGate, moduleLogValues, type ModuleLogRead } from './logChannels.ts';
+import { isModuleChannel, moduleChannels, moduleLogGate, moduleLogKwpValues, moduleLogReads, moduleLogValues, type ModuleLogRead } from './logChannels.ts';
 import type { SgbdResultsTable } from './results.ts';
 
 describe('module channel names', () => {
@@ -53,5 +53,46 @@ describe.skipIf(!HAVE_SHIPPED_DATA)('SMG II as DATALOG channels', () => {
         payload[1] = 0xb8;
         const v = moduleLogValues(read(), Uint8Array.from([0x32, 0x05, 0x0b, 0x03, 0x3f]), { address: 0x32, length: 132, controlOrStatus: 0xa0, payload, checksum: 0 });
         expect(v).toEqual({ 'smg2:STATUS_IO_LESEN:STAT_MOTORDREHZAHL_WERT': 3000 });
+    });
+});
+
+describe.skipIf(!HAVE_SHIPPED_DATA)('the DSC MK60 (KWP-on-DS2) as DATALOG channels', () => {
+    const profile = HAVE_SHIPPED_DATA ? readShipped<EcuProfile>('dsc_mk60.jobs.json') : null;
+    const telegrams = HAVE_SHIPPED_DATA ? readShippedTable('dsc_mk60') : null;
+    const results = HAVE_SHIPPED_DATA ? readShipped<SgbdResultsTable>('dsc_mk60.results.json') : null;
+    const d = () => ({ address: 0xb8, profile: profile!, jobs: jobIndex(profile!), telegrams: telegrams!, results: results! });
+    const kwpAnswer = (data: number[]) => {
+        const head = [0xb8, 0xf1, 0x29, data.length, ...data];
+        return Uint8Array.from([...head, head.reduce((x, b) => x ^ b, 0)]);
+    };
+
+    it('offers the wheel speeds and the sensors, read by the frames its own code and EdiabasLib build alike', () => {
+        const list = moduleChannels('dsc_mk60', d());
+        for (const c of ['STATUS_RADGESCHWINDIGKEIT:STAT_RAD_GESCHW_VL_WERT', 'STATUS_RADGESCHWINDIGKEIT:STAT_RAD_GESCHW_HR_WERT', 'STATUS_SENSOREN_OFFSET:STAT_OFFSET_LENKWINKEL_WERT',
+            // A CAN read whose code asks again while its first data byte is 0: its unit from an answer of ones.
+            'STATUS_CAN_LWS_1_LESEN:STAT_LENKWINKEL_WERT', 'STATUS_CAN_DME_1_LESEN:STAT_MOTORDREHZAHL_WERT'])
+            expect(list.map((x) => x.channel)).toContain(`dsc_mk60:${c}`);
+        // The steering's left and right maximum reads until the wheel has been turned both ways (its own code
+        // asks the same frame again and again): one answer cannot give it, so it offers no channel.
+        expect(list.some((x) => x.job === 'STATUS_LWS_LI_RE_MAX')).toBe(false);
+        expect(list.find((x) => x.channel === 'dsc_mk60:STATUS_SENSOREN_OFFSET:STAT_OFFSET_LENKWINKEL_WERT')?.unit).toBe('Grad');
+    });
+
+    it('sends the agreed KWP frame and reads the whole answer with the job’s own code', async () => {
+        expect(bestTelegram(telegrams!, 'STATUS_RADGESCHWINDIGKEIT')?.hex).toBe('b8 29 f1 02 21 07 44');
+        const read: ModuleLogRead = { module: 'dsc_mk60', address: 0xb8, job: jobIndex(profile!).get('STATUS_RADGESCHWINDIGKEIT')!, telegram: bestTelegram(telegrams!, 'STATUS_RADGESCHWINDIGKEIT'),
+            results: results!, wanted: new Set(['STAT_RAD_GESCHW_VL_WERT']), kwp: true };
+        const gate = moduleLogGate(read, EMPTY_LEDGER, 'moving');
+        expect(gate).toEqual({ frame: Uint8Array.from([0xb8, 0x29, 0xf1, 0x02, 0x21, 0x07, 0x44]) });
+        const zero = moduleLogKwpValues(read, (gate as { frame: Uint8Array }).frame, kwpAnswer([0x61, 0x07, ...new Array(16).fill(0)]));
+        expect(zero).toEqual({ 'dsc_mk60:STATUS_RADGESCHWINDIGKEIT:STAT_RAD_GESCHW_VL_WERT': 0 });
+        // A refusal is no value.
+        expect(moduleLogKwpValues(read, (gate as { frame: Uint8Array }).frame, kwpAnswer([0x7f, 0x21, 0x12]))).toEqual({ 'dsc_mk60:STATUS_RADGESCHWINDIGKEIT:STAT_RAD_GESCHW_VL_WERT': null });
+    });
+
+    it('never samples a job that returns the VIN', async () => {
+        const { reads, unknown } = await moduleLogReads(['dsc_mk60:IDENT_VIN:VIN'], () => 0xb8);
+        expect(reads).toEqual([]);
+        expect(unknown).toEqual(['dsc_mk60:IDENT_VIN:VIN']);
     });
 });

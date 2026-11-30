@@ -112,6 +112,13 @@ export function faultsByAddress(faultsAnswer) {
 
 /** 画面の全モジュール一覧から、アドレスごとの札（「故障 2」「故障なし」「応答なし」…）。 */
 export async function scanRows(page) {
+    // The modules that did not answer are folded into one line at the foot (canvas M1-9): open it, as a
+    // person would, so that their rows are read too.
+    await page.evaluate(() =>
+        document.querySelectorAll('#narrow-list details').forEach((d) => {
+            if (/応答なし/.test(d.querySelector('summary')?.textContent ?? '')) d.open = true;
+        }),
+    );
     const t = await screenText(page);
     const rows = {};
     const re = /\n(0x[0-9A-F]{2})\n([^\n]+)\n([^\n]+)/g;

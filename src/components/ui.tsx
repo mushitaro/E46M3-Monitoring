@@ -47,6 +47,12 @@ import { humanName, type HumanName } from '@tsunagi/monitoring-engine';
  * job is how you get eight of them.
  */
 export const LABEL = 'text-[10px] font-bold uppercase tracking-widest';
+/**
+ * A label's size and weight in the words' own case (canvas v20: 「Code · Name · Now or past」, 「Jobs · 12」,
+ * 「チャンネルを選ぶ」). Not `LABEL normal-case`: the two set the same properties and the later rule in the
+ * sheet wins, which is `uppercase` — the column heads read CODE in English.
+ */
+export const PLAIN_LABEL = 'text-[10px] font-bold';
 
 /**
  * The wordmark. **One element in the whole app** — the `<h1>` in the header.
@@ -167,11 +173,11 @@ const FILL: Record<Tone, string> = {
 
 /** A tag. Tint fill, never an outline — outlined pills are what turn a row of
  *  metadata into a row of tiny boxes. */
-export function Pill({ children, tone = 'neutral', title }: { children: React.ReactNode; tone?: Tone; title?: string }) {
+export function Pill({ children, tone = 'neutral', title, plain = false }: { children: React.ReactNode; tone?: Tone; title?: string; /** In the words' own case (canvas J2: 「Stored」「No lamp」). */ plain?: boolean }) {
     return (
         <span
             title={title}
-            className={`inline-block shrink-0 rounded px-1.5 py-0.5 ${LABEL} ${FILL[tone]}`}
+            className={`inline-block shrink-0 rounded px-1.5 py-0.5 ${plain ? PLAIN_LABEL : LABEL} ${FILL[tone]}`}
         >
             {children}
         </span>
@@ -280,6 +286,23 @@ export function TextInput({
  *  size and colour step is already the separation. */
 export function MicroLabel({ children, className = '' }: { children: React.ReactNode; className?: string }) {
     return <div className={`${LABEL} text-slate-500 ${className}`}>{children}</div>;
+}
+
+/**
+ * The first line of every window on the right (MULTI): the name of what it shows now, and MULTI at its right
+ * (canvas v20: 「右上の窓の見出しは、いま出しているものの名前」). `count` sits beside the name when the window
+ * counts something. The design checks find it by `data-multi-title`.
+ */
+export function MultiTitle({ children, count }: { children: React.ReactNode; count?: React.ReactNode }) {
+    return (
+        <div data-multi-title className="mb-3 flex items-baseline justify-between gap-3">
+            <span className="flex min-w-0 items-baseline gap-2 truncate font-mono text-[11px] font-bold tracking-wider text-slate-300">
+                {children}
+                {count !== undefined && <span className="font-normal tabular-nums text-slate-500">{count}</span>}
+            </span>
+            <span className="shrink-0 font-mono text-[10px] tracking-widest text-slate-500">MULTI</span>
+        </div>
+    );
 }
 
 /**
@@ -720,17 +743,23 @@ export interface JobRowProps {
     nameTag?: string;
     /** The SGBD's name drawn small beside the name, where it is not the job's (an item: `HYDROPUMPE/AKTIV`). */
     ident?: string;
+    /** A quiet note after the SGBD's name: what this app does with what the row reads (a VIN: the last 7 only, canvas J2). */
+    flag?: string;
+    /** Lines under the row, the row's whole width (canvas M7: how the chosen row stops, what is measured). */
+    below?: React.ReactNode;
 }
 
-function JobRowFrame({ job, name, selected = false, onSelect, leading, when, action, middle, kind, nameTag, ident }: JobRowProps & { middle?: React.ReactNode; kind: 'value' | 'pick' | 'output' | 'step' }) {
+function JobRowFrame({ job, name, selected = false, onSelect, leading, when, action, middle, kind, nameTag, ident, flag, below }: JobRowProps & { middle?: React.ReactNode; kind: 'value' | 'pick' | 'output' | 'step' }) {
     // The name keeps room to be read (basis 6rem): what follows it gives way first (design v20, M7 —
     // a row whose name was squeezed to nothing by the SGBD's name and the reserved badges).
     const nameLine = (
         <>
-            {leading}
+            {/* A head unit's width draws the short row (canvas N2): no weight, no 訳案, no SGBD name. */}
+            {leading && <span className="contents max-[899px]:hidden">{leading}</span>}
             <span data-row-name className={`min-w-[6rem] flex-1 truncate text-xs ${selected ? 'text-blue-300' : 'text-slate-200'}`}>{name || job}</span>
-            {nameTag && <span data-name-tag className="shrink-0 text-[10px] text-slate-600">{nameTag}</span>}
+            {nameTag && <span data-name-tag className="shrink-0 text-[10px] text-slate-600 max-[899px]:hidden">{nameTag}</span>}
             <span className="hidden min-w-0 shrink truncate font-mono text-[11px] text-slate-500 min-[720px]:inline">{ident ?? job}</span>
+            {flag && <span data-row-flag className="shrink-0 rounded-sm bg-indigo-500/15 px-1.5 text-[10px] text-indigo-300 max-[899px]:hidden">{flag}</span>}
         </>
     );
     return (
@@ -750,6 +779,7 @@ function JobRowFrame({ job, name, selected = false, onSelect, leading, when, act
             {middle}
             {when !== undefined && <span className="shrink-0">{when}</span>}
             {action !== undefined && <span className="shrink-0">{action}</span>}
+            {below !== undefined && <span className="basis-full pl-2">{below}</span>}
         </li>
     );
 }

@@ -11,7 +11,7 @@ const scenario = {
     title: '318i（M43）：BMS46 を IDENT が選ぶ → その SGBD の読み方で故障を読む → 名前と実車未確認',
     story:
         '店の 318i（M43、BMS46）。AI が全モジュールを読むと、0x12 は BMS46DS0 と選ばれ、BMS46 自身の故障読取が送られる。' +
-        'AI が画面を BMS46 に切り替えて読むと、0x64 が「現在あり」で 4 回、0x70 が 1 回、SGBD の故障文と実車未確認の注記つきで並ぶ。',
+        'AI が画面を BMS46 に切り替えて読むと、0x64 が「今ある」で 4 回、0x70 が 1 回、SGBD の故障文と実車未確認の注記つきで並ぶ。',
     car: {
         idents: { 18: { hw: '61', diag: '10' } },
         dmeFaults: [],
@@ -57,7 +57,7 @@ const scenario = {
                 return f?.unverified === true && f?.codes?.some((c) => c.code === '0x64' && c.present === true) ? true : JSON.stringify(f).slice(0, 400);
             },
         },
-        { screen: { desc: '画面：コード 0x64、「現在あり」、実車未確認の注記', has: ['0x64', '現在あり', '実車ではまだ確かめていません'] } },
+        { screen: { desc: '画面：コード 0x64、「今ある」、実車未確認の注記', has: ['0x64', '今ある', '実車ではまだ確かめていません'] } },
         { shot: 'bms46-faults' },
     ],
 };

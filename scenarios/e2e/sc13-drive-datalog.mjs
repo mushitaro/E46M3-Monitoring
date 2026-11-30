@@ -75,8 +75,9 @@ const waitDrive = (t) => ({
 async function shownChannels(page) {
     return page.evaluate(() => {
         const lines = document.body.innerText.split('\n').map((l) => l.trim());
-        const from = lines.indexOf('チャンネル');
-        const to = lines.indexOf('記録するチャンネルを選ぶ');
+        // Design v20 (canvas M4): the head is 「チャンネル（今の値）」 and the picker's fold 「記録するチャンネルを選ぶ（213）」.
+        const from = lines.findIndex((l) => l === 'チャンネル' || l.startsWith('チャンネル（今の値）'));
+        const to = lines.findIndex((l) => l.startsWith('記録するチャンネルを選ぶ'));
         const out = {};
         if (from < 0 || to < 0) return out;
         const part = lines.slice(from + 1, to);
@@ -98,10 +99,10 @@ const matchesDrive = async (page, st, sym, key, tol) => {
     return shown.value >= lo && shown.value <= hi ? true : `${sym}: 画面 ${shown.text}、筋書き ${e.map((x) => x.toFixed(1)).join('〜')}（±${tol}）`;
 };
 
-/** The rate the screen shows (実効レート), in Hz. */
+/** The rate the screen shows, per second (design v20, canvas M4: 「サンプル n · 1 秒あたり n 回」; was 実効レート n Hz). */
 const screenRate = async (page) => {
     const text = await bodyText(page);
-    const m = /実効レート\s*\n?\s*([\d.]+)\s*\n?\s*Hz/.exec(text);
+    const m = /1 秒あたり ([\d.]+) 回/.exec(text);
     return m ? Number(m[1]) : null;
 };
 
@@ -226,7 +227,8 @@ const scenario = {
                 desc: 'HUB に回転と車速が大きく出る',
                 run: async (page) => {
                     const text = await bodyText(page);
-                    const hub = text.slice(text.indexOf('VISUALIZATION & CONTROLS'));
+                    // The hub by its region (design v20 dropped the bar's words).
+                    const hub = await page.locator('[data-region="hub"]').innerText();
                     return /rpm/.test(hub) && /km\/h/.test(hub) ? true : `HUB に回転・車速が無い: ${hub.replace(/\n/g, ' ').slice(0, 160)}`;
                 },
             },
@@ -334,7 +336,8 @@ const scenario = {
                 desc: 'グラフに排気カムの目標線と実測線が出ている（二本とも見える）',
                 run: async (page) => {
                     const text = await bodyText(page);
-                    const viz = text.slice(text.indexOf('VISUALIZATION & CONTROLS'));
+                    // The right column's bar no longer says VISUALIZATION & CONTROLS (design v20: >_ AI); MULTI and the hub are read by region.
+                    const viz = (await page.locator('#narrow-visu').innerText()) + '\n' + (await page.locator('[data-region="hub"]').innerText());
                     return viz.includes('排気VANOS バンク1 目標角') && viz.includes('排気VANOS バンク1 実角') ? true : `グラフは「${viz.split('\n')[1] ?? ''}」だけ`;
                 },
             },
@@ -439,7 +442,19 @@ const scenario = {
             },
         },
         { wait: 2500 },
-        { screen: { desc: '画面のチャンネルが 5 項目・1 ブロックに変わる', has: ['5 項目 / 1 ブロック = 1サンプルあたり 1 往復'] } },
+        // Design v20 M4-3・M4-6 (owner OK, 2026-11-29): the cost per sample and the blocks are not on the screen; the
+        // channels' head says how many, and the rate line says over how many modules.
+        {
+            check: {
+                desc: '画面のチャンネルが 5 項目・1 モジュールに変わる（「チャンネル（今の値） 5」「モジュール 1 つ」、設計 M4）',
+                run: async (page) => {
+                    const t = (await bodyText(page)).replace(/\s+/g, ' ');
+                    const five = /チャンネル（今の値） 5 /.test(t);
+                    const one = /（モジュール 1 つ）/.test(t);
+                    return five && one ? true : `5 項目 ${five}、モジュール 1 つ ${one}`;
+                },
+            },
+        },
         {
             check: {
                 desc: '実効レートが手順 2 より上がる',
@@ -481,7 +496,8 @@ const scenario = {
                 desc: '画面に 6 本目のグラフ（SMG の油圧、bar）が出て、実効レートが下がる。ほかの 5 本は止まらない',
                 run: async (page, st) => {
                     const text = await bodyText(page);
-                    const viz = text.slice(text.indexOf('VISUALIZATION & CONTROLS'));
+                    // The right column's bar no longer says VISUALIZATION & CONTROLS (design v20: >_ AI); MULTI and the hub are read by region.
+                    const viz = (await page.locator('#narrow-visu').innerText()) + '\n' + (await page.locator('[data-region="hub"]').innerText());
                     const lines = await page.evaluate(() => [...document.querySelectorAll('svg polyline')].filter((p) => p.getBoundingClientRect().width > 0).length);
                     const rate = await screenRate(page);
                     const a = await tool(page, 'monitoring_datalog', { max: 0, seconds: 2 });
@@ -639,7 +655,8 @@ const scenario = {
                     await page.locator('[role=tab]:has-text("DATALOG")').first().click();
                     await page.waitForTimeout(600);
                     const text = await bodyText(page);
-                    const viz = text.slice(text.indexOf('VISUALIZATION & CONTROLS'));
+                    // The right column's bar no longer says VISUALIZATION & CONTROLS (design v20: >_ AI); MULTI and the hub are read by region.
+                    const viz = (await page.locator('#narrow-visu').innerText()) + '\n' + (await page.locator('[data-region="hub"]').innerText());
                     return /油圧/.test(viz) ? true : '画面のグラフに SMG の油圧が無い';
                 },
             },

@@ -7,7 +7,9 @@ import { check, screenText } from './_ij.mjs';
  * `>_` の一行目と MEMORY の「落ちた記録」と AI の状態に残る。ふつうに閉じて開き直したときは、落ちた記録は増えず、
  * 知らせも二度目は出ない。
  */
-const CRASH_NOTICE = '前回ページが落ちました';
+// Design v20 N5-1 (owner OK, 2026-11-29): 「前回は [時刻] に閉じずに終わりました。>_ と MEMORY に残っています。」.
+// What was running is said in >_ and on MEMORY (N5-3, N5-5), checked below.
+const CRASH_NOTICE = '閉じずに終わりました';
 const BYTES = /\b[0-9a-f]{2}(?:\s[0-9a-f]{2}){2,}\b/i;
 const VIN = /[A-HJ-NPR-Z0-9]{17}|JR12345/;
 
@@ -51,11 +53,11 @@ const scenario = {
         }),
         { crash: true, means: 'READ の最中にナビのブラウザが落ち（閉じる処理は走らない）、オーナーが MONITORING を開き直す' },
         { shot: 'reopened' },
-        check('知らせの行が、落ちたことを一度だけ言う（何をしていたかも）', async (page) => {
+        check('知らせの行が、落ちたことを一度だけ言い、>_ と MEMORY を指す（設計 N5-1）', async (page) => {
             const text = await screenText(page);
             const n = text.split(CRASH_NOTICE).length - 1;
             if (n !== 1) return `「${CRASH_NOTICE}」が ${n} 回`;
-            return /前回ページが落ちました（[^）]*READ（全モジュール）/.test(text) ? true : '何をしていたかを言わない';
+            return /前回は .+? に閉じずに終わりました。>_ と MEMORY に残っています。/.test(text) ? true : '>_ と MEMORY を指さない';
         }),
         check('AI の状態にも落ちた記録がある：1 件、READ（全モジュール）、バイトと VIN なし', async (page, st) => {
             const s = await tool(page, 'monitoring_status');
@@ -80,7 +82,8 @@ const scenario = {
                 return { text: row.textContent, first: row.parentElement?.firstElementChild === row };
             });
             if (!first) return '`>_` に落ちた記録の行が無い';
-            return first.first && /落ちた記録/.test(first.text) && /READ（全モジュール）/.test(first.text) ? true : JSON.stringify(first);
+            // Design v20 N5-3: 「落ちた · 前回はきちんと閉じずに終わった · …」.
+            return first.first && /落ちた/.test(first.text) && /閉じずに終わった/.test(first.text) && /READ（全モジュール）/.test(first.text) ? true : JSON.stringify(first);
         }),
         { shot: 'log' },
         check('`>_` を閉じる', async (page) => {
@@ -89,7 +92,11 @@ const scenario = {
             return true;
         }),
         { ui: 'tab', name: 'MEMORY' },
-        { screen: { desc: 'MEMORY の「落ちた記録」に 1 件、何をしていたかと重さ', has: ['落ちた記録', 'READ（全モジュール）', 'JS ヒープ', '最後の足跡の間隔'] } },
+        // Design v20 N5-5・N5-7 (owner OK, 2026-11-29): MEMORY says the crash in one line with 「開く」; what it weighed
+        // is on MULTI once it is opened.
+        { screen: { desc: 'MEMORY の「落ちた記録」に 1 件、何をしていたか', has: ['落ちた記録', 'READ（全モジュール）'] } },
+        { ui: 'click', selector: '[data-crash-row] button', settle: 800, means: '人が落ちた記録の「開く」を押す' },
+        { screen: { desc: '開くと右の窓に重さ（JS ヒープ・最後の足跡の間隔）', has: ['JS ヒープ', '最後の足跡の間隔'] } },
         { shot: 'memory' },
         { reload: true, means: 'ふつうに読み込み直す（pagehide が閉じた印を書く）' },
         check('ふつうに閉じたあとは、知らせは二度と出ない', async (page) => {

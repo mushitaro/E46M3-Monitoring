@@ -16,6 +16,7 @@ export function useLinkHub(input: Omit<HubState, 'icons' | 't'>) {
             hub_busy: t.hub_reading,
             hub_connected: t.hub_connected,
             mode_practice: t.mode_practice,
+            hub_vehicleOff: t.hub_vehicleOff,
         },
         icons: { plug: PlugZap, loader: Loader2, idle: CircleDot },
     });

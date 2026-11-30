@@ -39,6 +39,8 @@ export interface HubStrings {
     hub_busy: string;
     hub_connected: string;
     mode_practice: string;
+    /** Under CONNECT on a car: the state, 「VEHICLE · 切断」 (canvas N6). */
+    hub_vehicleOff?: string;
 }
 
 /** The glyphs, injected rather than imported, so a node test needs no icons. */
@@ -72,7 +74,7 @@ export function hubConfigFor(s: HubState): HubConfig {
             // choose before there is anything to choose between.
             tone: s.practiceArmed ? 'ready' : 'idle',
             onClick: () => s.connect(s.practiceArmed ? 'practice' : 'vehicle'),
-            notice: s.practiceArmed ? s.t.mode_practice : undefined,
+            notice: s.practiceArmed ? s.t.mode_practice : s.t.hub_vehicleOff,
         };
     }
 

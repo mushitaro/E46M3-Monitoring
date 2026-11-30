@@ -4,12 +4,10 @@ import { always, check, screenText } from './_ij.mjs';
 const YEARS_20 = 20 * 365 * 86_400_000;
 const HOUR = 3_600_000;
 
-/** The DATALOG screen's effective rate (実効レート), Hz. */
+/** The DATALOG screen's rate per second (design v20, canvas M4: 「1 秒あたり n 回」; was 実効レート n Hz). */
 const screenRate = async (page) => {
-    const lines = (await screenText(page)).split('\n').map((l) => l.trim());
-    const i = lines.indexOf('実効レート');
-    const v = i >= 0 ? lines.slice(i + 1, i + 3).map((l) => /^([\d.]+)\s*Hz$/.exec(l)).find(Boolean) : null;
-    return v ? Number(v[1]) : null;
+    const m = /1 秒あたり ([\d.]+) 回/.exec(await screenText(page));
+    return m ? Number(m[1]) : null;
 };
 
 /** The recording's trace, its time steps checked: never back, never a hole. */

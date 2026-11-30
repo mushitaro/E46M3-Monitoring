@@ -94,6 +94,32 @@ await new Promise((r) => server.listen(PORT, '127.0.0.1', r));
 const base = `http://localhost:${PORT}/`;
 
 mkdirSync(join(reportAt, 'shots'), { recursive: true });
+
+/**
+ * The text of each region as a person reads it, line by line (header, MAIN, MULTI, HUB), into the report's text/, so
+ * the design's element table can be held against the board's own text (design scenarios, 2026-11-30).
+ */
+async function dumpText(page, name) {
+    const parts = await page.evaluate(() =>
+        [['ヘッダ', 'header'], ['MAIN', '#narrow-list'], ['MULTI', '#narrow-visu'], ['HUB', '[data-region="hub"]']].map(([label, sel]) => {
+            const el = document.querySelector(sel);
+            if (!el) return `=== ${label}\n(無い)`;
+            // A <select> reads as its chosen option, as a person sees it, not as its whole list.
+            const marks = [...el.querySelectorAll('select')].map((s) => {
+                const m = document.createElement('span');
+                m.textContent = `${s.selectedOptions[0]?.textContent ?? ''} ▾`;
+                s.after(m);
+                s.style.display = 'none';
+                return [s, m];
+            });
+            const text = el.innerText.replace(/\n{2,}/g, '\n').trim();
+            for (const [s, m] of marks) { m.remove(); s.style.display = ''; }
+            return `=== ${label}\n${text}`;
+        }),
+    );
+    mkdirSync(join(reportAt, 'text'), { recursive: true });
+    writeFileSync(join(reportAt, 'text', `${name}.txt`), parts.join('\n') + '\n');
+}
 const browser = await chromium.launch();
 const results = [];
 
@@ -104,7 +130,7 @@ const short = (v) => {
 
 for (const file of files) {
     const scenario = (await import(pathToFileURL(join(ROOT, 'scenarios', DIR, file)).href)).default;
-    const ctx = await browser.newContext({ viewport: scenario.viewport ?? { width: 1280, height: 800 }, locale: 'ja-JP' });
+    const ctx = await browser.newContext({ viewport: scenario.viewport ?? { width: 1280, height: 800 }, locale: scenario.locale ?? 'ja-JP' });
     const page = await ctx.newPage();
     const errors = [];
     page.on('pageerror', (e) => errors.push(String(e)));
@@ -121,7 +147,8 @@ for (const file of files) {
     // The first-run notice: agreed as an owner would, once.
     const dontShow = page.locator('label:has-text("今後表示しない") input, label:has-text("Don") input');
     if (await dontShow.count()) await dontShow.first().check();
-    const agree = page.locator('button:has-text("同意"), button:has-text("Agree")');
+    // The notice's own button by its whole words: a refusal tag says "Frames do not agree" too.
+    const agree = page.locator('button:has-text("同意して続ける"), button:has-text("Agree & Continue")');
     if (await agree.count()) await agree.first().click();
     await page.evaluate((car) => {
         window.__monitoringE2E.car.reset();
@@ -177,10 +204,14 @@ for (const file of files) {
                 } else {
                     rows.push({ who: '設計', what: `設計 ${step.design}（v20）：絵が無い（${src}）`, ok: null });
                 }
+            } else if (step.dump) {
+                await dumpText(page, `${scenario.id}-${step.dump}`);
+                rows.push({ who: '画面', what: `文字を書き出す ${step.dump}（text/${scenario.id}-${step.dump}.txt）`, ok: null });
             } else if (step.shot) {
                 const name = `${scenario.id}-${step.shot}.png`;
                 await page.screenshot({ path: join(reportAt, 'shots', name) });
                 rows.push({ who: '画面', what: `撮影 ${step.shot}`, shot: `shots/${name}`, ok: null });
+                if (DIR === 'design') await dumpText(page, `${scenario.id}-${step.shot}`);
             } else if (step.reload) {
                 await page.reload();
                 await page.waitForFunction(() => !!window.__monitoringE2E, null, { timeout: 15000 });

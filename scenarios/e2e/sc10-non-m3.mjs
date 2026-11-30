@@ -40,7 +40,8 @@ const scenario = {
                 desc: '画面：エンジンは「MS43」、変速機は「GS20」の名前で出る。MSS54・SMG II の名前は出ない',
                 run: async (page) => {
                     const text = await bodyText(page);
-                    const list = text.slice(text.indexOf('全モジュール'), text.indexOf('VISUALIZATION & CONTROLS'));
+                    // MAIN by its region (design v20 dropped the right bar's words).
+                    const list = text ? await page.locator('#narrow-list').innerText() : '';
                     const why = [];
                     if (!/MS43/.test(list)) why.push('MS43 が無い');
                     if (!/GS20/.test(list)) why.push('GS20 が無い');

@@ -1,6 +1,6 @@
 "use client";
 
-import { memo, useMemo, useState } from "react";
+import { memo, useEffect, useMemo, useState } from "react";
 import {
   MSS54_BLOCKS_BY_SYMBOL,
   MSS54_CHANNELS,
@@ -14,8 +14,8 @@ import {
   DataList,
   DataRow,
   FacetRow,
-  Field,
   LABEL,
+  PLAIN_LABEL,
   ListControls,
   Pane,
   Section,
@@ -33,6 +33,8 @@ import { Awaiting } from "../../views/shared/Awaiting";
 import type { LiveSample, ModuleChannelInfo } from '@tsunagi/monitoring-engine';
 import { channelModules, type DatalogSegment } from '../../lib/datalogRun';
 import { JobRows, type JobRowsProps } from '../../components/JobRows';
+import type { JobRow } from '../../lib/rows';
+import { inBoardOrder, SHOWN_ROWS } from '../../lib/rowOrder';
 
 export interface DatalogInstrument {
   /** The identified non-M DME’s engine speed channel for a capture comparison. */
@@ -76,43 +78,57 @@ export function DatalogView({
   plan = null,
   mss54 = true,
   jobRows,
+  active = false,
 }: {
+  /** The tab is up: with nothing of its own chosen, its first row is (canvas J1 draws the first row chosen). */
+  active?: boolean;
   datalog: Datalog;
   plan?: DatalogPlan | null;
   mss54?: boolean;
   /** The module's reads as rows (lib/rows), the same the assistant reads. */
   jobRows?: JobRowsProps | null;
 }) {
-  const { t } = useLang();
+  const { lang, t } = useLang();
   const look = useLook(datalog);
   const last = datalog.samples[datalog.samples.length - 1];
-  const showGear = !datalog.selected.includes(GEAR_CHANNEL);
+  // Another module than the DME (canvas J1): its 「値を見る」 rows come first, under its name; the DME's
+  // recorder is drawn only while it records (the DME records whichever module is chosen).
+  const recorder = mss54 || datalog.running;
+  const name = jobRows ? (lang === "ja" ? jobRows.profile.name || jobRows.profile.name_en : jobRows.profile.name_en || jobRows.profile.name).split(/\s*[（(]/)[0] : "";
   return (
     <Pane>
-      {/* Readouts, not a bare strip of mono text. This row was the one
-                place in the app that looked like neither a section nor a list. */}
-      <Section title={t.datalog_run} note={datalog.costNotice}>
-        <div className="flex flex-wrap items-baseline gap-x-6 gap-y-2">
-          <Field label={t.samples} value={datalog.samples.length} />
-          <Field
-            label={t.rate}
-            value={datalog.rateHz ? datalog.rateHz.toFixed(1) : "—"}
-            unit={datalog.rateHz ? "Hz" : undefined}
-          />
-          <Field
-            label={t.datalog_elapsed}
-            value={last ? clockOf(last.time) : "—"}
-          />
-        </div>
+      {!mss54 && jobRows && <ModuleReads jobRows={jobRows} datalog={datalog} title={`${name} · ${t.rows_title.datalog}`} active={active} />}
+      {recorder && (
+      <>
+      {/* 「記録」 and at its right 「記録中 · 0:06」, then one line of how many and how fast (canvas M4). The
+          cost per sample and the gear's block are not on the screen: the hub says what the recording costs. */}
+      <Section
+        title={
+          <>
+            {/* A head unit's width: 「DATALOG · 記録」 and how many channels at the right (canvas N2). */}
+            <span className="min-[900px]:hidden">{t.tab_datalog} · </span>
+            {t.datalog_run}
+          </>
+        }
+        actions={
+          <>
+            {last && (
+              <span className="font-mono text-[11px] normal-case tabular-nums text-slate-400" data-datalog-head="">
+                {datalog.running ? t.datalog_recordingAt(clockOf(last.time)) : clockOf(last.time)}
+              </span>
+            )}
+            <span className="font-mono text-[11px] normal-case tabular-nums text-slate-500 min-[900px]:hidden" data-narrow-head="">
+              {t.datalog_channelsN(datalog.selected.length)}
+            </span>
+          </>
+        }
+      >
         {/* Per second, and over how many modules: each module more is asked in turn on the same K-line
             (audit M9). Kept as a line even before a recording, so nothing below it moves. */}
-        <p className="mt-1 text-[11px] text-slate-500" data-datalog-rate="">
+        <p className="text-[11px] text-slate-500" data-datalog-rate="">
+          {t.samples} <span className="font-mono tabular-nums text-slate-300">{datalog.samples.length}</span>
+          {" · "}
           {t.datalog_rate(datalog.rateHz ? datalog.rateHz.toFixed(1) : "—", channelModules(datalog.selected))}
-        </p>
-        {/* Reserved: the gear line and the export note keep their height
-                    whether or not they have anything to say. */}
-        <p className="mt-2 min-h-[16px] truncate text-[11px] leading-relaxed text-slate-500">
-          {mss54 && showGear ? t.datalog_gearNote : ""}
         </p>
         {/* The export describes the RUN. Once the selection has moved on
                     from it, say so — otherwise the file and the list above
@@ -124,10 +140,22 @@ export function DatalogView({
         </p>
       </Section>
 
-      {datalog.segments.length > 1 && <Segments datalog={datalog} />}
+      {/* The recording's cuts (canvas M4: 「区切り」), from its start. */}
+      {datalog.segments.length > 1 ? (
+        <Segments datalog={datalog} />
+      ) : datalog.segments.length === 1 ? (
+        // One stretch: its start only. The rates per stretch are worked out once there are two, so a
+        // recording does not go through every sample twice a second for one line (design D10's weight).
+        <Section title={t.datalog_segments} count={1}>
+          <p className="px-2 py-2 text-xs">
+            <span className="mr-3 font-mono text-[11px] tabular-nums text-slate-500">{clockOf(datalog.segments[0].from)}</span>
+            <span className="text-slate-200">{t.datalog_segmentWhy.start}</span>
+          </p>
+        </Section>
+      ) : null}
       {plan && <PlanSteps plan={plan} datalog={datalog} />}
 
-      <Section title={t.channels} count={datalog.selected.length}>
+      <Section title={t.channels_now} count={datalog.selected.length}>
         <DataList>
           {datalog.selected.map((id) => {
             const ch = MSS54_CHANNELS.get(id);
@@ -145,9 +173,6 @@ export function DatalogView({
                   ch?.field.symbol ??
                   (other ? `${other.module} · ${other.result}` : id)
                 }
-                // The block is part of the channel's identity, so
-                // it is shown where the identity is shown.
-                code={ch ? String(ch.block.selection) : undefined}
                 trailing={
                   <span className="shrink-0 font-mono text-xs tabular-nums text-slate-200">
                     {formatValue(v, l.unit)}
@@ -169,14 +194,22 @@ export function DatalogView({
         </DataList>
       </Section>
 
-      {mss54 && <ChannelPicker
-        selected={datalog.selected}
-        onToggle={datalog.toggle}
-      />}
+      {/* The channels to choose from, folded (canvas M4: 「▸ チャンネルを選ぶ（213）」). */}
+      {mss54 && (
+        <details className="border-t border-slate-800/60" data-channel-picker="">
+          <summary className={`cursor-pointer select-none py-1.5 ${PLAIN_LABEL} text-slate-500`}>
+            {t.channels_pick}
+            <span className="font-mono text-slate-600">（{MSS54_CHANNELS.size}）</span>
+          </summary>
+          <ChannelPicker selected={datalog.selected} onToggle={datalog.toggle} />
+        </details>
+      )}
+      </>
+      )}
       {datalog.moduleInfos.length > 0 && <OtherModules datalog={datalog} />}
       {/* The module's reads, one row a job (lib/surface): READ reads it now, while moving too where the
           gate says so. Recording keeps choosing results as channels above (module:JOB:RESULT). */}
-      {jobRows && <JobRows tab="datalog" {...jobRows} />}
+      {mss54 && jobRows && <JobRows tab="datalog" {...jobRows} />}
     </Pane>
   );
 }
@@ -270,6 +303,76 @@ export function PlanSteps({ plan, datalog }: { plan: DatalogPlan; datalog: PlanR
   );
 }
 
+/** The channels a job of the module records into the run (module:JOB:RESULT), from the module's own reads. */
+export function jobChannels(datalog: Pick<Datalog, "moduleInfos">, moduleId: string, job: string): ChannelId[] {
+  const head = `${moduleId}:${job}:`;
+  return datalog.moduleInfos.filter((i) => i.channel.startsWith(head)).map((i) => i.channel as ChannelId);
+}
+
+/** Whether the job's values are in the recording (all of them), and putting them in or taking them out. */
+export function jobRecorded(datalog: Pick<Datalog, "selected">, channels: readonly ChannelId[]): boolean {
+  return channels.length > 0 && channels.every((c) => datalog.selected.includes(c));
+}
+export function setJobRecorded(datalog: Pick<Datalog, "selected" | "toggle">, channels: readonly ChannelId[], on: boolean) {
+  // One channel at a time: the selection is read as of now each time (useDatalog's selectedRef).
+  for (const c of channels) if (datalog.selected.includes(c) !== on) datalog.toggle(c, on);
+}
+
+/**
+ * Another module's 「値を見る」 (canvas J1): its reads in the board's order, the first eight open and the rest
+ * under 「… ほか n（…）」, each with 「記録」 — its values into the recording, beside the DME's — and READ.
+ */
+function ModuleReads({ jobRows, datalog, title, active }: { jobRows: JobRowsProps; datalog: Datalog; title: string; active: boolean }) {
+  const { lang, t } = useLang();
+  const moduleId = jobRows.profile.id;
+  const rows = inBoardOrder("datalog", moduleId, jobRows.rows);
+  const shownN = SHOWN_ROWS.datalog;
+  const rest = jobRows.filter.trim() ? [] : rows.slice(shownN);
+  const chosenHere = rows.some((r) => r.job === jobRows.selectedId);
+  const firstJob = rows[0]?.job ?? null;
+  const { onSelect } = jobRows;
+  useEffect(() => {
+    if (active && firstJob && !chosenHere) onSelect(firstJob);
+  }, [active, firstJob, chosenHere, onSelect]);
+  const mark = (r: JobRow) => {
+    const channels = jobChannels(datalog, moduleId, r.job);
+    if (channels.length === 0) return null;
+    const on = jobRecorded(datalog, channels);
+    return (
+      <label className="flex shrink-0 cursor-pointer items-center gap-1 text-[11px] text-slate-400" data-record-mark={r.job}>
+        <input
+          type="checkbox"
+          className="size-3 accent-blue-500"
+          checked={on}
+          disabled={datalog.running}
+          onChange={(e) => setJobRecorded(datalog, channels, e.target.checked)}
+        />
+        {t.datalog_recordMark}
+      </label>
+    );
+  };
+  return (
+    <JobRows
+      tab="datalog"
+      {...jobRows}
+      rows={rows}
+      title={title}
+      extra={mark}
+      folds={
+        rest.length
+          ? [
+              {
+                key: "more",
+                rows: rest,
+                summary: (_first, n) => t.datalog_moreReads(n, rest.map((r) => (lang === "en" ? r.name.en : r.name.ja)).join("・")),
+              },
+            ]
+          : []
+      }
+    />
+  );
+}
+
 /** The engine speed in a sample, from whichever block read it. */
 function rpmOf(values: Partial<Record<string, number | null>>, channels: readonly string[]): number | null {
   for (const c of channels) {
@@ -279,11 +382,37 @@ function rpmOf(values: Partial<Record<string, number | null>>, channels: readonl
   return null;
 }
 
+/** How many samples came by `to`, or before `to` when `before` (the samples are in time order). */
+function countUpTo(samples: readonly { time: number }[], to: number, before = false): number {
+  let lo = 0;
+  let hi = samples.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1;
+    if (before ? samples[mid].time < to : samples[mid].time <= to) lo = mid + 1;
+    else hi = mid;
+  }
+  return lo;
+}
+
+/**
+ * Drawn again only when what it draws changed: the stretches, or a sample arrived inside the last one.
+ * A recording adds a sample twice a second, and each one redrew every stretch from every sample
+ * (design D10's weight).
+ */
+const Compare = memo(CompareGraphs, (a, b) => {
+  if (a.datalog.recorded !== b.datalog.recorded || a.datalog.engineRpm !== b.datalog.engineRpm) return false;
+  if (a.datalog.moduleInfo !== b.datalog.moduleInfo || a.datalog.samples[0] !== b.datalog.samples[0]) return false;
+  if (a.windows.length !== b.windows.length) return false;
+  if (a.windows.some((w, i) => w.from !== b.windows[i].from || w.to !== b.windows[i].to)) return false;
+  const to = a.windows[a.windows.length - 1]?.to ?? -Infinity;
+  return countUpTo(a.datalog.samples, to) === countUpTo(b.datalog.samples, to);
+});
+
 /**
  * Two stretches the plan's capture marked, overlaid against engine speed: the first and the last,
  * so a repeat of the same pull can be laid on the one before (SC13: 「1 回目と比べて」).
  */
-function Compare({
+function CompareGraphs({
   datalog,
   windows,
   look,
@@ -296,7 +425,7 @@ function Compare({
   const panels = useMemo(() => {
     // The quantities both stretches carry, engine speed and the gear aside, grouped as the graphs are.
     const inWindow = windows.map((w) =>
-      datalog.samples.filter((s) => s.time >= w.from && s.time <= w.to),
+      datalog.samples.slice(countUpTo(datalog.samples, w.from, true), countUpTo(datalog.samples, w.to)),
     );
     const rpmChannels = datalog.engineRpm ? [datalog.engineRpm] : sameQuantity("3:n");
     const common = datalog.recorded.filter(

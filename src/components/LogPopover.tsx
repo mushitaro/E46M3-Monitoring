@@ -8,6 +8,7 @@ import type { CommsLogLine } from '../hooks/useDs2Link';
 import { useLang } from '../lib/i18n';
 import { useAiLog } from '../lib/aiLog';
 import { LOG_FILTERS, filterCounts, filterLog, foldHex, mergeLog, type LogFilter, type LogKind, type LogLine } from '../lib/logView';
+import { logWords } from '../lib/logWords';
 
 /**
  * The comms log as an on-demand popover, not a tab.
@@ -43,15 +44,21 @@ import { LOG_FILTERS, filterCounts, filterLog, foldHex, mergeLog, type LogFilter
 export function LogPopover({
     log,
     pinned = null,
+    pinnedAfter = null,
     onExport,
     openUp = false,
+    nameOf,
 }: {
+    /** A module's short name by its id, for the lines' words (smg2 → SMG II). */
+    nameOf?: (id: string) => string | null;
     log: CommsLogLine[];
     /**
      * A line held above the log, the first row: a page before this one died without closing (落ちた
      * 記録, lib/crashRecord). It is not a line of this page's comms, so it is not counted with them.
      */
     pinned?: string | null;
+    /** Under it, the app's own line that this page opened again and what was kept. */
+    pinnedAfter?: string | null;
     onExport: () => void;
     /**
      * Not used: the log has no clear any more (audit U6, canvas N4). Kept in the props for a host
@@ -61,7 +68,7 @@ export function LogPopover({
     /** The footer's instance below 900px. */
     openUp?: boolean;
 }) {
-    const { t } = useLang();
+    const { lang, t } = useLang();
     const [open, setOpen] = useState(false);
     const [filter, setFilter] = useState<LogFilter>('all');
     const bodyRef = useRef<HTMLDivElement>(null);
@@ -69,6 +76,15 @@ export function LogPopover({
     // The link's lines and the assistant's, one column by time (lib/logView; canvas N4).
     const all = useMemo(() => mergeLog(log, ai), [log, ai]);
     const shown = useMemo(() => filterLog(all, filter), [all, filter]);
+    // Each line in the reader's words, with the module's name (lib/logWords; canvas N4). The bytes are
+    // folded first, and open from the line as the link wrote them.
+    const words = useMemo(() => {
+        // Only while the log is open: closed, nothing reads them, and the link writes a line a frame.
+        if (!open) return new Map<LogLine, string>();
+        const folded = all.map((l) => ({ ...l, text: foldHex(l.text, t.log_bytes).text }));
+        const said = logWords(folded, lang, nameOf ?? (() => null));
+        return new Map(all.map((l, i) => [l, said[i]]));
+    }, [open, all, lang, nameOf, t]);
     const counts = useMemo(() => filterCounts(all), [all]);
 
     // Follow the tail while open. A log you have to scroll to see the newest
@@ -92,10 +108,21 @@ export function LogPopover({
     // page died is what #17 is read from (audit U6, canvas N4). It ends with the page, as it always did.
     const panel = (place: string) => (
         <div data-log-panel className={`${place} z-50 flex flex-col rounded-lg border border-slate-700 bg-slate-900 shadow-xl duration-200 animate-in fade-in zoom-in-95`}>
+            {/* The head: ">_ ログ", the four filters (each with how many lines it would show), export and close,
+                on one row (canvas N4). */}
             <div className="flex h-[44px] shrink-0 items-center gap-3 border-b border-slate-800 px-4">
-                <span className={`${LABEL} text-slate-400`}>{t.tab_log}</span>
-                <span className="font-mono text-[10px] text-slate-600">{all.length}</span>
-                <span className="ml-auto flex items-center gap-4">
+                <span className={`flex shrink-0 items-center gap-1.5 ${LABEL} text-slate-300`}>
+                    <Terminal className="size-3.5" aria-hidden="true" />
+                    {t.log_title}
+                </span>
+                <span className="flex min-w-0 items-center gap-1 overflow-x-auto" role="group" aria-label={t.tab_log}>
+                    {LOG_FILTERS.map((f) => (
+                        <Chip key={f} active={filter === f} count={counts[f]} onClick={() => setFilter(f)}>
+                            {t.log_filter[f]}
+                        </Chip>
+                    ))}
+                </span>
+                <span className="ml-auto flex shrink-0 items-center gap-4">
                     <button
                         type="button"
                         onClick={onExport}
@@ -117,26 +144,27 @@ export function LogPopover({
                     </button>
                 </span>
             </div>
-            {/* すべて・AI・エラー・送受, each with how many lines it would show. */}
-            <div className="flex shrink-0 items-center gap-1 overflow-x-auto border-b border-slate-800 px-3 py-1.5" role="group" aria-label={t.tab_log}>
-                {LOG_FILTERS.map((f) => (
-                    <Chip key={f} active={filter === f} count={counts[f]} onClick={() => setFilter(f)}>
-                        {t.log_filter[f]}
-                    </Chip>
-                ))}
-            </div>
 
             <div ref={bodyRef} className="min-h-0 flex-1 overflow-auto px-4 py-3 font-mono text-[11px] leading-relaxed">
                 {pinned && (
-                    <p data-crash-record className="mb-1 flex gap-2 whitespace-pre-wrap text-amber-400">
-                        <span className={`w-12 shrink-0 ${LABEL}`}>{t.log_crashed}</span>
-                        <span className="min-w-0">{pinned}</span>
-                    </p>
+                    <>
+                        <p data-crash-record className="mb-1 flex gap-2 whitespace-pre-wrap text-amber-400">
+                            <span className={`w-12 shrink-0 ${LABEL}`}>{t.log_crashed}</span>
+                            <span className="min-w-0">{pinned}</span>
+                        </p>
+                        {/* And this page opened again, the record kept (canvas N5: 「開き直した · 記録は … まで残っている」). */}
+                        {pinnedAfter && (
+                            <p data-reopened className="mb-1 flex gap-2 whitespace-pre-wrap text-slate-400">
+                                <span className={`w-12 shrink-0 ${LABEL}`}>{t.log_kind.info}</span>
+                                <span className="min-w-0">{pinnedAfter}</span>
+                            </p>
+                        )}
+                    </>
                 )}
                 {shown.length === 0 ? (
                     <p className="text-slate-600">{all.length === 0 ? '—' : t.log_noneFiltered}</p>
                 ) : (
-                    shown.map((l, i) => <Line key={`${l.t}:${i}`} line={l} />)
+                    shown.map((l, i) => <Line key={`${l.t}:${i}`} line={l} words={words.get(l)} />)
                 )}
             </div>
         </div>
@@ -154,7 +182,14 @@ export function LogPopover({
                     open ? 'bg-slate-800 text-blue-400' : 'hover:bg-slate-800'
                 }`}
             >
-                <Terminal className="size-4" />
+                {openUp ? (
+                    <Terminal className="size-4" />
+                ) : (
+                    // The right column's bar: ">_ AI" (canvas v20, every board) — the log holds the assistant's acts too.
+                    <span className="font-mono text-[11px] font-bold tracking-wider">
+                        &gt;_ <span className="text-blue-400">AI</span>
+                    </span>
+                )}
                 {/* A count, not a dot: "3 errors" is actionable, a dot is not. A ///M badge: square-ish, not a pill. */}
                 {errors > 0 && (
                     <span className="absolute right-0 top-0 min-w-3 rounded-sm bg-red-500 px-1 text-center font-mono text-[10px] leading-3 text-red-100">
@@ -170,12 +205,12 @@ export function LogPopover({
                         {panel('fixed inset-x-3 bottom-[60px] h-[min(calc(100svh-72px),420px)]')}
                     </Portal>
                 ) : (
-                    <>
-                        <Portal>
-                            <div className="fixed inset-0 z-40" onClick={() => setOpen(false)} />
-                        </Portal>
-                        {panel('absolute right-0 top-10 h-[420px] w-[min(560px,90vw)]')}
-                    </>
+                    // From the right column's bar, hung at the right under the bars and over both columns (canvas
+                    // N4). Portalled with its catcher: the column scrolls, and an absolute panel in it would be cut.
+                    <Portal>
+                        <div className="fixed inset-0 z-40" onClick={() => setOpen(false)} />
+                        {panel('fixed right-5 top-[92px] h-[420px] w-[min(620px,90vw)]')}
+                    </Portal>
                 ))}
         </div>
     );
@@ -185,9 +220,11 @@ export function LogPopover({
  * One line: its time, what kind it is in the reader's words, and what it says with the bytes folded
  * (lib/logView `foldHex`). A line that carried bytes opens to show them as the link wrote them.
  */
-function Line({ line }: { line: LogLine }) {
+function Line({ line, words }: { line: LogLine; words?: string }) {
     const { t } = useLang();
-    const { text, raw } = foldHex(line.text, t.log_bytes);
+    const folded = foldHex(line.text, t.log_bytes);
+    const raw = folded.raw;
+    const text = words ?? folded.text;
     const head = (
         <>
             <span className="shrink-0 text-slate-600">{new Date(line.t).toLocaleTimeString(undefined, { hour12: false })}</span>
@@ -247,6 +284,7 @@ const LINE: Record<LogKind, string> = {
     rx: 'text-slate-300',
     info: 'text-slate-500',
     ai: 'text-indigo-300',
+    refused: 'text-red-400',
 };
 
 /** Its kind's tag, a step quieter than its words. */
@@ -257,4 +295,5 @@ const TAG: Record<LogKind, string> = {
     rx: 'text-slate-400',
     info: 'text-slate-600',
     ai: 'text-indigo-400',
+    refused: 'text-red-400',
 };

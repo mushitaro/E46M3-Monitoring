@@ -20,10 +20,12 @@ describe('the assistant’s lines in >_ (canvas N4)', () => {
         expect(text).toEqual([
             'monitoring_faults (smg2)',
             'monitoring_actuate (dsc_mk60, RPA_RESET) — not started [S1]: The car is moving.',
+            // The gate's refusal also stands on a line of its own, by its stop (canvas N4: 「断り S1 …」).
+            'S1 The car is moving. · not sent',
             'monitoring_module (xyz) — refused: There is no module xyz.',
         ]);
         expect(text.join('\n')).not.toContain('WBS');
-        expect(aiLines().every((l) => l.kind === 'ai')).toBe(true);
+        expect(aiLines().map((l) => l.kind)).toEqual(['ai', 'ai', 'refused', 'ai']);
     });
 
     it('counts the same call again straight after, rather than writing it twice', () => {

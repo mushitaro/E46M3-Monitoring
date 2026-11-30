@@ -112,7 +112,9 @@ export function Hub({ config }: { config: HubConfig }) {
                     disabled ? 'text-slate-500' : FACE[tone]
                 }`}
             >
-                <Icon className={`${HUB_ICON} stroke-[1.5] ${spin ? 'animate-spin' : ''}`} />
+                {/* The ring says its verb only (canvas v20, every board). The icon is drawn only while it spins:
+                    a busy hub that showed no motion would read as stuck. */}
+                {spin && <Icon className={`${HUB_ICON} animate-spin stroke-[1.5]`} />}
                 <span className={HUB_LABEL}>{label}</span>
             </button>
         </div>

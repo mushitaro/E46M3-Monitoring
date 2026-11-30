@@ -1,5 +1,5 @@
 'use client';
-import { DataList, DataRow, Section, humanName } from '../../components/ui';
+import { DataList, DataRow, MultiTitle, Section, humanName } from '../../components/ui';
 import { useLang } from '../../lib/i18n';
 
 interface SeriesRow {
@@ -16,7 +16,9 @@ export function StartupSeries({ current, rows, open }: { current: string | null;
     if (!current || !rows.length) return <p className="text-xs text-slate-600">{t.series_none}</p>;
     return (
         <div className="h-full overflow-y-auto">
-            <Section title={t.series} count={rows.length} info={t.series_info}>
+            {/* The window's own head, as every MULTI says it (canvas P1: 「セッションの系列 · MULTI」). */}
+            <MultiTitle>{t.series_title}</MultiTitle>
+            <Section title={t.series_count} count={rows.length} info={t.series_info}>
                 <DataList>
                     {rows.map(({ id, started, runs, versions }) => {
                         return (

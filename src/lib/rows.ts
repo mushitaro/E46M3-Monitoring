@@ -20,6 +20,7 @@ import {
     nameStatus,
     mayActuate,
     mayRun,
+    natureOf,
     RUN_BLOCK_STOP,
     telegramOfAgreed,
     type CatalogJob,
@@ -33,7 +34,8 @@ import {
     type TelegramTable,
 } from '@tsunagi/monitoring-engine';
 import { JOB_TABS, HIDDEN, placeOf, type Hidden, type JobTab, type RowPart } from './surface';
-import type { ActuatorItem } from './actuatorItems';
+import { tailOf, type ActuatorItem } from './actuatorItems';
+import { inBoardOrder } from './rowOrder';
 
 /**
  * What a row says about sending it now:
@@ -60,6 +62,8 @@ export interface JobRow {
      * it. The row is `job:key` on the screen and in the status; the job is still the SGBD's.
      */
     item?: { key: string; args: readonly string[]; featured: boolean; values: number };
+    /** On ADAPTATION: a clear of what was learnt, drawn under 「学習値のリセット」 first (canvas M5). */
+    reset?: true;
 }
 
 /** A row's own name: its job, or its job and item (`STEUERN_STELLGLIED:HYDROPUMPE/AKTIV`). */
@@ -143,6 +147,7 @@ export function rowsOf(input: RowsInput): ModuleRows {
             words: nameStatus(job),
             ...whenOf(v),
             risk: job.risk,
+            ...(place.tab === 'adaptation' && isReset(profile.id, job) ? { reset: true as const } : {}),
         });
     }
     return { module: profile.id, rows, hidden };
@@ -169,7 +174,34 @@ export function rowsOn(all: ModuleRows | null, tab: JobTab, filter = ''): JobRow
     const rows = all.rows.filter((r) => r.tab === tab && matchesFilter(r, filter));
     // SERVICE: the steps, then the memory reads, folded under them (canvas M6) — the screen's order.
     if (tab === 'service') return [...rows.filter((r) => !isRead(r)), ...rows.filter(isRead)];
+    // The boards' orders, so that the status lists the rows as the tab draws them (T7).
+    if (tab === 'adaptation') return [...rows.filter((r) => r.reset), ...inBoardOrder(tab, all.module, rows.filter((r) => !r.reset))];
+    if (tab === 'actuator') {
+        const { first, rest, last } = actuatorGroups(all.module, rows);
+        return [...first, ...rest, ...last];
+    }
+    if (tab === 'datalog') return inBoardOrder(tab, all.module, rows);
     return rows;
+}
+
+/**
+ * A clear of what was learnt: by its nature, or by its name (「…_LOESCHEN」, ADAPT_LOESCHEN). ADAPTATION
+ * draws these first, under their own heading (canvas M5).
+ */
+const isReset = (moduleId: string, job: CatalogJob) => natureOf(moduleId, job) === 'c_clear' || /LOESCHEN/.test(job.id);
+
+/**
+ * ACTUATOR's order (canvas M7): the design's own items open, the rest folded, then the jobs drawn by
+ * themselves after the fold (the SMG II's TESTPRG_STOP). Without the design's items, the rows that are
+ * not items come first.
+ */
+export function actuatorGroups(moduleId: string, rows: readonly JobRow[]): { first: JobRow[]; rest: JobRow[]; last: JobRow[] } {
+    const tail = tailOf(moduleId);
+    const last = rows.filter((r) => !r.item && tail.includes(r.job));
+    const featured = rows.filter((r) => r.item?.featured);
+    const first = (featured.length > 0 ? featured : rows.filter((r) => !r.item)).filter((r) => !last.includes(r));
+    const rest = rows.filter((r) => !first.includes(r) && !last.includes(r));
+    return { first, rest, last };
 }
 
 /** On SERVICE a read is one of the module's memory (lib/surface). */

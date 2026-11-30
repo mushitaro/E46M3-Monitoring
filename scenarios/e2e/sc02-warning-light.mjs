@@ -163,7 +163,7 @@ const scenario = {
                     const d = page.locator('[role=dialog]').first();
                     const text = (await d.count()) ? await d.innerText() : '';
                     await page.keyboard.press('Escape');
-                    const cancel = page.locator('[role=dialog] button:has-text("キャンセル")');
+                    const cancel = page.locator('[role=dialog] button:has-text("Cancel")');
                     if (await cancel.count()) await cancel.first().click();
                     return /走行中|停車/.test(text) ? true : `ダイアログに走行中の言葉が無い：${text.replace(/\n/g, ' ').slice(0, 160)}`;
                 },

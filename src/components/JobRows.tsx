@@ -11,7 +11,7 @@
  * offers only the sets its own SGBD code and EdiabasLib build alike (lib/agreedChoices).
  */
 import { useEffect, useMemo, useState } from 'react';
-import { humanName, type EcuProfile } from '@tsunagi/monitoring-engine';
+import { humanName, jobReturnsVin, type EcuProfile } from '@tsunagi/monitoring-engine';
 import { useLang } from '../lib/i18n';
 import { loadChoices, type AgreedChoice } from '../lib/agreedChoices';
 import type { JobRow } from '../lib/rows';
@@ -23,6 +23,13 @@ import { ReasonTag } from '../views/shared/RunReason';
 export interface RowValue {
     text: string;
     at: number;
+}
+
+/** Every value a row last read, for MULTI (canvas J1, G), and whether the car was moving then. */
+export interface RowResult {
+    values: ReadonlyArray<{ name: string; value: number | string; unit: string | null }>;
+    at: number;
+    moving: boolean;
 }
 
 /** What a tab hands its JobRows: everything but which tab it is (page.tsx `rowProps`). */
@@ -41,7 +48,27 @@ export function JobRows({
     busy = false,
     title,
     folds = [],
+    below,
+    noRisk = false,
+    extra,
+    note,
+    info,
+    refusedNow = null,
 }: {
+    /**
+     * The job a press just refused (the link's not-sent). Its row shows why (canvas G). Before a press, a
+     * row only the moment holds back (the car moves, S1) shows what it needs, 停車中, and the HUB's line
+     * says the moment (canvas N2). The status's rows keep the gate's answer as it is.
+     */
+    refusedNow?: string | null;
+    /** The explanation behind the head's ⓘ (tsunagi-m-ux §17: never a line on the main screen). */
+    info?: React.ReactNode;
+    /** The head's count in place of this list's own (ADAPTATION: the tab's, over its two lists; T7). */
+    note?: string;
+    /** No weight tag on the rows (canvas G: ADAPTATION's rows carry none). */
+    noRisk?: boolean;
+    /** Something beside a row's press (canvas J1: 「記録」, the row into the recording). */
+    extra?: (row: JobRow) => React.ReactNode;
     tab: JobTab;
     profile: EcuProfile;
     /** This tab's rows under the filter (lib/rows `rowsOn`). */
@@ -62,8 +89,12 @@ export function JobRows({
      * that names it.
      */
     folds?: ReadonlyArray<{ key: string; rows: readonly JobRow[]; summary: (first: string, n: number) => React.ReactNode }>;
+    /** Lines under the chosen row (canvas G: 「このジョブは舵角センサ（0x57）にも送ります」). */
+    below?: (row: JobRow) => React.ReactNode;
 }) {
     const { lang, t } = useLang();
+    // The module by its short name, as the narrow head says it (canvas N2: 「SERVICE · SMG II」).
+    const shortName = (lang === 'ja' ? profile.name || profile.name_en : profile.name_en || profile.name).split(/\s*[（(]/)[0];
     const [choices, setChoices] = useState<ReadonlyMap<string, AgreedChoice[]>>(new Map());
     const [chosen, setChosen] = useState<ReadonlyMap<string, number>>(new Map());
 
@@ -88,12 +119,17 @@ export function JobRows({
     }, [pickKey, profile.id, profile.address, profile.jobs]);
 
     const when = (r: JobRow) =>
-        r.when === 'refused' && r.reason ? (
+        r.when === 'refused' && r.reason === 'run_block_moving' && r.job !== refusedNow ? (
+            <span className={`${LABEL} text-slate-500`}>{t.row_when.parked}</span>
+        ) : r.when === 'refused' && r.reason ? (
             <ReasonTag reason={r.reason} />
         ) : (
             <span className={`${LABEL} ${r.when === 'moving' ? 'text-blue-400' : 'text-slate-500'}`}>{t.row_when[r.when as 'moving' | 'parked' | 'choose']}</span>
         );
     const risk = (r: JobRow) => (r.risk === 'high' ? <Pill tone="danger">{t.risk_label.high}</Pill> : r.risk === 'medium' ? <Pill tone="caution">{t.risk_label.medium}</Pill> : null);
+
+    // Rows that read a VIN: the screen shows its last 7 only, and the bytes go nowhere else (session.ts's vinJob).
+    const vinJobs = useMemo(() => new Set(profile.jobs.filter((j) => jobReturnsVin(j)).map((j) => j.id)), [profile.jobs]);
 
     const inFold = new Map<string, string>();
     for (const f of folds) for (const r of f.rows) if (!inFold.has(r.job)) inFold.set(r.job, f.key);
@@ -108,9 +144,11 @@ export function JobRows({
             name,
             selected: r.job === selectedId,
             onSelect: () => onSelect(r.job),
-            leading: risk(r),
+            leading: noRisk ? null : risk(r),
             when: when(r),
             nameTag: t.name_tag[r.words],
+            flag: vinJobs.has(r.job) ? t.row_vinOnly : undefined,
+            below: r.job === selectedId && below ? (below(r) ?? undefined) : undefined,
         };
         const go = r.when === 'moving' || r.when === 'parked';
         if (r.part === 'pick') {
@@ -152,7 +190,21 @@ export function JobRows({
             );
         }
         if (r.part === 'value') {
-            return <ValueRow key={r.job} {...base} value={shown} action={<TextButton disabled={busy || !go} onClick={() => onRun(r.job)}>{t.hub_read}</TextButton>} />;
+            return (
+                <ValueRow
+                    key={r.job}
+                    {...base}
+                    value={shown}
+                    action={
+                        <>
+                            {extra?.(r)}
+                            <TextButton disabled={busy || !go} onClick={() => onRun(r.job)}>
+                                {t.hub_read}
+                            </TextButton>
+                        </>
+                    }
+                />
+            );
         }
         if (r.part === 'output') {
             return <OutputRow key={r.job} {...base} action={<TextButton disabled={busy || !go} onClick={() => onRun(r.job)}>{t.op_run}</TextButton>} />;
@@ -172,7 +224,20 @@ export function JobRows({
     };
 
     return (
-        <Section title={title ?? t.rows_title[tab]} note={t.rows_count(rows.length, total)}>
+        <Section
+            title={
+                <>
+                    <span className="max-[899px]:hidden">{title ?? t.rows_title[tab]}</span>
+                    {/* A head unit's width: 「ADAPTATION · DSC MK60」 and the count at the right (canvas N2). */}
+                    <span className="min-[900px]:hidden" data-narrow-head>
+                        {tab.toUpperCase()} · {shortName}
+                    </span>
+                </>
+            }
+            actions={<span className="font-mono text-[11px] tabular-nums text-slate-600 min-[900px]:hidden">{rows.length}</span>}
+            note={<span className="max-[899px]:hidden">{note ?? t.rows_count(rows.length, total)}</span>}
+            info={info}
+        >
             {rows.length === 0 ? (
                 <p className="py-2 text-[11px] text-slate-500">{filter.trim() && total > 0 ? t.rows_noneFiltered(filter.trim()) : t.rows_none}</p>
             ) : (
@@ -203,7 +268,7 @@ export function RowFilter({ value, onChange }: { value: string; onChange: (v: st
     return (
         <div className="flex items-center gap-2 border-b border-slate-800 px-3 py-1.5" role="search">
             <label className="flex min-w-0 flex-1 items-center gap-2">
-                <span className={`shrink-0 ${LABEL} text-slate-500`}>{t.filter_label}</span>
+                <span className="shrink-0 text-[11px] font-bold text-slate-400">⌕ {t.filter_label}</span>
                 <SearchInput value={value} onChange={onChange} placeholder={t.filter_placeholder} className="min-w-0 flex-1" />
             </label>
             {value && (

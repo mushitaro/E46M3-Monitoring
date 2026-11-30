@@ -40,7 +40,7 @@ export function ControlPanel({
 }) {
     return (
         // px-5 pt-4 pb-5 is the control-panel padding from the spacing scale.
-        <div className={`flex h-[38.2%] min-h-fit flex-none flex-col overflow-y-auto px-5 pb-5 pt-4 ${className}`}>
+        <div data-region="hub" className={`flex h-[38.2%] min-h-fit flex-none flex-col overflow-y-auto px-5 pb-5 pt-4 ${className}`}>
             {module}
 
             {/* A failure is reported HERE, in the slot that is already reserved

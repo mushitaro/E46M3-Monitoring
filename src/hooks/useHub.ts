@@ -1,6 +1,6 @@
 'use client';
 
-import { CircleDot, Play, PlayCircle, Radar, Radio, Square, Zap } from 'lucide-react';
+import { CircleDot, Database, Play, PlayCircle, Radar, Radio, Square, Zap } from 'lucide-react';
 import type { HubConfig, NoticeTone } from '@/components/Hub';
 import type { useDs2Link } from '@/hooks/useDs2Link';
 import type { ProbeProgress } from '@/hooks/useProbe';
@@ -49,7 +49,11 @@ export function useHub(input: {
     /** PROBE's board: run the session on the screen (views/probe). */
     probeRun?: { runnable: boolean; run: () => void };
     /** ACTUATOR with a part on: the ring is its STOP (canvas N2). */
-    actuator?: { on: boolean; stop: () => void; line?: string };
+    actuator?: { on: boolean; stop: () => void; line?: string; run?: (() => void) | null };
+    /** ADAPTATION without a learnt-value reader, DATALOG without the DME's blocks: the row chosen in the list (canvas G, J1). */
+    rowRun?: (() => void) | null;
+    /** MEMORY: SAVE on the ring (canvas M8). */
+    memory?: { save: (() => void) | null };
 }): { hub: HubConfig; notice: { text?: string; tone: NoticeTone } } {
     const { t } = useLang();
     const { link, datalog, selectedJob, runVerdict } = input;
@@ -63,6 +67,7 @@ export function useHub(input: {
             tab: input.tab,
             linkState: link.state,
             t: {
+                save_hub: t.save,
                 hub_read: t.hub_read,
                 hub_record: t.hub_record,
                 hub_stop: t.hub_stop,
@@ -78,9 +83,10 @@ export function useHub(input: {
                 probe_notRunnable: t.probe_notRunnable,
                 runBlock: (reason) => t.runBlock[reason],
             },
-            icons: { read: Zap, record: Radio, stop: Square, idle: CircleDot, run: Play, start: PlayCircle, probe: Radar },
+            icons: { read: Zap, record: Radio, stop: Square, idle: CircleDot, run: Play, start: PlayCircle, probe: Radar, save: Database },
             probeRun: input.probeRun,
             actuator: input.actuator,
+            memory: input.memory,
             probe: input.probe
                 ? {
                       line: input.probe.progress.resuming
@@ -115,10 +121,11 @@ export function useHub(input: {
                     t.datalog_hubLine,
                 ),
                 costNotice: datalog.costNotice,
+                readRow: input.rowRun ?? null,
                 start: datalog.start,
                 stop: datalog.stop,
             },
-            adaptation: { decoded: hasDecoder(input.ecuId), read: () => void link.readAdaptations() },
+            adaptation: { decoded: hasDecoder(input.ecuId), read: () => void link.readAdaptations(), run: input.rowRun ?? null },
             service: {
                 selected: selectedJob
                     ? { isProcedure: operationFor(selectedJob).kind === 'procedure', risk: jobRiskOf(selectedJob) }

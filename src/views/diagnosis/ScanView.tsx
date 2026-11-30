@@ -3,7 +3,7 @@
 import { memo, useEffect, useMemo, useState } from 'react';
 import { ScanLine } from 'lucide-react';
 import type { ErrorMemoryEntry } from '@tsunagi/ds2-mss54';
-import { DataList, DataRow, LABEL, Section, humanName } from '../../components/ui';
+import { DataList, DataRow, Fold, LABEL, PLAIN_LABEL, MultiTitle, Section, humanName } from '../../components/ui';
 import { useLang } from '../../lib/i18n';
 import { decodeRead, faultEntries, faultSourceOfScan, isCommonIdent, loadEcuCatalog, loadSgbdResults, readCutShort, scanSummary, telegramBytes, type EcuIndex, type EcuProfile } from '@tsunagi/monitoring-engine';
 import type { ScanResult, ScanRun } from '@tsunagi/monitoring-engine';
@@ -202,22 +202,29 @@ export const ScanList = memo(function ScanList({ run, progress, index, mss54, se
 
     return (
         <Section
-            title={t.scan_title}
+            // Before a link (canvas N6): 「DIAGNOSIS · つながっていない」, and no module named as the link's.
+            title={idleHint && !run ? t.scan_disconnected : t.scan_title}
             count={run?.results.length}
             note={run && summary ? `${t.scan_summary(summary.modules, summary.faults)} · ${t.scan_note(hhmm(run.endedAt))}` : undefined}
             info={t.scan_info}
-            actions={linkModule ? <LinkTarget index={index} module={linkModule} named={(address) => {
+            actions={linkModule && !(idleHint && !run) ? <LinkTarget index={index} module={linkModule} named={(address) => {
                 const r = run?.results.find((x) => parseInt(String(x.address), 16) === address);
                 return r ? rowName(r, nameOf, t, ownerChose) : null;
             }} /> : undefined}
         >
             {!run ? (
-                <p className="py-2 font-mono text-xs text-slate-600">
-                    {progress ? t.scan_progress(progress.done, progress.total) : (idleHint ?? t.awaiting_scan)}
-                </p>
+                <>
+                    <p className="py-2 font-mono text-xs text-slate-600">
+                        {progress ? t.scan_progress(progress.done, progress.total) : (idleHint ?? t.awaiting_scan)}
+                    </p>
+                    {/* What to press, in one line (owner 2026-11-02, SC01): the canvas N6 sentence says what will be
+                        here; this one says how to get there. */}
+                    {!progress && idleHint && <p className="text-xs text-slate-500" data-start-do>{t.start_do}</p>}
+                </>
             ) : (
+                <>
                 <DataList>
-                    {rows.map(({ r, s }) => {
+                    {rows.filter(({ r }) => r.outcome !== 'silent').map(({ r, s }) => {
                         const isOpen = open.has(r.address);
                         return (
                             <DataRow
@@ -233,6 +240,24 @@ export const ScanList = memo(function ScanList({ run, progress, index, mss54, se
                         );
                     })}
                 </DataList>
+                {/* The addresses that did not answer, folded into one line at the foot (canvas M1 lists only
+                    what answered). */}
+                {rows.some(({ r }) => r.outcome === 'silent') && (
+                    <Fold label={t.scan_outcome.silent} note={rows.filter(({ r }) => r.outcome === 'silent').length}>
+                        <DataList>
+                            {rows.filter(({ r }) => r.outcome === 'silent').map(({ r, s }) => (
+                                <DataRow
+                                    key={r.address}
+                                    code={r.address}
+                                    codeTone="neutral"
+                                    name={humanName(rowName(r, nameOf, t, ownerChose))}
+                                    trailing={<span className={`shrink-0 ${LABEL} ${s.tone}`}>{s.word}</span>}
+                                />
+                            ))}
+                        </DataList>
+                    </Fold>
+                )}
+                </>
             )}
         </Section>
     );
@@ -252,6 +277,7 @@ function Opened({ r, profiles, lang }: { r: ScanResult; profiles: ReadonlyMap<st
     const bytes = r.exchanges.filter((x) => !isCommonIdent(telegramBytes(x.request) ?? new Uint8Array(0)));
     const reason = reasonText(r, t, lang);
     const cutShort = readCutShort(r);
+    const moduleName = profiles.get(profileId)?.[lang === 'ja' ? 'name' : 'name_en']?.split(/\s*[（(]/)[0] ?? profileId;
     return (
         <div className="space-y-1 pl-[52px]">
             {entries ? (
@@ -259,14 +285,21 @@ function Opened({ r, profiles, lang }: { r: ScanResult; profiles: ReadonlyMap<st
                     entries={entries}
                     bytes={bytes}
                     where={r.address}
+                    columns={false}
+                    more
+                    module={moduleName}
                     unverified={source?.via === 'fault-layout' ? t.faults_layout_unverified : source?.via === 'kwp-iso14230' ? t.faults_kwp_estimated : undefined}
                 />
             ) : (
                 bytes.some((x) => x.response !== null) && <FaultEntries entries={[]} bytes={bytes} />
             )}
             {cutShort && <p className="text-[11px] text-amber-400">{t.scan_partial}</p>}
-            {r.sgbdFaults && <p className="text-[11px] text-slate-500">{t.scan_sgbdRead(r.sgbdFaults.module, sgbdFaultsOf(r) !== null)}</p>}
-            {r.variant && r.variant.basis !== 'm3-fitment' && <p className="font-mono text-[11px] text-slate-400">{t.scan_variant(r.variant.sgbd, r.variant.moduleId !== null)}</p>}
+            {/* Where it was read from is the detail's chip; which SGBD the IDENT chose is not a word for the
+                screen (canvas M1). Both stay in the record and the assistant's answer. Where the IDENT chose
+                none the app carries, the row says that nothing but the IDENT was sent (IJ15). */}
+            {r.variant && r.variant.basis !== 'm3-fitment' && r.variant.moduleId === null && (
+                <p className="text-[11px] text-slate-400">{t.scan_identOnly(r.variant.sgbd)}</p>
+            )}
             {reason && <p className="text-[11px] text-slate-500">{reason}</p>}
             {r.modules.length > 1 && !(r.variant?.moduleId && r.variant.basis !== 'm3-fitment') && <p className="text-[11px] text-slate-500">{t.scan_shared}</p>}
         </div>
@@ -307,20 +340,25 @@ export function ScanViz({ run, progress, index, ownerChose, onSelect }: Pick<Sca
     if (shown) return <FaultDetailPanel shown={shown} />;
     if (progress) return <CountReadout value={progress.done} suffix={`/${progress.total}`} tone="text-slate-400" caption={t.scan_title} />;
     if (!run) return <Awaiting icon={ScanLine} label={t.awaiting_scan} />;
-    const rows = run.results.filter((r) => r.outcome === 'answered' || r.outcome === 'identified');
+    const answered = run.results.filter((r) => r.outcome === 'answered' || r.outcome === 'identified');
+    // Those whose identity was read first, six of them; the rest are said in one line (canvas M1).
+    const read = (r: ScanResult) => { const id = ids.get(r.address); return !!id && (!!id.part || !!id.sw || !!id.made); };
+    const rows = [...answered.filter(read), ...answered.filter((r) => !read(r))].slice(0, IDENT_ROWS);
+    const rest = answered.length - rows.length;
     const unknown = <span className="text-slate-600">{t.fault_unknown}</span>;
     const cell = 'px-1 py-1 font-mono text-[11px] tabular-nums text-slate-300';
     return (
         <div className="space-y-2 p-4" data-ident-table>
-            <Section title={t.ident_title} count={rows.length} note={t.ident_open}>
+            <MultiTitle>{t.ident_title}</MultiTitle>
+            <Section title={t.ident_count(answered.length)}>
                 <table className="w-full table-fixed border-collapse text-left">
                     <thead>
-                        <tr className={`${LABEL} normal-case tracking-normal text-slate-500`}>
+                        <tr className={`${LABEL} text-slate-500`}>
                             <th className="w-12 px-1 py-1 font-normal" />
-                            <th className="px-1 py-1 font-normal">{t.ident_cols.module}</th>
-                            <th className="w-24 px-1 py-1 font-normal">{t.ident_cols.part}</th>
-                            <th className="w-20 px-1 py-1 font-normal">{t.ident_cols.sw}</th>
-                            <th className="w-20 px-1 py-1 font-normal">{t.ident_cols.made}</th>
+                            <th className="px-1 py-1 font-normal">{t.col_module}</th>
+                            <th className="w-24 px-1 py-1 font-normal">{t.col_part}</th>
+                            <th className="w-20 px-1 py-1 font-normal">{t.col_sw}</th>
+                            <th className="w-20 px-1 py-1 font-normal">{t.col_made}</th>
                         </tr>
                     </thead>
                     <tbody>
@@ -338,10 +376,14 @@ export function ScanViz({ run, progress, index, ownerChose, onSelect }: Pick<Sca
                         })}
                     </tbody>
                 </table>
+                {rest > 0 && <p className="mt-2 text-[11px] text-slate-500" data-ident-more>{t.ident_more(rest)}</p>}
             </Section>
         </div>
     );
 }
+
+/** How many modules MULTI's identity table lists before 「… ほか n」 (canvas M1). */
+const IDENT_ROWS = 6;
 
 interface Identity {
     part: string | null;
@@ -368,10 +410,12 @@ function useIdentities(run: ScanRun | null): ReadonlyMap<string, Identity> {
                     const hit = read.values.find((y) => y.name === name);
                     // A value that is not printable text is not a reading a person can use: said as unknown.
                     const text = hit ? String(hit.value).trim() : '';
-                    return text !== '' && /^[\x20-\x7e]+$/.test(text) ? text : null;
+                    // Question marks are the module saying it does not know: unknown too.
+                    return text !== '' && /^[\x20-\x7e]+$/.test(text) && !/^[?/\s]+$/.test(text) ? text : null;
                 };
                 const week = v('ID_DATUM_KW');
                 const year = v('ID_DATUM_JAHR');
+                // A date of nothing but question marks is unknown, not 「??/??」.
                 return [r.address, { part: v('ID_BMW_NR'), sw: v('ID_SW_NR'), made: week && year ? `${week}/${year}` : (year ?? v('ID_DATUM')) }] as const;
             }),
         ).then((xs) => {

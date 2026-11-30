@@ -24,6 +24,8 @@ export interface FaultShown {
     bytes?: ReadonlyArray<{ request: string; response: string | null; source?: string }>;
     /** Said under the six questions: the reading is not yet confirmed on a car. */
     unverified?: string;
+    /** The module's name, for the detail's source chip (canvas M3: 「出所 SMG II の FS_LESEN」). */
+    module?: string;
 }
 
 export interface FaultDetailState {

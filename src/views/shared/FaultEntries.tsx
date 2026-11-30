@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useMemo, useState } from 'react';
-import { DataList, DataRow, Field, Fold, LABEL, MicroLabel, Pill, Provenance, Section, humanName } from '../../components/ui';
+import { DataList, DataRow, Field, Fold, LABEL, MicroLabel, MultiTitle, Pill, Section, humanName } from '../../components/ui';
 import { useShowDetail } from '../../components/shell/ShowDetail';
 import { isShown, useFaultDetail, type FaultShown } from './FaultDetail';
 import { useLang } from '../../lib/i18n';
@@ -52,6 +52,9 @@ export function FaultEntries({
     unverified,
     emptyText,
     where = '',
+    module,
+    columns = true,
+    more = false,
 }: {
     entries: readonly FaultEntry[];
     /** The read's frames as sent and the bytes that came back, folded in the detail. */
@@ -62,27 +65,35 @@ export function FaultEntries({
     emptyText?: string;
     /** Which list this is (the scan row's address), so the same code in two modules stays two faults. */
     where?: string;
+    /** The module's name, for the detail's source chip. */
+    module?: string;
+    /** The heading over the rows: on DIAGNOSIS, not under an opened row of ALL MODULES (canvas M1). */
+    columns?: boolean;
+    /** 「詳細 ›」 rather than 「詳細」 (ALL MODULES, canvas M1). */
+    more?: boolean;
 }) {
     const { t } = useLang();
-    const via = entries[0]?.via;
+    // Where the read came from is said by the list's head (DIAGNOSIS) and the detail's chip, not under the rows
+    // (canvas M1, M2). What is not yet confirmed on a car is still said here.
     return (
         <div className="space-y-1" data-fault-list={entries.length > 0 ? 'rows' : 'bytes'}>
             {entries.length > 0 ? (
                 <>
-                    <FaultColumns />
+                    {columns && <FaultColumns />}
                     <DataList>
                         {entries.map((e, i) => (
-                            <FaultEntryRow key={`${e.codeText}-${i}`} entry={e} where={where} bytes={bytes} unverified={unverified} />
+                            <FaultEntryRow key={`${e.codeText}-${i}`} entry={e} where={where} bytes={bytes} unverified={unverified} module={module} more={more} />
                         ))}
                     </DataList>
                 </>
             ) : emptyText ? (
                 <p className="py-2 text-xs text-emerald-400">{emptyText}</p>
             ) : null}
-            <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
-                {via && <Provenance>{t.fault_via[via]}</Provenance>}
-                {entries.some((e) => e.unverified) && <Pill tone="caution">{t.fault_unverifiedTag}</Pill>}
-            </div>
+            {entries.some((e) => e.unverified) && (
+                <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+                    <Pill tone="caution">{t.fault_unverifiedTag}</Pill>
+                </div>
+            )}
             {unverified && <p className="text-[11px] text-slate-500">{unverified}</p>}
             {entries.length === 0 && bytes && <BytesFold bytes={bytes} />}
         </div>
@@ -107,21 +118,21 @@ function BytesFold({ bytes }: { bytes: ReadonlyArray<{ request: string; response
 }
 
 // The row's columns after the name, the same widths in the heading and in every row (canvas M2).
-const COL_STATE = 'hidden w-24 shrink-0 text-right min-[900px]:inline-block';
+const COL_STATE = 'hidden w-28 shrink-0 text-right min-[900px]:inline-block';
 const COL_COUNT = 'hidden w-12 shrink-0 text-right min-[900px]:inline-block';
-const COL_MARKS = 'w-24 shrink-0 text-right';
-const COL_DETAIL = 'w-10 shrink-0 text-right';
+const COL_MARKS = 'w-28 shrink-0 text-right';
+const COL_DETAIL = 'w-12 shrink-0 text-right';
 
 /** The heading over the fault rows: what each column is. From 900 up; below it the row is code, name, mark. */
 function FaultColumns() {
     const { t } = useLang();
     return (
-        <div className={`hidden items-baseline gap-x-3 px-2 ${LABEL} normal-case tracking-normal text-slate-600 min-[900px]:flex`} aria-hidden>
-            <span className="w-10 shrink-0 text-right">{t.fault_cols.code}</span>
-            <span className="min-w-0 flex-1">{t.fault_cols.name}</span>
-            <span className={COL_STATE}>{t.fault_cols.state}</span>
-            <span className={COL_COUNT}>{t.fault_cols.count}</span>
-            <span className={COL_MARKS}>{t.fault_cols.marks}</span>
+        <div className={`hidden items-baseline gap-x-3 px-2 ${LABEL} text-slate-600 min-[900px]:flex`} aria-hidden>
+            <span className="w-10 shrink-0 text-right">{t.col_code}</span>
+            <span className="min-w-0 flex-1">{t.col_name}</span>
+            <span className={COL_STATE}>{t.col_state}</span>
+            <span className={COL_COUNT}>{t.col_count}</span>
+            <span className={COL_MARKS}>{t.col_lamp}</span>
             <span className={COL_DETAIL} />
         </div>
     );
@@ -133,17 +144,23 @@ export function FaultEntryRow({
     where = '',
     bytes,
     unverified,
+    module,
+    more = false,
 }: {
     entry: FaultEntry;
     where?: string;
     bytes?: FaultShown['bytes'];
     unverified?: string;
+    module?: string;
+    more?: boolean;
 }) {
     const { lang, t } = useLang();
     const { shown, show } = useFaultDetail();
     const showDetail = useShowDetail();
     const title = faultTitle(e, lang);
-    const state = e.present === null ? null : e.present ? t.fault_present_now : t.fault_stored;
+    // Both chips are always there, and say 分からない where the SGBD does not say (canvas M2).
+    const state = e.present === null ? t.fault_unknown : e.present ? t.fault_present_now : t.fault_stored;
+    const lamp = e.lamp === null ? t.fault_lampUnknown : t.fault_lamp(e.lamp);
     return (
         <DataRow
             code={e.codeText}
@@ -151,17 +168,21 @@ export function FaultEntryRow({
             name={title?.text ?? humanName(t.fault_unnamed)}
             selected={isShown(shown, where, e)}
             onSelect={() => {
-                show({ entry: e, where, bytes, unverified });
+                show({ entry: e, where, bytes, unverified, module });
                 showDetail();
             }}
             data={{ 'data-fault': e.codeText }}
             trailing={
                 <>
-                    <span className={`${COL_STATE} font-mono text-[10px] text-slate-400`}>{state}</span>
-                    <span className={`${COL_COUNT} font-mono text-[10px] text-slate-500`}>{e.count !== null ? t.fault_times(e.count) : ''}</span>
-                    <span className={COL_MARKS}>{e.lamp !== null && <Pill tone={e.lamp ? 'danger' : 'neutral'}>{t.fault_lamp(e.lamp)}</Pill>}</span>
+                    <span className={COL_STATE}>
+                        <Pill plain>{state}</Pill>
+                    </span>
+                    <span className={`${COL_COUNT} font-mono text-[10px] text-slate-500`}>{e.count !== null ? t.fault_times(e.count) : t.fault_unknown}</span>
+                    <span className={COL_MARKS}>
+                        <Pill plain tone={e.lamp ? 'danger' : 'neutral'}>{lamp}</Pill>
+                    </span>
                     <span className={`${COL_DETAIL} text-[11px] text-blue-400`}>
-                        <span>{t.fault_detail}</span>
+                        <span>{more ? t.fault_detailMore : t.fault_detail}</span>
                     </span>
                 </>
             }
@@ -180,25 +201,22 @@ export function FaultDetailPanel({ shown }: { shown: FaultShown }) {
     const records = recordsOf(e);
     return (
         <div className="space-y-3 p-4" data-fault-list="detail" data-fault-detail={e.codeText}>
-            <Section
-                title={
-                    <>
-                        {t.fault_detailTitle[0]}
-                        <span className="normal-case">{e.codeText}</span>
-                        {t.fault_detailTitle[1]}
-                    </>
-                }
-            >
+            <MultiTitle>
+                {t.fault_detailTitle[0]}
+                {e.codeText}
+                {t.fault_detailTitle[1]}
+            </MultiTitle>
+            <section>
                 <p className="flex items-baseline gap-x-2">
                     <span className="font-mono text-sm text-red-400">{e.codeText}</span>
                     <span className="min-w-0 text-sm font-bold text-slate-100">{title?.text ?? t.fault_unnamed}</span>
                 </p>
                 <div className="mt-1.5 flex flex-wrap items-baseline gap-1.5">
-                    <Pill>{t.fault_via[e.via]}</Pill>
+                    <Pill>{shown.module ? t.fault_sourceShort(e.via, shown.module) : t.fault_via[e.via]}</Pill>
                     {records.length > 0 && <Pill>{t.fault_records(records.length)}</Pill>}
                     {e.unverified && <Pill tone="caution">{t.fault_unverifiedTag}</Pill>}
                 </div>
-            </Section>
+            </section>
             <Section title={t.fault_six} actions={<span className="text-[10px] text-slate-600">{t.fault_sixFrom}</span>}>
                 <SixQuestions entry={e} />
             </Section>
@@ -217,29 +235,43 @@ function SixQuestions({ entry: e }: { entry: FaultEntry }) {
     // Records that hold the same values are said once, the rest folded; records that differ are all shown.
     const shown = alike ? records.slice(0, 1) : records;
     const more = alike ? records.slice(1) : [];
+    // The lamp is always said, as on the row: 分からない where the SGBD does not say (canvas M2, M3).
     const marks = [
-        e.lamp === null ? null : t.fault_lamp(e.lamp),
+        e.lamp === null ? t.fault_lampUnknown : t.fault_lamp(e.lamp),
         e.sporadic === null ? null : t.fault_sporadic(e.sporadic),
         ...kindsIn(e.kinds, lang),
     ].filter((x, i, all): x is string => !!x && all.indexOf(x) === i);
     const unknown = <span className="text-slate-600">{t.fault_unknown}</span>;
+    const when = records[0]?.when ?? null;
+    // The SGBD's own words for the fault are kept, folded with the rest of what it said (canvas M3 shows the
+    // name alone).
+    const sgbdWords = e.sgbdText && title?.translated ? [{ name: t.fault_sgbdText, value: e.sgbdText, unit: '' }] : [];
+    const rest = [...sgbdWords, ...e.other.map((v) => ({ name: v.name, value: String(v.value), unit: v.unit ?? '' }))];
     return (
         <dl className="text-[11px]" data-six-questions>
             <Q label={t.fault_q.what}>
                 <span className="text-slate-300">{title?.text || t.fault_unnamed}</span>
                 {title && !title.translated && <span className="ml-2 text-slate-600">{t.fault_untranslated}</span>}
-                {e.sgbdText && title?.translated && <span className="ml-2 font-mono text-[10px] text-slate-600">{e.sgbdText}</span>}
             </Q>
-            <Q label={t.fault_q.state}>{e.present === null ? <span className="text-slate-500">{t.fault_notSaid}</span> : <span className="text-slate-300">{e.present ? t.fault_present_now : t.fault_stored}</span>}</Q>
-            <Q label={t.fault_q.when}>{records[0]?.when ? <ConditionValue c={records[0].when} /> : unknown}</Q>
+            <Q label={t.fault_q.state}>{e.present === null ? unknown : <span className="text-slate-300">{e.present ? t.fault_present_now : t.fault_stored}</span>}</Q>
+            <Q label={t.fault_q.when}>
+                {when ? (
+                    <>
+                        <ConditionValue c={when} />
+                        {valueText(when).unit === 'km' && <span className="text-slate-500">{t.fault_whenOdo}</span>}
+                    </>
+                ) : (
+                    unknown
+                )}
+            </Q>
             <Q label={t.fault_q.conditions}>
                 {records.length === 0
                     ? unknown
                     : shown.map((r) => (
                           <div key={r.set} className="space-y-0.5">
-                              {records.length > 1 && <MicroLabel>{t.fault_record(r.set)}</MicroLabel>}
+                              {records.length > 1 && !alike && <MicroLabel>{t.fault_record(r.set)}</MicroLabel>}
                               {!alike && r.set !== records[0].set && r.when && <ConditionLine c={r.when} />}
-                              <Record record={r} label={null} />
+                              <Record record={r} />
                           </div>
                       ))}
             </Q>
@@ -250,18 +282,21 @@ function SixQuestions({ entry: e }: { entry: FaultEntry }) {
                             <div key={r.set} className="space-y-0.5">
                                 <MicroLabel>{t.fault_record(r.set)}</MicroLabel>
                                 {r.when && <ConditionLine c={r.when} />}
-                                <Record record={r} label={null} />
+                                <Record record={r} />
                             </div>
                         ))}
                     </Fold>
                 </div>
             )}
             <Q label={t.fault_q.count}>{e.count === null ? unknown : <span className="font-mono text-slate-300">{t.fault_times(e.count)}</span>}</Q>
-            <Q label={t.fault_q.marks}>{marks.length ? <span className="text-slate-300">{marks.join(' · ')}</span> : unknown}</Q>
-            {e.other.length > 0 && (
+            <Q label={t.fault_q.marks}>
+                <span className="text-slate-300">{marks.join(' · ')}</span>
+                <span className="text-slate-500">{t.fault_marksNote}</span>
+            </Q>
+            {rest.length > 0 && (
                 <div className="pl-24">
-                    <Fold label={t.fault_other} note={e.other.length}>
-                        <p className="break-all font-mono text-[10px] text-slate-500">{e.other.map((v) => `${v.name}=${v.value}${v.unit ? ` ${v.unit}` : ''}`).join(' · ')}</p>
+                    <Fold label={t.fault_other} note={rest.length}>
+                        <p className="break-all font-mono text-[10px] text-slate-500">{rest.map((v) => `${v.name}=${v.value}${v.unit ? ` ${v.unit}` : ''}`).join(' · ')}</p>
                     </Fold>
                 </div>
             )}
@@ -303,13 +338,36 @@ function ConditionLine({ c }: { c: FaultCondition }) {
     );
 }
 
-function Record({ record, label }: { record: ReturnType<typeof recordsOf>[number]; label: string | null }) {
+/**
+ * A record's conditions: those that carry a unit on one line, name and value (canvas M3: 「温度 17 °C · 電圧
+ * 11.35 V」), and the rest folded with their SGBD names. None is dropped.
+ */
+function Record({ record }: { record: ReturnType<typeof recordsOf>[number] }) {
+    const { lang, t } = useLang();
+    // On the line: what has a unit, and what has a name in the reader's words (S34: 「故障コード MU 5」);
+    // what is still the SGBD's German folds under 「ほかの値」 (canvas M3: one line, no German).
+    const onLine = (c: (typeof record.conditions)[number]) => !!valueText(c).unit || !!conditionTitle(c, lang)?.translated;
+    const withUnit = [...record.conditions.filter((c) => !!valueText(c).unit), ...record.conditions.filter((c) => !valueText(c).unit && onLine(c))];
+    const rest = record.conditions.filter((c) => !onLine(c));
     return (
         <div className="space-y-0.5">
-            {label && <MicroLabel>{label}</MicroLabel>}
-            {record.conditions.map((c, i) => (
-                <ConditionLine key={`${c.number}-${c.sgbd}-${i}`} c={c} />
-            ))}
+            {withUnit.length > 0 && (
+                <p className="text-slate-300" data-conditions-line>
+                    {withUnit
+                        .map((c) => {
+                            const v = valueText(c);
+                            return `${conditionTitle(c, lang)?.text ?? c.sgbd ?? t.fault_unknown} ${v.value}${v.unit ? ` ${v.unit}` : ''}`;
+                        })
+                        .join(' · ')}
+                </p>
+            )}
+            {rest.length > 0 && (
+                <Fold label={t.fault_moreValues(rest.length)}>
+                    {rest.map((c, i) => (
+                        <ConditionLine key={`${c.number}-${c.sgbd}-${i}`} c={c} />
+                    ))}
+                </Fold>
+            )}
         </div>
     );
 }

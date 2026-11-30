@@ -3,7 +3,7 @@
 import { Play, Square } from 'lucide-react';
 import { startTransition, useEffect, useMemo, useState } from 'react';
 import { GateDialog } from '../../components/gate/GateDialog';
-import { DataList, LABEL, ListControls, OutputRow, Pill, Section, TextButton, humanName } from '../../components/ui';
+import { DataList, LABEL, PLAIN_LABEL, ListControls, OutputRow, Pill, Section, TextButton, humanName } from '../../components/ui';
 import type { Arming } from '../../hooks/useActuatorArming';
 import { mayActuate, telegramOfAgreed, type ActuationMode, type ActuationPermit } from '@tsunagi/monitoring-engine';
 import { startActuation } from '../../lib/actuation';
@@ -15,8 +15,8 @@ import { execStyleOf } from '../../lib/execStyle';
 import { useLang } from '../../lib/i18n';
 import { cautionFor, type JobTextTable } from '../../lib/jobText';
 import { placeOf } from '../../lib/surface';
-import { rowId, type JobRow } from '../../lib/rows';
-import { valueOf, type ActuatorItem } from '../../lib/actuatorItems';
+import { actuatorGroups, rowId, type JobRow } from '../../lib/rows';
+import { partWords, valueOf, type ActuatorItem } from '../../lib/actuatorItems';
 import type { Ledger } from '@tsunagi/monitoring-engine';
 import type { RunVerdict, SendRequirement } from '@tsunagi/monitoring-engine';
 import { TEST_ID, tid } from '../../lib/testIds';
@@ -107,10 +107,17 @@ interface ActuatorPanelProps {
     /** The owner says which module answers at this address (once per car). */
     onConfirmVariant: (address: number, moduleId: string) => void;
     execute(request: ActuatorRequest): Promise<void>;
+    /**
+     * The hub's RUN (canvas M7): the panel puts the press of the row chosen in the list in `run`, and says
+     * through `onAvailable` whether one is chosen that may go now.
+     */
+    hub?: { setRun: (press: (() => void) | null) => void; onAvailable: (ok: boolean) => void };
+    /** The job the screen has chosen (the assistant's monitoring_stage, a press elsewhere): its row is chosen here. */
+    selectedJobId?: string | null;
 }
 
 export function ActuatorPanel({
-    profile, telegrams, ledger, motion, jobText, mode, arming, parts, pick, variant, onConfirmVariant, execute, rows, rowsTotal, filter, items,
+    profile, telegrams, ledger, motion, jobText, mode, arming, parts, pick, variant, onConfirmVariant, execute, rows, filter, items, hub, selectedJobId,
 }: ActuatorPanelProps) {
     const { lang, t } = useLang();
     const [query, setQuery] = useState('');
@@ -189,10 +196,7 @@ export function ActuatorPanel({
         // eslint-disable-next-line react-hooks/exhaustive-deps -- choiceOf reads `chosen` and `choices`
     }, [jobs, telegrams, ledger, profile.id, profile.group, mode, motion, chosen, choices]);
 
-    const runnableCount = useMemo(
-        () => [...verdicts.values()].filter((v) => v.allowed).length,
-        [verdicts],
-    );
+    const moduleShort = (lang === 'ja' ? profile.name || profile.name_en : profile.name_en || profile.name).split(/\s*[（(]/)[0];
 
     const inRows = useMemo(() => (rows ? new Set(rows.map((r) => r.job)) : null), [rows]);
     const shown = useMemo(() => {
@@ -238,6 +242,56 @@ export function ActuatorPanel({
         setPending({ job, phase: it.phase, verdict: v, choice: c });
     };
 
+    // The row chosen in the list: the hub's RUN presses it (canvas M7). Until one is chosen, the first the
+    // design draws first, so the ring has something to run.
+    const [picked, setPicked] = useState<string | null>(null);
+    // A job chosen on the screen from elsewhere (the assistant staged it): its first row becomes the chosen one,
+    // and the fold it is in opens (ItemList), so the row a person is to press is in sight.
+    const [stagedSeen, setStagedSeen] = useState<string | null>(null);
+    if (selectedJobId && selectedJobId !== stagedSeen && rows) {
+        setStagedSeen(selectedJobId);
+        const r = rows.find((x) => x.job === selectedJobId);
+        if (r) setPicked(rowId(r));
+    }
+    const firstFeatured = rows?.find((r) => r.item?.featured);
+    const pickedRow = rows?.find((r) => rowId(r) === picked) ?? firstFeatured ?? null;
+    const pickedId = pickedRow ? rowId(pickedRow) : null;
+    const pressPicked = (): (() => void) | null => {
+        if (!pickedRow) return null;
+        const job = jobs.find((j) => j.id === pickedRow.job);
+        if (!job) return null;
+        const it = pickedRow.item ? items?.get(pickedRow.job)?.find((x) => x.key === pickedRow.item!.key) : undefined;
+        if (it) {
+            const c = itemChoice(pickedRow, it);
+            return itemVerdict(job, c).allowed && variant.state === 'ok' && !arming.anyArmed ? () => openItem(job, it, c) : null;
+        }
+        const v = verdicts.get(job.id);
+        const style = execStyleOf(operationFor(job));
+        return v?.allowed && variant.state === 'ok' && !arming.anyArmed ? () => open(job, style === 'hold' ? 'start' : 'pulse') : null;
+    };
+    const press = pressPicked();
+    const available = press !== null;
+    const setRun = hub?.setRun;
+    useEffect(() => {
+        setRun?.(press);
+    });
+    const onAvailable = hub?.onAvailable;
+    useEffect(() => {
+        onAvailable?.(available);
+    }, [available, onAvailable]);
+
+    // The parts of the folded items, said in their summary (canvas M7: 「… ほか（電磁弁・スタータ・表示）」).
+    const partsIn = (rs: readonly JobRow[]) => {
+        const out: string[] = [];
+        for (const r of rs) {
+            const it = r.item ? items?.get(r.job)?.find((x) => x.key === r.item!.key) : undefined;
+            const n = it ? parts.get(it.part) : undefined;
+            const w = n ? partWords(lang === 'ja' ? n.ja : n.en) : null;
+            if (w && !out.includes(w)) out.push(w);
+        }
+        return out.slice(0, 3);
+    };
+
     const confirm = async () => {
         const p = pending;
         if (!p) return;
@@ -246,13 +300,15 @@ export function ActuatorPanel({
         await execute({ ...p, phase: p.phase });
     };
 
-    const renderRow = (job: CatalogJob) => {
+    const renderRow = (job: CatalogJob, id?: string) => {
         const entry = arming.armed.get(job.id);
         const c = choiceOf(job.id);
         const left = entry?.timeoutS ? Math.min(entry.timeoutS, Math.max(0, Math.ceil((entry.at + entry.timeoutS * 1000 - now) / 1000))) : null;
         return (
             <Row
                 key={job.id}
+                picked={!!id && pickedId === id}
+                onPick={id ? () => setPicked(id) : undefined}
                 job={job}
                 verdict={verdicts.get(job.id) ?? null}
                 motion={motion}
@@ -289,9 +345,19 @@ export function ActuatorPanel({
 
     return (
         <>
+            {/* 「ACTUATOR SMG II · 名前つき項目 n 件」 (canvas M7): the module, and how many rows the list holds. */}
             <Section
-                title={t.tab_actuator}
-                note={rows ? `${t.rows_count(shown.length, rowsTotal ?? jobs.length)} · ${t.actuator_runnable(runnableCount, jobs.length)}` : t.actuator_runnable(runnableCount, jobs.length)}
+                title={
+                    <>
+                        {t.tab_actuator}{' '}
+                        <span className="normal-case tracking-normal text-slate-400 max-[899px]:hidden">{t.actuator_head(moduleShort, rows ? rows.length : shown.length)}</span>
+                        {/* A head unit's width: 「ACTUATOR · SMG II」 and the count at the right (canvas N2). */}
+                        <span className="min-[900px]:hidden" data-narrow-head>
+                            · {moduleShort}
+                        </span>
+                    </>
+                }
+                actions={<span className="font-mono text-[11px] tabular-nums text-slate-600 min-[900px]:hidden">{rows ? rows.length : shown.length}</span>}
                 info={<ReasonGlossary lead={t.actuator_info} reasons={jobs.map((j) => verdicts.get(j.id))} />}
             >
                 {variant.state !== 'ok' && <VariantRow variant={variant} onConfirm={onConfirmVariant} />}
@@ -330,6 +396,10 @@ export function ActuatorPanel({
                     <ItemList
                         rows={rows}
                         filter={filter ?? ''}
+                        group={t.actuator_group(moduleShort)}
+                        moduleId={profile.id}
+                        chosen={pickedId}
+                        partsOf={(rs) => partsIn(rs)}
                         render={(r) => {
                             const job = jobs.find((j) => j.id === r.job);
                             if (!job) return null;
@@ -342,6 +412,8 @@ export function ActuatorPanel({
                                 return (
                                     <ItemRow
                                         key={rowId(r)}
+                                        picked={pickedId === rowId(r)}
+                                        onPick={() => setPicked(rowId(r))}
                                         row={r}
                                         item={it}
                                         job={job}
@@ -358,7 +430,7 @@ export function ActuatorPanel({
                                     />
                                 );
                             }
-                            return renderRow(job);
+                            return renderRow(job, rowId(r));
                         }}
                     />
                 ) : (
@@ -415,6 +487,8 @@ function VariantRow({ variant, onConfirm }: { variant: Exclude<VariantState, { s
 }
 
 function Row({
+    picked = false,
+    onPick,
     job,
     verdict,
     motion,
@@ -432,6 +506,8 @@ function Row({
     onRunOnce,
     onStop,
 }: {
+    picked?: boolean;
+    onPick?: () => void;
     job: CatalogJob;
     verdict: RunVerdict | null;
     motion: Motion;
@@ -464,6 +540,9 @@ function Row({
     return (
         <OutputRow
             job={job.id}
+            selected={picked}
+            onSelect={onPick}
+            below={picked && verdict?.allowed && verdict.actuation ? <span className="block text-[11px] text-slate-500">{t.actuator_pickedMeasures}</span> : undefined}
             leading={
                 <>
                     <Pill tone={job.risk === 'high' ? 'danger' : job.risk === 'medium' ? 'caution' : 'neutral'}>
@@ -596,10 +675,30 @@ function ChoiceSelect({
  * other items folded under 「ほか」. The fold opens while the filter is on, so a row looked for is shown; the
  * rows stay in the page either way, so the assistant's status and the screen list the same rows (T7).
  */
-function ItemList({ rows, filter, render }: { rows: readonly JobRow[]; filter: string; render: (r: JobRow) => React.ReactNode }) {
+function ItemList({
+    rows,
+    filter,
+    render,
+    group,
+    moduleId,
+    chosen,
+    partsOf,
+}: {
+    /** The row chosen in the list: the fold that holds it is open. */
+    chosen: string | null;
+    rows: readonly JobRow[];
+    filter: string;
+    render: (r: JobRow) => React.ReactNode;
+    /** The heading the design's rows sit under (canvas M7: 「部品を動かす（SMG II の作動テスト）」). */
+    group: string;
+    /** Whose rows: its design's items and the jobs drawn after the fold (canvas M7: TESTPRG_STOP). */
+    moduleId: string;
+    partsOf: (rows: readonly JobRow[]) => string[];
+}) {
     const { t } = useLang();
-    const first = rows.filter((r) => !r.item || r.item.featured);
-    const rest = rows.filter((r) => r.item && !r.item.featured);
+    // The same groups the status lists the rows in (lib/rows `actuatorGroups`, T7).
+    const { first, rest, last } = actuatorGroups(moduleId, rows);
+    const featured = first.filter((r) => r.item?.featured);
     // The folded rows come in a transition after the first paint: React renders them in slices, so the
     // MSS54's long list does not hold the page in one long task (T13, design D10). They are in the page a
     // moment later, closed or open, as before.
@@ -607,15 +706,24 @@ function ItemList({ rows, filter, render }: { rows: readonly JobRow[]; filter: s
     useEffect(() => {
         startTransition(() => setRestReady(true));
     }, []);
+    const words = partsOf(rest);
     return (
         <>
-            <DataList>{first.map(render)}</DataList>
+            {featured.length > 0 ? (
+                <details open data-actuator-group>
+                    <summary className={`cursor-pointer select-none px-2 py-1.5 ${PLAIN_LABEL} text-slate-300 max-[899px]:hidden`}>{group}</summary>
+                    <DataList>{first.map(render)}</DataList>
+                </details>
+            ) : (
+                <DataList>{first.map(render)}</DataList>
+            )}
             {rest.length > 0 && (
-                <details open={!!filter.trim() || undefined} data-items-more>
-                    <summary className={`cursor-pointer select-none px-2 py-1.5 ${LABEL} text-slate-500`}>{t.actuator_more(rest.length)}</summary>
+                <details open={!!filter.trim() || rest.some((r) => rowId(r) === chosen) || undefined} data-items-more>
+                    <summary className={`cursor-pointer select-none px-2 py-1.5 ${PLAIN_LABEL} text-slate-500`}>{t.actuator_moreOf(rest.length, words)}</summary>
                     {restReady && <DataList>{rest.map(render)}</DataList>}
                 </details>
             )}
+            {last.length > 0 && <DataList>{last.map(render)}</DataList>}
         </>
     );
 }
@@ -626,6 +734,8 @@ function ItemList({ rows, filter, render }: { rows: readonly JobRow[]; filter: s
  * seconds left in place of the word and STOP in place of RUN: never disabled, no confirmation.
  */
 function ItemRow({
+    picked,
+    onPick,
     row,
     item,
     job,
@@ -640,6 +750,9 @@ function ItemRow({
     onRun,
     onStop,
 }: {
+    /** The row chosen in the list: the hub's RUN presses it, and it says how it stops and what is measured. */
+    picked: boolean;
+    onPick: () => void;
     row: JobRow;
     item: ActuatorItem;
     job: CatalogJob;
@@ -670,6 +783,16 @@ function ItemRow({
     return (
         <OutputRow
             job={rowId(row)}
+            selected={picked}
+            onSelect={onPick}
+            below={
+                picked ? (
+                    <span className="block space-y-0.5 text-[11px] text-slate-500" data-picked-lines>
+                        <span className="block">{t.actuator_pickedStops}</span>
+                        <span className="block">{t.actuator_pickedMeasures}</span>
+                    </span>
+                ) : undefined
+            }
             ident={item.key}
             name={humanName(lang === 'ja' ? item.name.ja : item.name.en)}
             nameTag={t.name_tag.draft}

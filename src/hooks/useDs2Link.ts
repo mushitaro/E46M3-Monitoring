@@ -204,6 +204,8 @@ export function useDs2Link(
         lineLost: snapshot.lineLost,
         /** Something is on at the module in session: beat it even without a keep-alive of its own. */
         setWatch: session.setWatch,
+        /** A screen that sends only on a standing car is open: the speed is read on the heartbeat, for the screen. */
+        setWatchMotion: session.setWatchMotion,
         /** The stops of what is on, written to the transport as the page goes away. */
         lastGasp: session.lastGasp,
     };

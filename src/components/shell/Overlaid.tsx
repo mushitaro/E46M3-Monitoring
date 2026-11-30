@@ -1,5 +1,6 @@
 'use client';
 
+import { memo } from 'react';
 import { TAB_ORDER, type Tab } from '@/lib/tabs';
 
 /**
@@ -39,9 +40,23 @@ export function Overlaid({
                     aria-hidden={active === id ? undefined : true}
                     className={`[grid-area:1/1] ${shape} ${active === id ? '' : 'invisible'}`}
                 >
-                    {panes[id]}
+                    <Held active={active === id}>{panes[id]}</Held>
                 </div>
             ))}
         </div>
     );
 }
+
+/**
+ * A pane that is not up keeps what it last drew until it is up again. The page draws again on every
+ * answer from the link and, while recording, twice a second; each hidden pane drawing its rows each
+ * time made one recording tick a long stretch of work (design D10: the ACTUATOR list alone is hundreds
+ * of rows). Its DOM, scroll and fields stay as they were; the moment it comes up it draws with what is
+ * current. The words still change with the language (a context reaches through).
+ */
+const Held = memo(
+    function Held({ children }: { active: boolean; children: React.ReactNode }) {
+        return <>{children}</>;
+    },
+    (before, next) => !before.active && !next.active,
+);

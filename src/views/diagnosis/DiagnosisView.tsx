@@ -5,7 +5,7 @@ import { ScanLine } from 'lucide-react';
 import {
     DataList,
     DataRow,
-    LABEL,
+    LABEL, PLAIN_LABEL,
     MicroLabel,
     MultiTitle,
     ListControls,
@@ -167,7 +167,7 @@ export const DiagnosisView = memo(function DiagnosisView({
                         setShutFor(open ? null : foldKey);
                     }}
                 >
-                    <summary className={`cursor-pointer select-none py-1.5 ${LABEL} normal-case tracking-normal text-slate-500`}>
+                    <summary className={`cursor-pointer select-none py-1.5 ${PLAIN_LABEL} text-slate-500`}>
                         {t.rows_title.diagnosis} <span className="font-mono text-slate-600">{jobRows.rows.length}</span>
                     </summary>
                     <JobRows tab="diagnosis" {...jobRows} />
@@ -179,7 +179,7 @@ export const DiagnosisView = memo(function DiagnosisView({
                 table rather than invented. */}
             {catalog && (
                 <details className="border-t border-slate-800/60" data-fault-table>
-                    <summary className={`cursor-pointer select-none py-1.5 ${LABEL} normal-case tracking-normal text-slate-500`}>
+                    <summary className={`cursor-pointer select-none py-1.5 ${PLAIN_LABEL} text-slate-500`}>
                         {t.faultRef}
                         <span className="font-mono text-slate-600">（{catalog.faultText.length}）</span>
                     </summary>

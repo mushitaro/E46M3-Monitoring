@@ -147,7 +147,8 @@ for (const file of files) {
     // The first-run notice: agreed as an owner would, once.
     const dontShow = page.locator('label:has-text("今後表示しない") input, label:has-text("Don") input');
     if (await dontShow.count()) await dontShow.first().check();
-    const agree = page.locator('button:has-text("同意"), button:has-text("Agree")');
+    // The notice's own button by its whole words: a refusal tag says "Frames do not agree" too.
+    const agree = page.locator('button:has-text("同意して続ける"), button:has-text("Agree & Continue")');
     if (await agree.count()) await agree.first().click();
     await page.evaluate((car) => {
         window.__monitoringE2E.car.reset();

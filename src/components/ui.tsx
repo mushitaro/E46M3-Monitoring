@@ -47,6 +47,12 @@ import { humanName, type HumanName } from '@tsunagi/monitoring-engine';
  * job is how you get eight of them.
  */
 export const LABEL = 'text-[10px] font-bold uppercase tracking-widest';
+/**
+ * A label's size and weight in the words' own case (canvas v20: 「Code · Name · Now or past」, 「Jobs · 12」,
+ * 「チャンネルを選ぶ」). Not `LABEL normal-case`: the two set the same properties and the later rule in the
+ * sheet wins, which is `uppercase` — the column heads read CODE in English.
+ */
+export const PLAIN_LABEL = 'text-[10px] font-bold';
 
 /**
  * The wordmark. **One element in the whole app** — the `<h1>` in the header.
@@ -167,11 +173,11 @@ const FILL: Record<Tone, string> = {
 
 /** A tag. Tint fill, never an outline — outlined pills are what turn a row of
  *  metadata into a row of tiny boxes. */
-export function Pill({ children, tone = 'neutral', title }: { children: React.ReactNode; tone?: Tone; title?: string }) {
+export function Pill({ children, tone = 'neutral', title, plain = false }: { children: React.ReactNode; tone?: Tone; title?: string; /** In the words' own case (canvas J2: 「Stored」「No lamp」). */ plain?: boolean }) {
     return (
         <span
             title={title}
-            className={`inline-block shrink-0 rounded px-1.5 py-0.5 ${LABEL} ${FILL[tone]}`}
+            className={`inline-block shrink-0 rounded px-1.5 py-0.5 ${plain ? PLAIN_LABEL : LABEL} ${FILL[tone]}`}
         >
             {children}
         </span>

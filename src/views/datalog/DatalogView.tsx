@@ -15,6 +15,7 @@ import {
   DataRow,
   FacetRow,
   LABEL,
+  PLAIN_LABEL,
   ListControls,
   Pane,
   Section,
@@ -180,7 +181,7 @@ export function DatalogView({
       {/* The channels to choose from, folded (canvas M4: 「▸ チャンネルを選ぶ（213）」). */}
       {mss54 && (
         <details className="border-t border-slate-800/60" data-channel-picker="">
-          <summary className={`cursor-pointer select-none py-1.5 ${LABEL} normal-case tracking-normal text-slate-500`}>
+          <summary className={`cursor-pointer select-none py-1.5 ${PLAIN_LABEL} text-slate-500`}>
             {t.channels_pick}
             <span className="font-mono text-slate-600">（{MSS54_CHANNELS.size}）</span>
           </summary>

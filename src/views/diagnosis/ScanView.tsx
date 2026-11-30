@@ -3,7 +3,7 @@
 import { memo, useEffect, useMemo, useState } from 'react';
 import { ScanLine } from 'lucide-react';
 import type { ErrorMemoryEntry } from '@tsunagi/ds2-mss54';
-import { DataList, DataRow, Fold, LABEL, MultiTitle, Section, humanName } from '../../components/ui';
+import { DataList, DataRow, Fold, LABEL, PLAIN_LABEL, MultiTitle, Section, humanName } from '../../components/ui';
 import { useLang } from '../../lib/i18n';
 import { decodeRead, faultEntries, faultSourceOfScan, isCommonIdent, loadEcuCatalog, loadSgbdResults, readCutShort, scanSummary, telegramBytes, type EcuIndex, type EcuProfile } from '@tsunagi/monitoring-engine';
 import type { ScanResult, ScanRun } from '@tsunagi/monitoring-engine';
@@ -344,7 +344,7 @@ export function ScanViz({ run, progress, index, ownerChose, onSelect }: Pick<Sca
             <Section title={t.ident_count(answered.length)}>
                 <table className="w-full table-fixed border-collapse text-left">
                     <thead>
-                        <tr className={`${LABEL} normal-case tracking-normal text-slate-500`}>
+                        <tr className={`${PLAIN_LABEL} text-slate-500`}>
                             <th className="w-12 px-1 py-1 font-normal" />
                             <th className="px-1 py-1 font-normal">{t.ident_cols.module}</th>
                             <th className="w-24 px-1 py-1 font-normal">{t.ident_cols.part}</th>

@@ -3,7 +3,7 @@
 import { Play, Square } from 'lucide-react';
 import { startTransition, useEffect, useMemo, useState } from 'react';
 import { GateDialog } from '../../components/gate/GateDialog';
-import { DataList, LABEL, ListControls, OutputRow, Pill, Section, TextButton, humanName } from '../../components/ui';
+import { DataList, LABEL, PLAIN_LABEL, ListControls, OutputRow, Pill, Section, TextButton, humanName } from '../../components/ui';
 import type { Arming } from '../../hooks/useActuatorArming';
 import { mayActuate, telegramOfAgreed, type ActuationMode, type ActuationPermit } from '@tsunagi/monitoring-engine';
 import { startActuation } from '../../lib/actuation';
@@ -693,7 +693,7 @@ function ItemList({
         <>
             {featured.length > 0 ? (
                 <details open data-actuator-group>
-                    <summary className={`cursor-pointer select-none px-2 py-1.5 ${LABEL} normal-case tracking-normal text-slate-300`}>{group}</summary>
+                    <summary className={`cursor-pointer select-none px-2 py-1.5 ${PLAIN_LABEL} text-slate-300`}>{group}</summary>
                     <DataList>{first.map(render)}</DataList>
                 </details>
             ) : (
@@ -701,7 +701,7 @@ function ItemList({
             )}
             {rest.length > 0 && (
                 <details open={!!filter.trim() || undefined} data-items-more>
-                    <summary className={`cursor-pointer select-none px-2 py-1.5 ${LABEL} normal-case tracking-normal text-slate-500`}>{t.actuator_moreOf(rest.length, words)}</summary>
+                    <summary className={`cursor-pointer select-none px-2 py-1.5 ${PLAIN_LABEL} text-slate-500`}>{t.actuator_moreOf(rest.length, words)}</summary>
                     {restReady && <DataList>{rest.map(render)}</DataList>}
                 </details>
             )}

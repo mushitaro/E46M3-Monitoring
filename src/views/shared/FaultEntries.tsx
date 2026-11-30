@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useMemo, useState } from 'react';
-import { DataList, DataRow, Field, Fold, LABEL, MicroLabel, MultiTitle, Pill, Section, humanName } from '../../components/ui';
+import { DataList, DataRow, Field, Fold, LABEL, PLAIN_LABEL, MicroLabel, MultiTitle, Pill, Section, humanName } from '../../components/ui';
 import { useShowDetail } from '../../components/shell/ShowDetail';
 import { isShown, useFaultDetail, type FaultShown } from './FaultDetail';
 import { useLang } from '../../lib/i18n';
@@ -127,7 +127,7 @@ const COL_DETAIL = 'w-12 shrink-0 text-right';
 function FaultColumns() {
     const { t } = useLang();
     return (
-        <div className={`hidden items-baseline gap-x-3 px-2 ${LABEL} normal-case tracking-normal text-slate-600 min-[900px]:flex`} aria-hidden>
+        <div className={`hidden items-baseline gap-x-3 px-2 ${PLAIN_LABEL} text-slate-600 min-[900px]:flex`} aria-hidden>
             <span className="w-10 shrink-0 text-right">{t.fault_cols.code}</span>
             <span className="min-w-0 flex-1">{t.fault_cols.name}</span>
             <span className={COL_STATE}>{t.fault_cols.state}</span>
@@ -175,11 +175,11 @@ export function FaultEntryRow({
             trailing={
                 <>
                     <span className={COL_STATE}>
-                        <Pill>{state}</Pill>
+                        <Pill plain>{state}</Pill>
                     </span>
                     <span className={`${COL_COUNT} font-mono text-[10px] text-slate-500`}>{e.count !== null ? t.fault_times(e.count) : t.fault_unknown}</span>
                     <span className={COL_MARKS}>
-                        <Pill tone={e.lamp ? 'danger' : 'neutral'}>{lamp}</Pill>
+                        <Pill plain tone={e.lamp ? 'danger' : 'neutral'}>{lamp}</Pill>
                     </span>
                     <span className={`${COL_DETAIL} text-[11px] text-blue-400`}>
                         <span>{more ? t.fault_detailMore : t.fault_detail}</span>

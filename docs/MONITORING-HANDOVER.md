@@ -1,11 +1,11 @@
-# 引継ぎ資料
+# MONITORING 引継ぎ資料
 
 > **開発者向けの文書。** 車の操作で AI ができること・止める理由は、`monitoring_capabilities`（＝[`docs/CAPABILITIES.md`](CAPABILITIES.md)、コードから生成）が答える。ここと食い違ったら、そちらが正しい。
 
 2026-12-01（JST）作成。開発に使っていた AI のアカウントを閉じるので、これまでの経緯・決まり・今の状態・残っている仕事を一つに残す。
 
 これは公開してよい部分だけの版。スレッドのやり取り、配信の細部、設計のページの写しを含む全部入りの版は、非公開の
-`E46M3-Monitoring-data` の `handover/HANDOVER-full.md` にある。秘密の値はどちらにも書いていない。
+`E46M3-Monitoring-data` の `monitoring-handover/MONITORING-HANDOVER-full.md` にある。秘密の値はどちらにも書いていない。
 
 ## 1. 何のためのものか
 

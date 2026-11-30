@@ -1162,7 +1162,7 @@ export default function Home() {
         ) : (
             <DiagnosisView faults={link.faults} rawFaults={link.rawFaults} catalog={catalog} jobRows={rowProps('diagnosis')} />
         ),
-        datalog: <DatalogView datalog={datalog} plan={datalogPlan} jobRows={rowProps('datalog')} />,
+        datalog: <DatalogView datalog={datalog} plan={datalogPlan} mss54={hasDecoder(ecuId)} jobRows={rowProps('datalog')} />,
         adaptation: (
             <AdaptationView
                 blocks={link.adaptations}

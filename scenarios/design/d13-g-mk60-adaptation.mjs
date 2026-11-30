@@ -17,7 +17,7 @@ export default {
         check('G-1 頭は「DSC MK60 · 合わせる・学習」で、読めない学習値の段が無い', (page) =>
             has(page, MAIN, ['DSC MK60 · 合わせる・学習'], ['適応値（学習値）', 'このアプリでは読めません'])),
         check('G-2 行の順は舵角が先', async (page) => {
-            const rows = await page.locator(`${MAIN} li[data-row]`).evaluateAll((lis) => lis.map((li) => li.getAttribute('data-row')));
+            const rows = await page.locator(`${MAIN} li[data-row]:visible`).evaluateAll((lis) => lis.map((li) => li.getAttribute('data-row')));
             return rows[0] === 'LENKWINKEL_DSC_ABGLEICHEN' ? true : `先頭：${rows[0]}`;
         }),
         { ui: 'click', selector: '#narrow-list li[data-row="LENKWINKEL_DSC_ABGLEICHEN"] [data-row-name]', settle: 800 },

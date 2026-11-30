@@ -107,8 +107,10 @@ describe('every job has one row on one tab, or a reason it has none (PR 4)', () 
         expect([...parts]).toEqual(['output']);
         const counts: Record<string, number> = {};
         for (const p of placed) if (p.place.tab) counts[p.place.tab] = (counts[p.place.tab] ?? 0) + 1;
-        // The six EWS initialisations withheld (D1, above) left SERVICE (1) and ADAPTATION (5).
-        expect(counts).toEqual({ actuator: 866, diagnosis: 642, service: 509, adaptation: 315, datalog: 1705 });
+        // The six EWS initialisations withheld (D1, above) left SERVICE (1) and ADAPTATION (5). SMG II's
+        // TESTPRG_STOP moved from SERVICE to ACTUATOR, where canvas M7 draws it (0.4.0): one job, nothing else.
+        expect(tabOf('smg2.TESTPRG_STOP')).toBe('actuator');
+        expect(counts).toEqual({ actuator: 867, diagnosis: 642, service: 508, adaptation: 315, datalog: 1705 });
     });
 });
 

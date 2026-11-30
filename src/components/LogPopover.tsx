@@ -76,10 +76,12 @@ export function LogPopover({
     // Each line in the reader's words, with the module's name (lib/logWords; canvas N4). The bytes are
     // folded first, and open from the line as the link wrote them.
     const words = useMemo(() => {
+        // Only while the log is open: closed, nothing reads them, and the link writes a line a frame.
+        if (!open) return new Map<LogLine, string>();
         const folded = all.map((l) => ({ ...l, text: foldHex(l.text, t.log_bytes).text }));
         const said = logWords(folded, lang, nameOf ?? (() => null));
         return new Map(all.map((l, i) => [l, said[i]]));
-    }, [all, lang, nameOf, t]);
+    }, [open, all, lang, nameOf, t]);
     const counts = useMemo(() => filterCounts(all), [all]);
 
     // Follow the tail while open. A log you have to scroll to see the newest

@@ -89,6 +89,9 @@ function withheld(moduleId: string, job: Pick<CatalogJob, 'id'>, telegram: Teleg
     return framesOf(telegram).some((b) => w.some((x) => b[0] === x.address));
 }
 
+/** A test program's own stop (SMG II's TESTPRG_STOP). */
+const TEST_PROGRAM_STOP = /^TESTPRG_STOP$/;
+
 export function placeOf(
     moduleId: string,
     job: Pick<CatalogJob, 'id' | 'class' | 'args' | 'results' | 'catalogOnly'>,
@@ -111,6 +114,9 @@ export function placeOf(
         return at('datalog', part);
     }
     if (MODULE_RESET.test(id)) return at('service', 'step');
+    // The stop of a running test program sits with the parts it stops (canvas M7: 「実行中のテストプログラムを終える
+    // · TESTPRG_STOP · RUN」, after the items). SERVICE's procedures send it themselves.
+    if (TEST_PROGRAM_STOP.test(id)) return at('actuator', 'output');
     if (nature.startsWith('a_') || nature === 'c_sim') return at('actuator', 'output');
     if (nature === 'c_clear') return at(FAULT_CLEAR.test(id) ? 'diagnosis' : 'adaptation', 'step');
     if (nature === 'c_adapt') return at('adaptation', 'step');

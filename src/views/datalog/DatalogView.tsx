@@ -86,8 +86,8 @@ export function DatalogView({
   const look = useLook(datalog);
   const last = datalog.samples[datalog.samples.length - 1];
   // Another module than the DME (canvas J1): its 「値を見る」 rows come first, under its name; the DME's
-  // recorder is drawn only once something is chosen into the record.
-  const recorder = mss54 || datalog.selected.length > 0 || datalog.running;
+  // recorder is drawn only while it records (the DME records whichever module is chosen).
+  const recorder = mss54 || datalog.running;
   const name = jobRows ? (lang === "ja" ? jobRows.profile.name || jobRows.profile.name_en : jobRows.profile.name_en || jobRows.profile.name).split(/\s*[（(]/)[0] : "";
   return (
     <Pane>
@@ -124,7 +124,18 @@ export function DatalogView({
       </Section>
 
       {/* The recording's cuts (canvas M4: 「区切り」), from its start. */}
-      {datalog.segments.length > 0 && <Segments datalog={datalog} />}
+      {datalog.segments.length > 1 ? (
+        <Segments datalog={datalog} />
+      ) : datalog.segments.length === 1 ? (
+        // One stretch: its start only. The rates per stretch are worked out once there are two, so a
+        // recording does not go through every sample twice a second for one line (design D10's weight).
+        <Section title={t.datalog_segments} count={1}>
+          <p className="px-2 py-2 text-xs">
+            <span className="mr-3 font-mono text-[11px] tabular-nums text-slate-500">{clockOf(datalog.segments[0].from)}</span>
+            <span className="text-slate-200">{t.datalog_segmentWhy.start}</span>
+          </p>
+        </Section>
+      ) : null}
       {plan && <PlanSteps plan={plan} datalog={datalog} />}
 
       <Section title={t.channels_now} count={datalog.selected.length}>
@@ -284,11 +295,37 @@ function rpmOf(values: Partial<Record<string, number | null>>, channels: readonl
   return null;
 }
 
+/** How many samples came by `to`, or before `to` when `before` (the samples are in time order). */
+function countUpTo(samples: readonly { time: number }[], to: number, before = false): number {
+  let lo = 0;
+  let hi = samples.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1;
+    if (before ? samples[mid].time < to : samples[mid].time <= to) lo = mid + 1;
+    else hi = mid;
+  }
+  return lo;
+}
+
+/**
+ * Drawn again only when what it draws changed: the stretches, or a sample arrived inside the last one.
+ * A recording adds a sample twice a second, and each one redrew every stretch from every sample
+ * (design D10's weight).
+ */
+const Compare = memo(CompareGraphs, (a, b) => {
+  if (a.datalog.recorded !== b.datalog.recorded || a.datalog.engineRpm !== b.datalog.engineRpm) return false;
+  if (a.datalog.moduleInfo !== b.datalog.moduleInfo || a.datalog.samples[0] !== b.datalog.samples[0]) return false;
+  if (a.windows.length !== b.windows.length) return false;
+  if (a.windows.some((w, i) => w.from !== b.windows[i].from || w.to !== b.windows[i].to)) return false;
+  const to = a.windows[a.windows.length - 1]?.to ?? -Infinity;
+  return countUpTo(a.datalog.samples, to) === countUpTo(b.datalog.samples, to);
+});
+
 /**
  * Two stretches the plan's capture marked, overlaid against engine speed: the first and the last,
  * so a repeat of the same pull can be laid on the one before (SC13: 「1 回目と比べて」).
  */
-function Compare({
+function CompareGraphs({
   datalog,
   windows,
   look,
@@ -301,7 +338,7 @@ function Compare({
   const panels = useMemo(() => {
     // The quantities both stretches carry, engine speed and the gear aside, grouped as the graphs are.
     const inWindow = windows.map((w) =>
-      datalog.samples.filter((s) => s.time >= w.from && s.time <= w.to),
+      datalog.samples.slice(countUpTo(datalog.samples, w.from, true), countUpTo(datalog.samples, w.to)),
     );
     const rpmChannels = datalog.engineRpm ? [datalog.engineRpm] : sameQuantity("3:n");
     const common = datalog.recorded.filter(

@@ -363,21 +363,21 @@ export function pictureOf(s: ProbeSessions, live: ProbeLive | null | undefined):
 /** MULTI on PROBE's board, under its title (canvas P2: 「自動のグラフ · AI も読んでいます」 when nothing is placed). */
 export function BoardViz({ s, live }: { s: ProbeSessions; live?: ProbeLive | null }) {
     const { t } = useLang();
+    // Once: it goes through every sample of the recording (design D10's weight).
     const { picture } = pictureOf(s, live);
     return (
         <div className="flex h-full flex-col p-4">
             <MultiTitle>{picture.kind === 'auto' ? t.board_autoTitle : t.board_vizTitle}</MultiTitle>
             <div className="min-h-0 flex-1">
-                <BoardPicture s={s} live={live} />
+                <Picture s={s} live={live} pic={picture} />
             </div>
         </div>
     );
 }
 
-function BoardPicture({ s, live }: { s: ProbeSessions; live?: ProbeLive | null }) {
+function Picture({ s, live, pic }: { s: ProbeSessions; live?: ProbeLive | null; pic: BoardPicture }) {
     const { t } = useLang();
     const recording = live && live.sessionId === s.current && live.samples.length > 0 ? live : null;
-    const { picture: pic } = pictureOf(s, live);
     switch (pic.kind) {
         case 'graph':
             // A graph is what a driver glances at: the first open one, large.

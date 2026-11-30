@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { startTransition, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { channelId, planBlockReads, type ChannelId } from '@tsunagi/ds2-mss54';
 import type { LiveSample, useDs2Link } from '@/hooks/useDs2Link';
 import { datalogCsv, download, stamp } from '@/lib/download';
@@ -197,8 +197,13 @@ export function useDatalog(link: Link, others: { ledger: Ledger; index: EcuIndex
             const now = performance.now();
             if (now - flushAtRef.current < FLUSH_INTERVAL_MS) return;
             flushAtRef.current = now;
-            setLatest(sample.values);
-            setSamples(buf.slice());
+            // A transition: the screen draws the new samples in slices between the page's other work, so
+            // a recording never holds the page for one long stretch (design D10's weight). A tap, the
+            // hub's STOP among them, goes first.
+            startTransition(() => {
+                setLatest(sample.values);
+                setSamples(buf.slice());
+            });
         },
         [captureOf, pushSegment],
     );

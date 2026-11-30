@@ -93,7 +93,7 @@ import { moduleLogGate, moduleLogValues, type ModuleLogRead } from '../sgbd/logC
 import { DME_ADDRESS, commonIdent, fittedFrom, frameVerdict, isCommonIdent, isM3, kwpIdentityGroup, mayModuleBeSent, ruleFor, type Fitment, type Fitted } from '../variants.ts';
 import type { Ledger } from '../ledger.ts';
 import { mayRun, clearFaultsCommand, frameReadsInJob, readerOf, isReadOnlyControl, permitCovers, readFramesOf, telegramBytes, type ActuationPermit, type ReadFrames, type SendRequirement } from '../runGate.ts';
-import { isReadNature, natureOf, MIN_RUN_VOLTAGE } from '../policy.ts';
+import { isReadNature, natureOf, MIN_RUN_VOLTAGE, ENGINE_RUNNING_RPM } from '../policy.ts';
 import { NotSentError, notSentOf, type NotSent } from './notSent.ts';
 import {
     VEHICLE_STATE_MAX_AGE_MS,
@@ -217,8 +217,6 @@ function logBlocks(channels: readonly ChannelId[], withModules: boolean) {
 
 /** Engine speed (`n`) and battery (`ub`): measured before a job that drives something. */
 const ENGINE_BLOCK = 3;
-/** Below this the engine is not taken as running (an idling S54 is ~900 rpm). */
-const ENGINE_RUNNING_RPM = 400;
 
 /** A cable this browser has already been allowed: an FTDI device over WebUSB, or a port over Web Serial. */
 async function hasPermittedCable(): Promise<boolean> {
@@ -827,6 +825,7 @@ export class LinkSession {
             const measured = { voltageV: state?.voltageV ?? null, rpm: state?.rpm ?? null };
             if (!state) throw notSent('link', 'the battery and the engine could not be measured (the DME did not answer its own status jobs)');
             this.append('rx', `battery ${measured.voltageV ?? '—'} V, engine ${measured.rpm ?? '—'} rpm`);
+            this.noteRunState(measured.voltageV, measured.rpm);
             return this.judgeRun(measured, engine, notSent);
         }
         if (!isM3(this.fitmentNow) || !block) throw notSent('link', 'the DME has not been identified, so the battery and the engine cannot be measured');
@@ -844,6 +843,7 @@ export class LinkSession {
         const ub = values[`${ENGINE_BLOCK}:ub`] ?? null;
         const rpm = values[`${ENGINE_BLOCK}:n`] ?? null;
         this.append('rx', `battery ${ub ?? '—'} V, engine ${rpm ?? '—'} rpm`);
+        this.noteRunState(ub, rpm);
         this.judgeRun({ voltageV: ub, rpm }, engine, notSent);
     }
 
@@ -1326,6 +1326,7 @@ export class LinkSession {
                         requiredLength: need,
                         short,
                         error: null,
+                        at: appNow(),
                     });
                 } catch (e) {
                     const message = e instanceof Error ? e.message : String(e);
@@ -1338,6 +1339,7 @@ export class LinkSession {
                         requiredLength: adaptationBlockMinLength(block),
                         short: false,
                         error: message,
+                        at: appNow(),
                     });
                 }
             }
@@ -2305,6 +2307,51 @@ export class LinkSession {
 
     /** Read the car's speed (DME block 19) now, as an operation of its own. */
     readonly readVehicleState = () => this.run('Read vehicle state', async (link) => this.measureMotion(link));
+
+    /**
+     * The car as a run's conditions ask for it — standing, the battery, the engine — read for the screen
+     * (SERVICE, canvas M6: a procedure chosen shows each condition with what the DME says now). Reads only:
+     * the speed as `readVehicleState`, then on the M3 the battery and the engine speed (DME block 3), kept
+     * in the vehicle state beside the speed. Nothing is judged here; the run measures again before it sends
+     * (`preflightRun`), and that measurement is the one the gate takes.
+     */
+    readonly readRunConditions = () =>
+        this.run('Read run conditions', async (link) => {
+            const motion = await this.measureMotion(link);
+            // Another E46's DME answered all three in measureMotion (readDmeState), and they are noted.
+            if (!isM3(this.fitmentNow)) return motion;
+            const values = await this.readEngineBlock(link).catch((e) => {
+                this.append('warn', `battery and engine read failed: ${e instanceof Error ? e.message : String(e)}`);
+                return null;
+            });
+            if (values) this.noteRunState(values[`${ENGINE_BLOCK}:ub`] ?? null, values[`${ENGINE_BLOCK}:n`] ?? null);
+            return motion;
+        });
+
+    /** DME block 3 (the MSS54's battery and engine speed), decoded. */
+    private async readEngineBlock(link: Ds2Link): Promise<LiveValues> {
+        const block = blockBySelection(ENGINE_BLOCK);
+        if (!block) throw new Error(`DME block ${ENGINE_BLOCK} is not defined`);
+        const req = liveBlockRequest(ENGINE_BLOCK);
+        this.append('tx', `Battery and engine (DME block ${ENGINE_BLOCK})`);
+        const frame = await this.readFrame(link.to(DME), 'mss54', `LIVE_${ENGINE_BLOCK}`, req.control, req.payload, { attempts: 2 });
+        link.assertPositive(frame, `Battery and engine (DME block ${ENGINE_BLOCK})`);
+        const values: LiveValues = {};
+        for (const v of decodeLiveBlock(block, frame)) values[channelId(ENGINE_BLOCK, v.symbol)] = v.value;
+        this.append('rx', `battery ${values[`${ENGINE_BLOCK}:ub`] ?? '—'} V, engine ${values[`${ENGINE_BLOCK}:n`] ?? '—'} rpm`);
+        return values;
+    }
+
+    /**
+     * The battery and the engine speed just measured, kept beside the speed so the screen says what was
+     * measured (the conditions under a procedure, canvas M6). The speed and its age are left as they were.
+     */
+    private noteRunState(voltageV: number | null, rpm: number | null): void {
+        const now = this.vehicleNow;
+        if (!now) return;
+        const num = (v: number | null) => (typeof v === 'number' && Number.isFinite(v) ? v : null);
+        this.noteVehicleState({ ...now, voltageV: num(voltageV), rpm: num(rpm) });
+    }
 
     /**
      * One beat of the heartbeat, called every KEEP_ALIVE_INTERVAL_MS by whoever keeps the timer (the

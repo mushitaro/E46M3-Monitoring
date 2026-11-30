@@ -76,6 +76,8 @@ export interface AdaptationRead {
     requiredLength: number;
     short: boolean;
     error: string | null;
+    /** When the block was read (appNow), for the table's head (canvas M5: 「読取 03:10」). */
+    at?: number;
 }
 
 /**

@@ -5,8 +5,8 @@ import { ScanLine } from 'lucide-react';
 import {
     DataList,
     DataRow,
-    Fold,
     LABEL,
+    MicroLabel,
     ListControls,
     Pane,
     Section,
@@ -18,7 +18,8 @@ import { JobRows, type JobRowsProps } from '../../components/JobRows';
 import { faultEntries, faultSourceOfRaw, text as resolveText, type EcuProfile } from '@tsunagi/monitoring-engine';
 import { Awaiting } from '../shared/Awaiting';
 import { CountReadout } from '../shared/CountReadout';
-import { FaultEntries } from '../shared/FaultEntries';
+import { FaultDetailPanel, FaultEntries } from '../shared/FaultEntries';
+import { useFaultDetail } from '../shared/FaultDetail';
 
 /**
  * What the link read, and nothing else about the link.
@@ -30,7 +31,8 @@ import { FaultEntries } from '../shared/FaultEntries';
  * make `memo` able to say no.
  */
 export interface FaultRead {
-    ident: { hex: string; length: number } | null;
+    /** The identity's answer. Kept in the record; not drawn on the main screen (design v20). */
+    ident?: { hex: string; length: number } | null;
     faults: ErrorMemoryEntry[] | null;
     /** A module with no decoder: the frames its own FS_LESEN sends, and the bytes that came back. */
     rawFaults: RawFaultRead[] | null;
@@ -46,7 +48,6 @@ export interface FaultRead {
  * from a table rather than invented.
  */
 export const DiagnosisView = memo(function DiagnosisView({
-    ident,
     faults,
     rawFaults,
     catalog,
@@ -84,42 +85,20 @@ export const DiagnosisView = memo(function DiagnosisView({
         });
     }, [catalog, query]);
 
+    const hex = catalog ? `0x${catalog.address.toString(16).toUpperCase().padStart(2, '0')}` : null;
+    const name = catalog ? (lang === 'ja' ? catalog.name || catalog.name_en : catalog.name_en || catalog.name) : null;
+
     return (
         <Pane>
-            {ident && (
-                <Section title="IDENT" note={t.ident_note(ident.length)}>
-                    {/* The identity's bytes, folded: off the main screen, one press away (audit U10). */}
-                    <Fold label={t.fault_bytes}>
-                        <p className="max-w-[60ch] break-all font-mono text-xs text-slate-300">{ident.hex}</p>
-                    </Fold>
-                </Section>
+            {/* The module, by its name and address (canvas M2). Its identity's bytes are not on the main
+                screen or in the header any more (design v20: 「ヘッダは IDENT の16進をやめ、モジュール名だけ」);
+                they are in the record, and its parts are MULTI's on ALL MODULES. */}
+            {name && (
+                <div className="flex items-baseline justify-between gap-3">
+                    <MicroLabel className="normal-case tracking-normal text-slate-300">{name}</MicroLabel>
+                    <span className="shrink-0 font-mono text-[11px] text-slate-500">{hex}</span>
+                </div>
             )}
-
-            {/* The module's own jobs on DIAGNOSIS (its identity, coding and fault reads, the clear), folded
-                under the faults: the faults are what this tab is for (audit H6, canvas M2). Opened, they are
-                the same rows the assistant reads (lib/rows). The fold opens by itself for a row someone
-                chose or put here (monitoring_stage), and while the filter is on: a row looked for is shown. */}
-            {jobRows && (
-                <details
-                    data-rows-fold="diagnosis"
-                    open={!folded}
-                    onToggle={(e) => {
-                        const open = e.currentTarget.open;
-                        if (open === !folded) return;
-                        setFoldOpen(open);
-                        setShutFor(open ? null : foldKey);
-                    }}
-                >
-                    <summary className={`cursor-pointer select-none py-1 ${LABEL} text-slate-500`}>{t.rows_title.diagnosis}</summary>
-                    <JobRows tab="diagnosis" {...jobRows} />
-                </details>
-            )}
-
-            {/* The ECU's learned values used to be a section here, read from a
-                sub-action button. They have their own tab now — see
-                `views/adaptation`. They are not a footnote to the fault memory:
-                after a repair they are the thing you came to look at, and the
-                ECU's reset for them needed somewhere to be refused out loud. */}
 
             <Section
                 title={t.faults_read}
@@ -128,14 +107,15 @@ export const DiagnosisView = memo(function DiagnosisView({
             >
                 {/* One part for every reading (views/shared/FaultEntries): the MSS54's decoder, the module's own
                     FS_LESEN run here (lib/sgbd/faultRead), where its SGBD reads the records (faultLayouts, not
-                    yet confirmed on a car), the MK60's $58 estimate. The six questions under each row; the bytes
-                    folded at the foot, the answer still (audit K4, U10). */}
+                    yet confirmed on a car), the MK60's $58 estimate. One line a fault; its six questions and the
+                    bytes are MULTI's, behind 「詳細」 (canvas M2, M3; audit K4, U10). */}
                 {entries ? (
                     <FaultEntries
                         entries={entries}
                         bytes={rawFaults ?? undefined}
                         unverified={source?.via === 'fault-layout' ? t.faults_layout_unverified : source?.via === 'kwp-iso14230' ? t.faults_kwp_estimated : undefined}
                         emptyText={t.faults_none}
+                        where={hex ?? ''}
                     />
                 ) : rawFaults ? (
                     // Nothing reads this answer: its bytes are all there is, one press away.
@@ -145,54 +125,96 @@ export const DiagnosisView = memo(function DiagnosisView({
                 )}
             </Section>
 
+            {/* The ECU's learned values have their own tab (views/adaptation). */}
+
+            {/* The module's own jobs on DIAGNOSIS (its identity, coding and fault reads, the clear), folded
+                under the faults: the faults are what this tab is for (audit H6, canvas M2). Opened, they are
+                the same rows the assistant reads (lib/rows). The fold opens by itself for a row someone
+                chose or put here (monitoring_stage), and while the filter is on: a row looked for is shown. */}
+            {jobRows && (
+                <details
+                    data-rows-fold="diagnosis"
+                    className="border-t border-slate-800/60"
+                    open={!folded}
+                    onToggle={(e) => {
+                        const open = e.currentTarget.open;
+                        if (open === !folded) return;
+                        setFoldOpen(open);
+                        setShutFor(open ? null : foldKey);
+                    }}
+                >
+                    <summary className={`cursor-pointer select-none py-1.5 ${LABEL} text-slate-500`}>{t.rows_title.diagnosis}</summary>
+                    <JobRows tab="diagnosis" {...jobRows} />
+                </details>
+            )}
+
+            {/* The whole fault table the SGBD publishes, folded at the foot (canvas M2): a code you have not
+                got is still one you may look up, and it is the evidence that the names above are read from a
+                table rather than invented. */}
             {catalog && (
-                <Section title={t.faultRef} count={catalog.faultText.length} info={t.faultRef_info}>
-                    <ListControls
-                        query={query}
-                        onQuery={setQuery}
-                        placeholder={t.faultRef_search}
-                        shown={hits.length}
-                        total={catalog.faultText.length}
-                    />
-                    <DataList className="mt-3">
-                        {hits.map((f) => {
-                            const x = resolveText(catalog, f.text, lang);
-                            return (
-                                <DataRow
-                                    key={f.code}
-                                    code={f.code}
-                                    name={x.text}
-                                    detail={
-                                        x.original !== x.text ? (
-                                            <p className="font-mono text-[10px] text-slate-500">{x.original}</p>
-                                        ) : undefined
-                                    }
-                                />
-                            );
-                        })}
-                    </DataList>
-                </Section>
+                <details className="border-t border-slate-800/60" data-fault-table>
+                    <summary className={`cursor-pointer select-none py-1.5 ${LABEL} text-slate-500`}>
+                        {t.faultRef} <span className="font-mono normal-case tracking-normal text-slate-600">({catalog.faultText.length})</span>
+                    </summary>
+                    <Section title={t.faultRef} count={catalog.faultText.length} info={t.faultRef_info}>
+                        <ListControls
+                            query={query}
+                            onQuery={setQuery}
+                            placeholder={t.faultRef_search}
+                            shown={hits.length}
+                            total={catalog.faultText.length}
+                        />
+                        <DataList className="mt-3">
+                            {hits.map((f) => {
+                                const x = resolveText(catalog, f.text, lang);
+                                return (
+                                    <DataRow
+                                        key={f.code}
+                                        code={f.code}
+                                        name={x.text}
+                                        detail={
+                                            x.original !== x.text ? (
+                                                <p className="font-mono text-[10px] text-slate-500">{x.original}</p>
+                                            ) : undefined
+                                        }
+                                    />
+                                );
+                            })}
+                        </DataList>
+                    </Section>
+                </details>
             )}
         </Pane>
     );
 });
 
 /**
- * How many faults are stored — the one number this tab is about.
+ * MULTI on one module's DIAGNOSIS. With a fault chosen, its six questions (canvas M3, views/shared
+ * FaultDetail). Before one is, how many faults are stored, and how many of them are there now and how many
+ * from before, as the module's own read says (canvas M2).
  *
- * Nothing read yet is an EMPTY state, not a zero. Rendering "—" put a barely
- * visible dash in the middle of a 460px void; the canonical placeholder says
- * what the instrument is waiting for instead.
+ * Nothing read yet is an EMPTY state, not a zero: the canonical placeholder says what the instrument is
+ * waiting for instead.
  */
-export function DiagnosisViz({ faults }: Pick<FaultRead, 'faults'>) {
+export function DiagnosisViz({ faults, rawFaults = null }: Pick<FaultRead, 'faults'> & Partial<Pick<FaultRead, 'rawFaults'>>) {
     const { t } = useLang();
-    const n = faults?.length;
-    if (n === undefined) return <Awaiting icon={ScanLine} label={t.awaiting_read} />;
+    const { shown } = useFaultDetail();
+    const entries = useMemo(() => {
+        const source = faults ? ({ via: 'mss54-decoder', entries: faults } as const) : rawFaults ? faultSourceOfRaw(rawFaults) : null;
+        return source ? faultEntries(source, null) : null;
+    }, [faults, rawFaults]);
+    if (shown) return <FaultDetailPanel shown={shown} />;
+    if (!entries) return <Awaiting icon={ScanLine} label={t.awaiting_read} />;
+    const n = entries.length;
+    const said = entries.filter((e) => e.present !== null);
+    const now = said.length ? said.filter((e) => e.present).length : null;
+    const past = said.length ? said.filter((e) => !e.present).length : null;
     return (
-        <CountReadout
-            value={n}
-            tone={n === 0 ? 'text-emerald-400' : 'text-red-400'}
-            caption={n === 0 ? t.viz_clean : t.viz_faults}
-        />
+        <div className="flex h-full flex-col">
+            <div className="min-h-0 flex-1">
+                <CountReadout value={n} tone={n === 0 ? 'text-emerald-400' : 'text-red-400'} caption={n === 0 ? t.viz_clean : t.viz_faults} />
+            </div>
+            <p className="px-4 pb-3 text-center text-[11px] text-slate-500">{t.fault_summary(n, now, past)}</p>
+        </div>
     );
 }

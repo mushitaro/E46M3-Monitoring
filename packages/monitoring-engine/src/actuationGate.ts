@@ -39,7 +39,7 @@
  */
 import type { CatalogJob } from './ecuCatalog.ts';
 import type { Ledger } from './ledger.ts';
-import { actuationTerms, isReadOnlyControl, mayRun, READ_ONLY_CONTROLS, telegramBytes, type RunVerdict } from './runGate.ts';
+import { actuationTerms, isReadOnlyControl, mayRun, READ_ONLY_CONTROLS, sendsEwsInit, telegramBytes, type RunVerdict } from './runGate.ts';
 import { isAgreedFor, type AgreedFrame } from './sgbd/agreedFrame.ts';
 import type { Telegram } from './telegrams.ts';
 import { decisionFor, isReadNature } from './policy.ts';
@@ -69,6 +69,8 @@ export function mayActuate(
     ctx: ActuationContext,
 ): RunVerdict {
     if (job.catalogOnly) return { allowed: false, reason: 'run_block_noTelegram' };
+    // The immobiliser sync is withheld by the owner (D1), in PRACTICE as on a car (runGate.sendsEwsInit).
+    if (sendsEwsInit(telegram, ctx.agreed)) return { allowed: false, reason: 'run_block_policyOff' };
     // A vehicle is attached. One decision, made in one place, unchanged.
     if (ctx.mode === 'vehicle') return mayRun(job, telegram, ledger, { moduleId: ctx.moduleId, motion: ctx.motion, group: ctx.group, args: ctx.args, agreed: ctx.agreed });
 

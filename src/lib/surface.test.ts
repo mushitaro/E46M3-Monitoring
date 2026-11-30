@@ -63,14 +63,21 @@ describe('every job has one row on one tab, or a reason it has none (PR 4)', () 
             if (nature === 'w') expect(x.place.hidden, key(x)).toBe('write');
             if (nature === 'a_safety') expect(x.place.hidden, key(x)).toBe('safety');
         }
-        // The immobiliser's sync with the DME (0x44) is never a row (T5): on every DME that has it.
+        // The immobiliser's sync with the DME (0x44) is never a row (T5): on every DME that has it. With it, the
+        // DME's own half, its EWS initialisation (control 0x6c; the plan's table 第 3 版 hides these, D1).
         expect(hidden.filter((x) => x.place.hidden === 'withheld').map(key).sort()).toEqual([
+            'bms46ds0.STEUERN_SYNC_MODE',
+            'bms46ds1.STEUERN_SYNC_MODE',
             'dde40kw0.WECHSELCODE_SYNC_DME',
             'me9k42.WECHSELCODE_SYNC_DME',
             'me9n45.WECHSELCODE_SYNC_DME',
             'mev9n46.WECHSELCODE_SYNC_DME',
             'mev9n46l.WECHSELCODE_SYNC_DME',
+            'ms420ds0.STEUERN_SYNC_MODE',
+            'ms430ds0.STEUERN_SYNC_MODE',
+            'mss54.EWS3_INITIALISIEREN',
             'mss54.EWS3_SYNC',
+            'mss54.STEUERN_SYNC_MODE',
         ]);
         // What a person uses is not hidden as the app's traffic (audit C3).
         for (const k of ['mss54.SLEEP_MODE', 'radio_bm54.STEUERN_AUDIO_KEY', 'cdc_46.STEUERGERAETE_RESET', 'mss54.EDIC_RESET', 'mss54.ABGAS_VARIANTE_LESEN', 'dsc_mk60.C_C_LESEN']) {
@@ -78,7 +85,8 @@ describe('every job has one row on one tab, or a reason it has none (PR 4)', () 
             if (x) expect(x.place.tab, k).not.toBeNull();
         }
         const by = (h: string) => hidden.filter((x) => x.place.hidden === h).length;
-        expect({ write: by('write'), safety: by('safety'), protocol: by('protocol'), withheld: by('withheld') }).toEqual({ write: 315, safety: 1, protocol: 340, withheld: 6 });
+        // withheld: the six syncs to 0x44 and the six EWS initialisations on the DME (D1, above).
+        expect({ write: by('write'), safety: by('safety'), protocol: by('protocol'), withheld: by('withheld') }).toEqual({ write: 315, safety: 1, protocol: 340, withheld: 12 });
     });
 
     it('puts each kind where the canvas does (V2): memory reads on SERVICE, learnt values on ADAPTATION', () => {
@@ -99,7 +107,8 @@ describe('every job has one row on one tab, or a reason it has none (PR 4)', () 
         expect([...parts]).toEqual(['output']);
         const counts: Record<string, number> = {};
         for (const p of placed) if (p.place.tab) counts[p.place.tab] = (counts[p.place.tab] ?? 0) + 1;
-        expect(counts).toEqual({ actuator: 866, diagnosis: 642, service: 510, adaptation: 320, datalog: 1705 });
+        // The six EWS initialisations withheld (D1, above) left SERVICE (1) and ADAPTATION (5).
+        expect(counts).toEqual({ actuator: 866, diagnosis: 642, service: 509, adaptation: 315, datalog: 1705 });
     });
 });
 

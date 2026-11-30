@@ -299,8 +299,14 @@ export const ja: Localised = {
     },
     scan_shared: 'どれが付いているかは、MODULE で選んで開きます。',
     scan_summary: (m, f) => `${m} モジュール、故障 ${f} 件`,
-    scan_undecided: (names, byYear) =>
-        `?（${names.length === 2 ? names.join(' か ') : `${names.join('、')} のどれか`}${byYear ? '。年式で決まり、名乗りからは決められません' : '。名乗りからは決められません'}）`,
+    scan_undecided: (names, byYear) => {
+        // Short (design v20, M1): the names without their variants' parentheses, said once each; how many
+        // variants, where that is more than the names said.
+        const distinct = [...new Set(names.map((n) => n.split(/ ?[（(]/)[0].trim()))];
+        const which = distinct.length <= 2 ? distinct.join(' か ') : `${distinct.join('、')} のどれか`;
+        const many = names.length > distinct.length ? `（${names.length} 種のどれか）` : '';
+        return `? ${which}${many}${byYear ? '（年式で決まる）' : ''}`;
+    },
     scan_partial: '途中までしか読めませんでした。読めたところまでを出しています（一覧は短いかもしれません）。',
     scan_reason: (r) =>
         /no fault-read frame is common/.test(r)
@@ -393,8 +399,8 @@ export const ja: Localised = {
     proc_title: 'ガイド手順（試験プログラム）',
     proc_duration: '所要時間',
     proc_engine: 'エンジン',
-    proc_engineRun: '稼働',
-    proc_engineOff: '停止',
+    proc_engineRun: 'かけた状態',
+    proc_engineOff: '止めた状態',
     proc_results: '結果ブロック',
     proc_status: '実行ステータス',
     proc_activity: '進行状況コード',
@@ -405,6 +411,35 @@ export const ja: Localised = {
     proc_readingFrom: '結果',
     det_sgbdComment: 'SGBD コメント',
     proc_steps: 'ECU が実行する手順',
+    proc_more: (n) => `ほか ${n} 件`,
+    cond_stationary: (kmh, state) =>
+        state === 'unmeasured' ? '停車：押したときに DME で車速を測る' : `停車：車速 ${kmh ?? '—'} km/h（DME で測った${state === 'unmet' ? '・走っている' : ''}）`,
+    cond_voltage: (v) => (v === null ? '電圧 12 V 以上：押したときに測る' : `電圧 12 V 以上：${v.toFixed(1)} V`),
+    cond_engine: (wanted, rpm, running) =>
+        `エンジン：${wanted === 'run' ? '始動していること' : '止まっていること'}（${rpm === null ? '押したときに測る' : running ? `いまは回っている・${Math.round(rpm)} rpm` : 'いまは止まっている'}）`,
+    cond_neutral: 'ニュートラル',
+    cond_neutralNote: '（手順の説明から・表示だけ・門には足さない）',
+    cond_remeasure: '測り直す',
+    cond_next: {
+        start: 'START で始められます。',
+        measure: 'START を押すと、送る直前に測ってから始めます。',
+        stop: '止まると始められます。',
+        charge: '電圧が 12 V 以上になると始められます（充電器をつなぐ）。',
+        engineOn: 'エンジンをかけると始められます。',
+        engineOff: 'エンジンを止めると始められます。',
+    },
+    proc_progress: '手順の進み',
+    proc_step: { measure: '条件を測る', engine: 'エンジンを待つ', prepare: '前の手順を止める（TESTPRG_STOP）', read: '結果を読む' },
+    proc_work: { bleed: 'エア抜き', learn: '学習', adapt: '適応', measure: '測定', check: '点検', run: '実行' },
+    svc_jobs: 'ジョブ',
+    svc_memory: (first, n) => `メモリを読む（${first}${n > 1 ? ' ほか' : ''}）`,
+    svc_other: (first, n) => `ほかのジョブ（${first}${n > 1 ? ' ほか' : ''}）`,
+    svc_toActuator: '部品を動かすものは ACTUATOR',
+    adapt_source: (time) => `出所 MSS54 の SGBD と karter16 の表${time ? `・読取 ${time}` : ''}`,
+    adapt_title: '学習値',
+    adapt_valuesRead: '項目を読取',
+    adapt_blockFailed: (b, e) => `ブロック ${b} は読めませんでした（${e}）`,
+    adapt_blocksShort: (b) => `ブロック ${b} は答えが短く、終わりの値は「—」`,
     det_blockInferred: (j, a, v) =>
         `SGBD はこの対応を明示していません。結果名の接頭辞から ${j}（${a} = ${v}）と推定しています。`,
     gear_windows: 'ギアごとの測定窓',
@@ -875,6 +910,22 @@ export const ja: Localised = {
     fault_untranslated: '訳が無い（SGBD のまま）',
     fault_bytes: 'バイトを見る（生の答え）',
     fault_other: 'ほかの結果（SGBD の名前のまま）',
+    fault_detail: '詳細',
+    actuator_more: (n) => `ほか ${n} 件`,
+    actuator_title: '作動中のもの',
+    actuator_how: { stop: '止めた', timeout: '時間切れで止まった', switch: '切り替えで止めた', lineBack: '接続が戻って止めた', leave: '閉じるときに止めた' },
+    actuator_last: ({ part, seconds, at, how }) => `直前：${part}${seconds === null ? '' : ` ${seconds} 秒`}・${at}・${how}`,
+    actuator_hubLine: (part, left) => `${part}${left === null ? '' : ` · 残り ${left} 秒`}`,
+    fault_cols: { code: 'コード', name: '名前', state: '今か過去か', count: '回数', marks: 'SGBD が言う印' },
+    fault_detailTitle: ['故障 ', ' の詳細'],
+    fault_six: '六つの問い',
+    fault_sixFrom: 'SGBD の結果から',
+    fault_records: (n) => `記録時の状態 ${n} つ`,
+    fault_clearNote: '消すときは、停車を確かめて読み返してから。',
+    fault_summary: (n, now, past) => [`故障 ${n} 件`, now === null ? null : `今ある ${now}`, past === null ? null : `過去 ${past}`].filter(Boolean).join('・'),
+    ident_title: 'モジュールの識別',
+    ident_cols: { module: 'モジュール', part: '部品番号', sw: 'ソフト', made: '製造（週/年）' },
+    ident_open: '行を押すと、一覧でそのモジュールを開きます',
     fault_via: {
         'mss54-decoder': '出所：MSS54 の解読器',
         'sgbd-job': '出所：このモジュール自身の FS_LESEN（アプリの中で動かす）',

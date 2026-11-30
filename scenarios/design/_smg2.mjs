@@ -1,0 +1,7 @@
+/** The SMG II fault 0xB2 of 2026-11-28 in the practice car, as S34 puts it (packages/monitoring-engine/src/practiceCar.ts). */
+const RECORD = [0x43, 0xc4, 0x00, 0x41, 0x01, 0xc6, 0x00, 0x05, 0x00, 0x00, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00];
+export const SMG2_B2 = [0x01, 0xb2, 0x80, 0x00, ...RECORD, ...RECORD, ...RECORD, 0x00, 0x00];
+export const B2_CAR = { moduleFaults: { 0x32: SMG2_B2 } };
+
+/** The fault's row in MAIN: one per fault, marked with its code. */
+export const FAULT_ROW = '#narrow-list [data-fault="0xB2"]:visible';

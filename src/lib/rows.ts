@@ -21,6 +21,7 @@ import {
     mayActuate,
     mayRun,
     RUN_BLOCK_STOP,
+    telegramOfAgreed,
     type CatalogJob,
     type EcuProfile,
     type Ledger,
@@ -32,6 +33,7 @@ import {
     type TelegramTable,
 } from '@tsunagi/monitoring-engine';
 import { JOB_TABS, HIDDEN, placeOf, type Hidden, type JobTab, type RowPart } from './surface';
+import type { ActuatorItem } from './actuatorItems';
 
 /**
  * What a row says about sending it now:
@@ -53,7 +55,15 @@ export interface JobRow {
     reason: RunBlockKey | null;
     stop: StopId | 'route' | null;
     risk: CatalogJob['risk'];
+    /**
+     * One item of a job that takes values (lib/actuatorItems; design v20, M7): the part and what is done to
+     * it. The row is `job:key` on the screen and in the status; the job is still the SGBD's.
+     */
+    item?: { key: string; args: readonly string[]; featured: boolean; values: number };
 }
+
+/** A row's own name: its job, or its job and item (`STEUERN_STELLGLIED:HYDROPUMPE/AKTIV`). */
+export const rowId = (r: Pick<JobRow, 'job' | 'item'>) => (r.item ? `${r.job}:${r.item.key}` : r.job);
 
 export interface ModuleRows {
     module: string;
@@ -69,6 +79,8 @@ export interface RowsInput {
     motion: Motion;
     /** The link: on PRACTICE every tab asks `mayActuate`, as SERVICE's press does (page.tsx). */
     mode: 'practice' | 'vehicle';
+    /** The items of the jobs that split into them, by job (lib/actuatorItems), once their sets are loaded. */
+    items?: ReadonlyMap<string, readonly ActuatorItem[]>;
 }
 
 /** The verdict a row's press asks for: the same function, so the row and the press cannot disagree. */
@@ -96,6 +108,32 @@ export function rowsOf(input: RowsInput): ModuleRows {
             hidden[place.hidden]++;
             continue;
         }
+        const items = place.tab === 'actuator' ? input.items?.get(job.id) : undefined;
+        if (items?.length) {
+            for (const it of items) {
+                const c = it.choices[0];
+                const v = mayActuate(job, telegramOfAgreed(c.start), input.ledger, {
+                    moduleId: profile.id,
+                    mode: input.mode,
+                    motion: input.motion,
+                    group: profile.group,
+                    args: c.start.args,
+                    agreed: c.start,
+                });
+                const when = whenOf(v);
+                rows.push({
+                    job: job.id,
+                    tab: place.tab,
+                    part: place.part,
+                    name: it.name,
+                    words: 'draft',
+                    ...(when.when !== 'refused' && it.choices.length > 1 ? { ...when, when: 'choose' as const } : when),
+                    risk: job.risk,
+                    item: { key: it.key, args: c.start.args, featured: it.featured, values: it.choices.length },
+                });
+            }
+            continue;
+        }
         const v = verdictFor(place.tab, job, { ...input, moduleId: profile.id, group: profile.group });
         rows.push({
             job: job.id,
@@ -118,18 +156,24 @@ const fold = (s: string) => s.normalize('NFKC').toLowerCase().replace(/[\s_\-・
  * filter): the same test on the same fields — the name in either language and the SGBD's job name.
  * Every word must match somewhere; an empty filter keeps every row.
  */
-export function matchesFilter(row: Pick<JobRow, 'job' | 'name'>, filter: string): boolean {
+export function matchesFilter(row: Pick<JobRow, 'job' | 'name'> & Pick<Partial<JobRow>, 'item'>, filter: string): boolean {
     const words = filter.normalize('NFKC').trim().split(/\s+/).filter(Boolean).map(fold);
     if (!words.length) return true;
-    const hay = [row.job, row.name.ja, row.name.en].map(fold);
+    const hay = [row.job, row.item?.key ?? '', row.name.ja, row.name.en].map(fold);
     return words.every((w) => hay.some((h) => h.includes(w)));
 }
 
 /** The rows one tab shows, filtered as the screen filters them, in the module's own order. */
 export function rowsOn(all: ModuleRows | null, tab: JobTab, filter = ''): JobRow[] {
     if (!all) return [];
-    return all.rows.filter((r) => r.tab === tab && matchesFilter(r, filter));
+    const rows = all.rows.filter((r) => r.tab === tab && matchesFilter(r, filter));
+    // SERVICE: the steps, then the memory reads, folded under them (canvas M6) — the screen's order.
+    if (tab === 'service') return [...rows.filter((r) => !isRead(r)), ...rows.filter(isRead)];
+    return rows;
 }
+
+/** On SERVICE a read is one of the module's memory (lib/surface). */
+const isRead = (r: JobRow) => r.part === 'value' || r.part === 'pick';
 
 /** The count each tab shows at its head: its rows under the filter, over how many it has. */
 export function tabCounts(all: ModuleRows | null, filter = ''): Record<JobTab, { shown: number; total: number }> {

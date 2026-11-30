@@ -1,8 +1,8 @@
 import { connectPractice, tool } from './_lib.mjs';
 import { PUMP_OFF, PUMP_ON, armedOnScreen, onModule, pageNow, wireSince } from './_ij.mjs';
 
-/** The STEUERN_STELLGLIED row on ACTUATOR. */
-const pumpRow = (page) => page.getByText('STEUERN_STELLGLIED', { exact: true }).first().locator('xpath=ancestor::*[.//*[@data-test="tj-start"]][1]');
+/** 「油圧ポンプを入れる」の行（STEUERN_STELLGLIED の項目、設計 M7）。 */
+const pumpRow = (page) => page.locator('li[data-row="STEUERN_STELLGLIED:HYDROPUMPE/AKTIV"]').first();
 /** HUB's ring. */
 const ring = (page) => page.locator('button.size-20:visible').first();
 
@@ -23,9 +23,8 @@ const scenario = {
                 desc: '油圧ポンプの START で確認の重ねが出る：何が起きるか・押すと測ること 3 つ・止まり方',
                 run: async (page) => {
                     const row = pumpRow(page);
-                    for (let i = 0; i < 20 && (await row.locator('select').count()) === 0; i++) await page.waitForTimeout(250);
-                    await row.locator('select').selectOption({ label: 'HYDROPUMPE · AKTIV · 0' });
-                    await row.locator('[data-test="tj-start"]').click();
+                    for (let i = 0; i < 20 && (await row.count()) === 0; i++) await page.waitForTimeout(250);
+                    await row.locator('[data-test="tj-run"]').click();
                     const dialog = page.locator('[role=dialog]').first();
                     await dialog.waitFor({ timeout: 3000 });
                     const text = await dialog.innerText();

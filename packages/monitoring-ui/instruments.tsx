@@ -91,6 +91,7 @@ const shopChrome = {
     op_stop: '停止',
     op_abort: '中止',
     op_start: '開始',
+    stop_all: 'すべて止める',
     tab_adaptation: '学習値',
     adaptations_read: '学習値を読む',
     clearFaults: '故障記録を消す',

@@ -2,7 +2,7 @@
 
 import { Zap } from 'lucide-react';
 import { DataList, DataRow, Field, Section, humanName } from '../../components/ui';
-import type { ArmedJob } from '../../lib/arming';
+import type { ArmedJob, Stopped } from '../../lib/arming';
 import type { JobRunResult } from '@tsunagi/monitoring-engine';
 import { label, type EcuProfile } from '@tsunagi/monitoring-engine';
 import { useLang } from '../../lib/i18n';
@@ -32,7 +32,7 @@ export function ActuatorViz({
     lastRun,
 }: {
     profile: EcuProfile | null;
-    arming: { armed: ReadonlyMap<string, Pick<ArmedJob, 'jobId' | 'at' | 'timeoutS' | 'args' | 'moduleId'>> };
+    arming: { armed: ReadonlyMap<string, Pick<ArmedJob, 'jobId' | 'at' | 'timeoutS' | 'args' | 'moduleId'>>; last?: Stopped | null };
     workflows: Smg2Workflows | null;
     /** The link's last run: the start that went out, and its answer. */
     lastRun: JobRunResult | null;
@@ -41,13 +41,39 @@ export function ActuatorViz({
     const armed = [...arming.armed.values()];
     const now = useNow(armed.length ? 500 : null);
 
+    // Nothing on: says so, and what was on last — the part, how long it ran, when and how it stopped
+    // (design v20, M7: 「直前：油圧ポンプ [秒] 秒・03:20・止まった」). The status says the same (lastStop).
     if (armed.length === 0 || !profile) {
-        return <Awaiting icon={Zap} label={t.actuator_none} />;
+        const last = arming.last;
+        const part = last ? partName(last.entry.moduleId ?? profile?.id ?? '', profile?.jobs.find((j) => j.id === last.entry.jobId) ?? { id: last.entry.jobId }, last.entry.args, workflows) : null;
+        return (
+            <div className="flex h-full flex-col">
+                <div className="px-4 pt-4">
+                    <Section title={t.actuator_title} count={0}>
+                        <span />
+                    </Section>
+                </div>
+                <div className="min-h-0 flex-1">
+                    <Awaiting icon={Zap} label={t.actuator_none} />
+                </div>
+                {/* Reserved: the line keeps its height whether or not anything has stopped yet. */}
+                <p className="min-h-[2.5rem] border-l border-slate-700 px-4 py-2 text-center text-[11px] text-slate-400" data-actuator-last>
+                    {last && part
+                        ? t.actuator_last({
+                              part: lang === 'ja' ? part.ja : part.en,
+                              seconds: Math.max(0, Math.round((last.at - last.entry.at) / 1000)),
+                              at: new Date(last.at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+                              how: t.actuator_how[last.how],
+                          })
+                        : ''}
+                </p>
+            </div>
+        );
     }
 
     const byId = new Map(profile.jobs.map((j) => [j.id, j]));
     return (
-        <Section title={t.actuator_armed} count={armed.length}>
+        <Section title={t.actuator_title} count={armed.length}>
             <DataList>
                 {armed.map((e) => {
                     const job = byId.get(e.jobId);

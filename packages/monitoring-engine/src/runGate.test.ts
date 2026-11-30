@@ -14,8 +14,10 @@ import {
     mayRunProtocolRead,
     permitCovers,
     permitFor,
+    sendsEwsInit,
     telegramBytes,
 } from './runGate.ts';
+import { mayActuate } from './actuationGate.ts';
 import { EMPTY_LEDGER, recordPracticeRun, type Ledger } from './ledger.ts';
 import { bestTelegram, type Telegram, type TelegramTable } from './telegrams.ts';
 import { withAgreedFrames, type JobFramesOracle } from './sgbd/agreedFrame.ts';
@@ -480,5 +482,22 @@ describe('the cluster’s VIN read (identity-read, intake 2026-11-10)', () => {
 
     it('its control byte, 0x02, is not a read on every module (SMG II learns with it): never on the allowlist', () => {
         expect(READ_ONLY_CONTROLS.has(0x02)).toBe(false);
+    });
+});
+
+describe('the immobiliser sync is never sent (D1): the DME’s EWS initialisation, control 0x6c', () => {
+    const jobs = (JSON.parse(readFileSync(path.join(DATA, 'mss54.jobs.json'), 'utf-8')) as EcuProfile).jobs as CatalogJob[];
+    const oracle = JSON.parse(readFileSync(path.join(DATA, 'job-frames.oracle.json'), 'utf-8')) as JobFramesOracle;
+    it.each(['EWS3_INITIALISIEREN', 'STEUERN_SYNC_MODE'])('%s: refused parked, by the screen and in PRACTICE, as the owner’s 「出さない」', (id) => {
+        const job = jobs.find((j) => j.id === id)!;
+        const sends = oracle.jobs[`mss54:${id}`].cases.find((c) => c.jobStatus === 'OKAY')!;
+        const telegram = { hex: sends.sends[0], confidence: 'single' } as unknown as Telegram;
+        const agreed = { moduleId: 'mss54', jobId: id, args: sends.args, hex: sends.sends[0], basis: 'exact', endedOkay: true } as never;
+        expect(sendsEwsInit(telegram)).toBe(true);
+        expect(mayRun(job, telegram, EMPTY_LEDGER, { moduleId: 'mss54', motion: 'parked', args: sends.args, agreed })).toEqual({ allowed: false, reason: 'run_block_policyOff' });
+        expect(mayActuate(job, telegram, EMPTY_LEDGER, { moduleId: 'mss54', mode: 'practice', motion: 'parked', args: sends.args, agreed })).toEqual({ allowed: false, reason: 'run_block_policyOff' });
+    });
+    it('reads nothing else as one: a read of the DME is not the EWS initialisation', () => {
+        expect(sendsEwsInit({ hex: '12 05 0b 03 1f', confidence: 'single' } as unknown as Telegram)).toBe(false);
     });
 });

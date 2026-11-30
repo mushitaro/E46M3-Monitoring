@@ -1,13 +1,14 @@
 import { connectPractice, tool } from './_lib.mjs';
 import { PUMP_OFF, PUMP_ON, always, armedOnScreen, check, onModule, pageNow, screenText, startPump, wireSince } from './_ij.mjs';
 
-/** The STEUERN_STELLGLIED row on ACTUATOR. */
-const pumpRow = (page) => page.getByText('STEUERN_STELLGLIED', { exact: true }).first().locator('xpath=ancestor::*[.//*[@data-test="tj-start"]][1]');
+/** 「油圧ポンプを入れる」の行（STEUERN_STELLGLIED の項目、設計 M7）。 */
+const pumpRow = (page) => page.locator('li[data-row="STEUERN_STELLGLIED:HYDROPUMPE/AKTIV"]').first();
 
 /** How many outputs ACTUATOR's right column lists as on. */
 const armedCount = async (page) => {
     const lines = (await screenText(page)).split('\n').map((l) => l.trim());
-    const i = lines.indexOf('作動中');
+    // 右の窓の見出し「作動中のもの」と、その数（設計 M7）。
+    const i = lines.indexOf('作動中のもの');
     if (i < 0) return 0;
     const n = lines.slice(i, i + 4).find((l) => /^\d+$/.test(l));
     return n ? Number(n) : 1;
@@ -67,9 +68,8 @@ const scenario = {
         { ui: 'tab', name: 'ACTUATOR' },
         check('IJ09：画面で油圧ポンプを選んで START → 確認 → 実行', async (page, st) => {
             const row = pumpRow(page);
-            for (let i = 0; i < 20 && (await row.locator('select').count()) === 0; i++) await page.waitForTimeout(250);
-            await row.locator('select').selectOption({ label: 'HYDROPUMPE · AKTIV · 0' });
-            await row.locator('[data-test="tj-start"]').click();
+            for (let i = 0; i < 20 && (await row.count()) === 0; i++) await page.waitForTimeout(250);
+            await row.locator('[data-test="tj-run"]').click();
             const dialog = page.locator('[role=dialog]').first();
             await dialog.waitFor({ timeout: 3000 });
             for (const box of await dialog.locator('input[type=checkbox]').all()) await box.check();
@@ -108,11 +108,12 @@ const scenario = {
             const n = await armedCount(page);
             return n === 1 ? true : `動作中 ${n}`;
         }),
-        check('IJ09：画面では、動いている間は値も START も変えられない', async (page) => {
+        check('IJ09：画面では、動いている間は、その行は STOP だけで、ほかの項目の RUN は押せない（一度に一つ）', async (page) => {
             const row = pumpRow(page);
-            const sel = await row.locator('select').isDisabled();
-            const start = await row.locator('[data-test="tj-start"]').isDisabled();
-            return sel && start ? true : `値 ${sel ? '固定' : '変えられる'}、START ${start ? '押せない' : '押せる'}`;
+            const stop = (await row.locator('[data-test="tj-stop"]').count()) === 1;
+            const other = page.locator('li[data-row="STEUERN_STELLGLIED:SHIFTLOCK/AKTIV"] [data-test="tj-run"]').first();
+            const blocked = (await other.count()) === 0 || (await other.isDisabled());
+            return stop && blocked ? true : `STOP ${stop ? 'ある' : '無い'}、ほかの RUN ${blocked ? '押せない' : '押せる'}`;
         }),
         { shot: 's04-voice-refused' },
         check('後片付け：止める', async (page) => {

@@ -80,13 +80,23 @@ const scenario = {
         },
         {
             check: {
-                desc: '手順 2：一件ずつ開くと、日本語の名前と、その故障の SGBD が記録した条件（回転・負荷・車速・電圧など）が単位つきで読める',
+                desc: '手順 2：一件ずつ開き「詳細」を押すと、日本語の名前と、その故障の SGBD が記録した条件（回転・負荷・車速・電圧など）が単位つきで読める',
                 run: async (page, st) => {
                     await page.getByText('故障 1', { exact: true }).first().click();
                     await page.waitForTimeout(500);
                     await page.getByText('故障 2', { exact: true }).first().click();
                     await page.waitForTimeout(500);
-                    const t = await screenText(page);
+                    // One line a fault in the list; each one's conditions are its 「詳細」, which at the head
+                    // unit's width turns the cell over to VISU, and LIST comes back (design v20, canvas N1).
+                    let t = await screenText(page);
+                    const rows = page.locator('#narrow-list [data-fault]:visible');
+                    for (let i = 0; i < (await rows.count()); i++) {
+                        await rows.nth(i).click();
+                        await page.waitForTimeout(400);
+                        t += ' ' + (await screenText(page));
+                        await page.getByRole('button', { name: 'LIST', exact: true }).first().click();
+                        await page.waitForTimeout(300);
+                    }
                     const why = [];
                     const shown = Object.entries(JA).filter(([, ja]) => t.includes(ja)).map(([c]) => c);
                     if (shown.length < 3) why.push(`日本語の名前が出ているのは ${shown.join(', ') || 'なし'}${/Sensor-Cluster/.test(t) ? '（DSC はドイツ語のまま）' : ''}`);

@@ -495,6 +495,35 @@ export interface Localised {
     fault_bytes: string;
     /** What else the read reported, by the SGBD's names, folded with the bytes. */
     fault_other: string;
+    /** The press at the end of a fault's row that opens its six questions in MULTI (canvas M2, M3, N1). */
+    fault_detail: string;
+    /** ACTUATOR: the module's other items, folded under those the design draws first (canvas M7). */
+    actuator_more: (n: number) => string;
+    /** ACTUATOR's MULTI heading (design v20, M7). */
+    actuator_title: string;
+    actuator_how: Record<'stop' | 'timeout' | 'switch' | 'lineBack' | 'leave', string>;
+    /** ACTUATOR's MULTI: the part stopped last, how long it ran, when, and how it stopped. */
+    actuator_last: (o: { part: string; seconds: number | null; at: string; how: string }) => string;
+    /** The hub's line while a part is on: the part and the seconds left. */
+    actuator_hubLine: (part: string, left: number | null) => string;
+    /** The heading over the fault rows, column by column (canvas M2). */
+    fault_cols: { code: string; name: string; state: string; count: string; marks: string };
+    /** MULTI's heading for one fault: before and after its code (the code is drawn as it is, not upper-cased). */
+    fault_detailTitle: [string, string];
+    /** Over the six questions in MULTI, and where they come from. */
+    fault_six: string;
+    fault_sixFrom: string;
+    /** How many records of the conditions the fault was stored with. */
+    fault_records: (n: number) => string;
+    /** Under the six questions: a clear is the HUB's, parked and read back. */
+    fault_clearNote: string;
+    /** MULTI on one module's DIAGNOSIS before a fault is chosen: how many, now and stored. */
+    fault_summary: (n: number, now: number | null, past: number | null) => string;
+    /** MULTI on ALL MODULES after a scan: each module's identity (canvas M1). */
+    ident_title: string;
+    ident_cols: { module: string; part: string; sw: string; made: string };
+    /** A row of that table opens the module's row in the list. */
+    ident_open: string;
     /** How the fault was read (engine FaultVia), said beside it. */
     fault_via: Record<'mss54-decoder' | 'sgbd-job' | 'fault-layout' | 'kwp-iso14230', string>;
     /** The reading is not yet confirmed on a car (layout, $58 estimate). */
@@ -598,6 +627,32 @@ export interface Localised {
     proc_readingFrom: string;
     det_sgbdComment: string;
     proc_steps: string;
+    /** SERVICE's procedures (canvas M6): the ones under 「ほか」. */
+    proc_more: (n: number) => string;
+    /** The conditions under a chosen procedure, each with what the DME says now. */
+    cond_stationary: (kmh: number | null, state: 'met' | 'unmet' | 'unmeasured') => string;
+    cond_voltage: (volts: number | null) => string;
+    cond_engine: (wanted: 'run' | 'off', rpm: number | null, running: boolean) => string;
+    cond_neutral: string;
+    cond_neutralNote: string;
+    cond_remeasure: string;
+    /** What is left before it can start. */
+    cond_next: Record<'start' | 'measure' | 'stop' | 'charge' | 'engineOn' | 'engineOff', string>;
+    /** MULTI's heading on SERVICE with a procedure chosen, and its steps. */
+    proc_progress: string;
+    proc_step: Record<'measure' | 'engine' | 'prepare' | 'read', string>;
+    proc_work: Record<'bleed' | 'learn' | 'adapt' | 'measure' | 'check' | 'run', string>;
+    /** SERVICE's job rows (canvas M6): the head, the fold of memory reads, the way to ACTUATOR. */
+    svc_jobs: string;
+    svc_memory: (first: string, n: number) => string;
+    svc_other: (first: string, n: number) => string;
+    svc_toActuator: string;
+    /** ADAPTATION's table (canvas M5): where the values come from and when they were read; MULTI's heading and count. */
+    adapt_source: (time: string | null) => string;
+    adapt_title: string;
+    adapt_valuesRead: string;
+    adapt_blockFailed: (block: number, error: string) => string;
+    adapt_blocksShort: (blocks: string) => string;
     det_blockInferred: (job: string, arg: string, value: string) => string;
     gear_windows: string;
     gear_noSpec: string;

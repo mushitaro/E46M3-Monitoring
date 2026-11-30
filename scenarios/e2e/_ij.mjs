@@ -27,7 +27,8 @@ export const screenText = (page) => page.evaluate(() => document.body.innerText)
  * Whether ACTUATOR's right column says something is on ("作動中" with its rows) rather than
  * "作動中のものはありません". Only ACTUATOR shows it.
  */
-export const armedOnScreen = async (page) => (await screenText(page)).replaceAll('作動中のものはありません', '').includes('作動中');
+// 動いている間は、その行と右の窓に「残り n 秒」が出る（右の窓の見出し「作動中のもの」は動いていなくても出る。設計 M7）。
+export const armedOnScreen = async (page) => /残り\s*\d+\s*秒/.test(await screenText(page));
 
 /** The module on the screen, connected (the same door as DISCONNECT and CONNECT). Null when done. */
 export const onModule = async (page, module) => {

@@ -2,20 +2,14 @@
 
 import { memo, useRef, useState } from 'react';
 import { ListChecks } from 'lucide-react';
-import {
-    DataList,
-    DataRow,
-    MicroLabel,
-    Pane,
-    Section,
-    humanName,
-} from '../../components/ui';
+import { DataList, DataRow, Pane, Section, humanName } from '../../components/ui';
 import type { AdaptationRead, JobRunResult, ReadValue } from '@tsunagi/monitoring-engine';
 import { jobIndex, label, type EcuProfile } from '@tsunagi/monitoring-engine';
 import { useLang } from '../../lib/i18n';
 import { Awaiting } from '../shared/Awaiting';
 import { CountReadout } from '../shared/CountReadout';
 import { JobRows, type JobRowsProps } from '../../components/JobRows';
+import { adaptationTable, adaptationValue } from '../../lib/adaptationTable';
 
 /**
  * The ECU's learned values, and the ECU's own way of throwing them away.
@@ -62,6 +56,7 @@ export const AdaptationView = memo(function AdaptationView({
         <Pane>
             <Section
                 title={t.adaptations}
+                note={hasDecoder(ecuId) && !definition?.read.length && blocks ? t.adapt_source(clock(adaptationTable(blocks, catalog)?.at ?? null)) : undefined}
                 info={definition?.read.length ? undefined : hasDecoder(ecuId) ? t.adaptations_info : t.adaptations_noDecoderInfo}
             >
                 {definition?.read.length && catalog && native ? (
@@ -71,39 +66,7 @@ export const AdaptationView = memo(function AdaptationView({
                 ) : blocks === null ? (
                     <p className="py-2 font-mono text-xs uppercase text-slate-600">{t.awaiting_read}</p>
                 ) : (
-                    blocks.map((b) => (
-                        <div key={b.selection} className="mb-4 last:mb-0">
-                            <MicroLabel>{b.name}</MicroLabel>
-                            {b.error ? (
-                                <p className="mt-1 text-[11px] text-red-400">{b.error}</p>
-                            ) : (
-                                <>
-                                    {b.short && (
-                                        <p className="mt-1 text-[11px] leading-relaxed text-slate-500">
-                                            {t.adaptations_short(b.payloadLength, b.requiredLength)}
-                                        </p>
-                                    )}
-                                    <DataList className="mt-1.5">
-                                        {b.values.map((v) => (
-                                            <DataRow
-                                                key={v.symbol}
-                                                name={humanName(v.de || v.name)}
-                                                ident={v.symbol}
-                                                trailing={
-                                                    <span className="shrink-0 font-mono text-xs tabular-nums text-slate-200">
-                                                        {v.value === null ? '—' : v.value.toFixed(3)}
-                                                        {v.unit && (
-                                                            <span className="ml-1 text-slate-500">{v.unit}</span>
-                                                        )}
-                                                    </span>
-                                                }
-                                            />
-                                        ))}
-                                    </DataList>
-                                </>
-                            )}
-                        </div>
-                    ))
+                    <LearntTable blocks={blocks} profile={catalog} />
                 )}
             </Section>
 
@@ -114,6 +77,50 @@ export const AdaptationView = memo(function AdaptationView({
         </Pane>
     );
 });
+
+/** HH:MM, as the table's head says when it was read. */
+const clock = (at: number | null) => (at === null ? null : new Date(at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }));
+
+/**
+ * The learnt values as one table (canvas M5): each by its name in the reader's language, its symbol, its
+ * value and unit. A block the module refused, or answered short, is said under it; its values are not
+ * guessed.
+ */
+function LearntTable({ blocks, profile }: { blocks: AdaptationRead[]; profile: EcuProfile | null }) {
+    const { lang, t } = useLang();
+    const table = adaptationTable(blocks, profile);
+    if (!table) return null;
+    return (
+        <div className="space-y-1.5">
+            {table.entries.length > 0 && (
+                <div className="border-l-2 border-indigo-400/70 pl-1">
+                    <DataList>
+                        {table.entries.map((e) => (
+                            <DataRow
+                                key={`${e.block}:${e.symbol}`}
+                                data={e.value === null ? { 'data-adapt': e.symbol } : { 'data-adapt': e.symbol, 'data-adapt-value': e.symbol }}
+                                name={humanName(lang === 'en' ? e.name.en : e.name.ja)}
+                                ident={e.symbol}
+                                trailing={
+                                    <span className="flex shrink-0 items-baseline gap-2 font-mono text-xs tabular-nums">
+                                        <span className="text-slate-200">{adaptationValue(e.value)}</span>
+                                        <span className="w-12 text-slate-500">{e.unit}</span>
+                                    </span>
+                                }
+                            />
+                        ))}
+                    </DataList>
+                </div>
+            )}
+            {table.failed.map((f) => (
+                <p key={f.block} className="text-[11px] text-red-400">
+                    {t.adapt_blockFailed(f.block, f.error)}
+                </p>
+            ))}
+            {table.short.length > 0 && <p className="text-[11px] text-amber-400">{t.adapt_blocksShort(table.short.join('・'))}</p>}
+        </div>
+    );
+}
 
 function NativeReadings({ profile, native }: {
     profile: EcuProfile;
@@ -165,13 +172,17 @@ export function AdaptationViz({ blocks }: { blocks: AdaptationRead[] | null }) {
     const { t } = useLang();
     if (blocks === null) return <Awaiting icon={ListChecks} label={t.awaiting_read} />;
     const ok = blocks.filter((b) => !b.error && !b.short).length;
+    const values = blocks.flatMap((b) => (b.error ? [] : b.values)).filter((v) => v.value !== null).length;
     return (
-        <CountReadout
-            value={ok}
-            suffix={`/${blocks.length}`}
-            tone={ok === blocks.length ? 'text-emerald-400' : 'text-amber-400'}
-            caption={t.viz_adaptationBlocks}
-        />
+        <Section title={t.adapt_title}>
+            <div className="flex flex-col items-center gap-2 py-5">
+                <CountReadout value={values} tone={ok === blocks.length ? 'text-slate-200' : 'text-amber-400'} caption={t.adapt_valuesRead} />
+                {/* A block that failed or came back short is never rounded up into 「全部読めた」. */}
+                <p className={`font-mono text-[11px] tabular-nums ${ok === blocks.length ? 'text-slate-500' : 'text-amber-400'}`}>
+                    {ok}/{blocks.length} {t.viz_adaptationBlocks}
+                </p>
+            </div>
+        </Section>
     );
 }
 

@@ -68,7 +68,7 @@ Next.js 16 / React 19 / Tailwind v4、`output: 'export'` の静的書き出し�
   言う（`link.to(address)`）。ジョブのコードが別のモジュールのアドレスへ送るもの（DSC の舵角の較正 → 0x57 の舵角センサ、
   DME の ECU_CONFIG → 0x32 の変速機、ナビ → 0x3B の表示部）は、`packages/monitoring-engine/src/otherAddress.ts` の表にあり、
   そのアドレスの IDENT が表のモジュールだと言うか、規則の無いアドレスなら IDENT に答えたときだけ送り、読み返しが
-  送り先を言う（運営者の決定 D1、2026-11-29）。イモビの同期（0x44）は出さない。IDENT・消去・ハートビートは `packages/monitoring-engine/src/moduleProtocol.ts` が
+  送り先を言う（運営者の決定 D1、2026-11-29）。イモビの同期（0x44）と、その DME 側の EWS の初期化（DS2 の命令 0x6c、`runGate.ts` の `sendsEwsInit`）は出さない。IDENT・消去・ハートビートは `packages/monitoring-engine/src/moduleProtocol.ts` が
   そのモジュールのテレグラム表から完全一致で取る。故障読取は、そのモジュール自身の FS_LESEN ジョブを
   アプリの中で動かして進める（`packages/monitoring-engine/src/sgbd/faultRead.ts`。運営者 2026-11-13）：ジョブが組む電文を
   一つずつ `runGate` の `mayJobSend`（このモジュール宛て・読取か、エアバッグが自分のジョブで先に送る
@@ -158,6 +158,12 @@ npm run build:e2e && npm run e2e          # デモテスト（下）
 アシスタントの道具（`src/lib/e2e.ts` の口、テスト用のビルドだけが持つ）で操作して、各段階の想定する反応を
 確かめる。報告は `e2e-report/`。WORKS 版への配信の前に毎回回り、一つでも落ちたら配信しない。
 画面や道具を変えたら、シナリオを足すか直す。
+
+**設計と比べる検査**（`npm run e2e:design`、`scenarios/design/d*.mjs`、運営者 2026-11-30）は、運営者が OK した画面の
+設計（キャンバス v20。絵はデータ repo の `design/v20/`）の盤ごとに、盤が描く部品が描く場所にあるかを確かめ、報告
+（`e2e-report/design/`）に盤の絵と撮った画面を並べる。e2e は動きと文字を見るが、並びと形は見ないので、これが無いと
+「通ったけれど形が違う」になる。盤を作り終えたら、その盤のシナリオを `scenarios/e2e/` に移し、配信の前の e2e に入れる。
+試験の合格の数（計画の合格基準）は、実際の数に合わせて書き換えない。違ったら、差を運営者に出して決めてもらう。
 
 `check_references.py` は開発機（`C:\EDIABAS` ほか）の参照物を検査するので、クラウドでは落ちる。
 クラウドのセッションは `.claude/hooks/session-start.sh` が隣の `E46M3-Monitoring-data` から

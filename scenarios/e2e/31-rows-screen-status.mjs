@@ -36,7 +36,7 @@ const statusRows = async (page, args) => {
         const r = s?.rows;
         if (!r || !Array.isArray(r.list)) return { error: JSON.stringify(s?.rows ?? s).slice(0, 240) };
         head ??= r;
-        out.push(...r.list.map((x) => x.job));
+        out.push(...r.list.map((x) => x.row ?? x.job));
         offset = r.next;
     }
     return { jobs: out, head };

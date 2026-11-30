@@ -5,13 +5,14 @@ import { ScanLine } from 'lucide-react';
 import type { ErrorMemoryEntry } from '@tsunagi/ds2-mss54';
 import { DataList, DataRow, LABEL, Section, humanName } from '../../components/ui';
 import { useLang } from '../../lib/i18n';
-import { faultEntries, faultSourceOfScan, isCommonIdent, loadEcuCatalog, readCutShort, scanSummary, telegramBytes, type EcuIndex, type EcuProfile } from '@tsunagi/monitoring-engine';
+import { decodeRead, faultEntries, faultSourceOfScan, isCommonIdent, loadEcuCatalog, loadSgbdResults, readCutShort, scanSummary, telegramBytes, type EcuIndex, type EcuProfile } from '@tsunagi/monitoring-engine';
 import type { ScanResult, ScanRun } from '@tsunagi/monitoring-engine';
 import type { SgbdFault } from '@tsunagi/monitoring-engine';
 import type { RunBlockKey } from '@tsunagi/monitoring-engine';
 import { Awaiting } from '../shared/Awaiting';
 import { CountReadout } from '../shared/CountReadout';
-import { FaultEntries } from '../shared/FaultEntries';
+import { FaultDetailPanel, FaultEntries } from '../shared/FaultEntries';
+import { useFaultDetail } from '../shared/FaultDetail';
 
 /** What DIAGNOSIS shows with ALL MODULES chosen: the last scan, and how far one in progress has got. */
 export interface ScanShown {
@@ -177,7 +178,9 @@ export const ScanList = memo(function ScanList({ run, progress, index, mss54, se
         return m ? (lang === 'ja' ? m.name : m.name_en) || m.name_en : id;
     };
     const profiles = useProfiles(run, mss54);
-    const [open, setOpen] = useState<ReadonlySet<string>>(new Set());
+    const [opened, setOpen] = useState<ReadonlySet<string>>(new Set());
+    // A row chosen from elsewhere (MULTI's identity table) is open in the list too.
+    const open = selected && !opened.has(selected) ? new Set(opened).add(selected) : opened;
     const rows = useMemo(() => {
         if (!run) return [];
         return run.results
@@ -255,6 +258,7 @@ function Opened({ r, profiles, lang }: { r: ScanResult; profiles: ReadonlyMap<st
                 <FaultEntries
                     entries={entries}
                     bytes={bytes}
+                    where={r.address}
                     unverified={source?.via === 'fault-layout' ? t.faults_layout_unverified : source?.via === 'kwp-iso14230' ? t.faults_kwp_estimated : undefined}
                 />
             ) : (
@@ -285,13 +289,97 @@ function reasonText(r: ScanResult, t: ReturnType<typeof useLang>['t'], lang: 'ja
 }
 
 /**
- * The picture beside the scan: how many addresses answered, of how many asked — or how far one in
- * progress has got. Red when a decoded module holds a fault; the undecoded ones cannot say.
+ * MULTI beside ALL MODULES (canvas M1). A fault chosen in an opened row: its six questions
+ * (views/shared/FaultDetail). Otherwise, once the scan has read: each module's identity, read from the
+ * answer to the common IDENT it was chosen by, by that module's own SGBD's IDENT job (sgbd/results
+ * `decodeRead`; not yet confirmed on a car): part number, software, the week and year it was made. A
+ * value the job does not give is said as unknown, never filled in. A row opens that module in the list.
+ * While a scan runs, how far it has got.
  */
-export function ScanViz({ run, progress }: Pick<ScanShown, 'run' | 'progress'>) {
-    const { t } = useLang();
+export function ScanViz({ run, progress, index, ownerChose, onSelect }: Pick<ScanShown, 'run' | 'progress' | 'index' | 'ownerChose' | 'onSelect'>) {
+    const { lang, t } = useLang();
+    const { shown } = useFaultDetail();
+    const nameOf = (id: string) => {
+        const m = index?.modules.find((x) => x.id === id);
+        return m ? (lang === 'ja' ? m.name : m.name_en) || m.name_en : id;
+    };
+    const ids = useIdentities(run);
+    if (shown) return <FaultDetailPanel shown={shown} />;
     if (progress) return <CountReadout value={progress.done} suffix={`/${progress.total}`} tone="text-slate-400" caption={t.scan_title} />;
     if (!run) return <Awaiting icon={ScanLine} label={t.awaiting_scan} />;
-    const { modules, faults } = scanSummary(run.results);
-    return <CountReadout value={modules} suffix={`/${run.results.length}`} tone={faults > 0 ? 'text-red-400' : 'text-slate-200'} caption={t.viz_scanAnswered} />;
+    const rows = run.results.filter((r) => r.outcome === 'answered' || r.outcome === 'identified');
+    const unknown = <span className="text-slate-600">{t.fault_unknown}</span>;
+    const cell = 'px-1 py-1 font-mono text-[11px] tabular-nums text-slate-300';
+    return (
+        <div className="space-y-2 p-4" data-ident-table>
+            <Section title={t.ident_title} count={rows.length} note={t.ident_open}>
+                <table className="w-full table-fixed border-collapse text-left">
+                    <thead>
+                        <tr className={`${LABEL} normal-case tracking-normal text-slate-500`}>
+                            <th className="w-12 px-1 py-1 font-normal" />
+                            <th className="px-1 py-1 font-normal">{t.ident_cols.module}</th>
+                            <th className="w-24 px-1 py-1 font-normal">{t.ident_cols.part}</th>
+                            <th className="w-20 px-1 py-1 font-normal">{t.ident_cols.sw}</th>
+                            <th className="w-20 px-1 py-1 font-normal">{t.ident_cols.made}</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {rows.map((r) => {
+                            const id = ids.get(r.address);
+                            return (
+                                <tr key={r.address} className="cursor-pointer border-b border-slate-800/60 hover:bg-slate-800/40" onClick={() => onSelect(r.address)}>
+                                    <td className="px-1 py-1 font-mono text-[11px] text-slate-500">{r.address}</td>
+                                    <td className="truncate px-1 py-1 text-xs text-slate-200">{rowName(r, nameOf, t, ownerChose).split(/[（(]/)[0].trim()}</td>
+                                    <td className={cell}>{id?.part ?? unknown}</td>
+                                    <td className={cell}>{id?.sw ?? unknown}</td>
+                                    <td className={cell}>{id?.made ?? unknown}</td>
+                                </tr>
+                            );
+                        })}
+                    </tbody>
+                </table>
+            </Section>
+        </div>
+    );
+}
+
+interface Identity {
+    part: string | null;
+    sw: string | null;
+    made: string | null;
+}
+
+/** Each answered address's identity, read by its module's own IDENT job from the bytes the scan kept. */
+function useIdentities(run: ScanRun | null): ReadonlyMap<string, Identity> {
+    const [ids, setIds] = useState<ReadonlyMap<string, Identity>>(new Map());
+    useEffect(() => {
+        if (!run) return;
+        let live = true;
+        void Promise.all(
+            run.results.map(async (r) => {
+                const id = r.variant?.moduleId ?? (r.modules.length === 1 ? r.modules[0] : null);
+                const x = r.exchanges.find((e) => e.response && isCommonIdent(telegramBytes(e.request) ?? new Uint8Array(0)));
+                const answer = x?.response ? telegramBytes(x.response) : null;
+                if (!id || !x || !answer) return null;
+                const table = await loadSgbdResults(id).catch(() => null);
+                const read = table ? decodeRead(table, 'IDENT', x.request, answer) : null;
+                if (!read || read.stopped || (read.status !== null && read.status !== 'OKAY')) return null;
+                const v = (name: string) => {
+                    const hit = read.values.find((y) => y.name === name);
+                    // A value that is not printable text is not a reading a person can use: said as unknown.
+                    const text = hit ? String(hit.value).trim() : '';
+                    return text !== '' && /^[\x20-\x7e]+$/.test(text) ? text : null;
+                };
+                const week = v('ID_DATUM_KW');
+                const year = v('ID_DATUM_JAHR');
+                return [r.address, { part: v('ID_BMW_NR'), sw: v('ID_SW_NR'), made: week && year ? `${week}/${year}` : (year ?? v('ID_DATUM')) }] as const;
+            }),
+        ).then((xs) => {
+            if (live) setIds(new Map(xs.filter((x): x is readonly [string, Identity] => x !== null)));
+        });
+        return () => {
+            live = false;
+        };
+    }, [run]);
+    return ids;
 }

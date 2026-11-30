@@ -66,8 +66,12 @@ const scenario = {
         { screen: { desc: '画面：コード 0x5D90 と SGBD の説明文。推定の注記は出ない', has: ['0x5D90'], hasNot: ['MK60 の実車ではまだ確かめていません'] } },
         {
             check: {
-                desc: '畳んだバイト（バイトを見る）を開くと、送った電文が出る',
+                desc: '故障の「詳細」の、畳んだバイト（バイトを見る）を開くと、送った電文が出る',
                 run: async (page) => {
+                    // The bytes are in the fault's detail, in MULTI (design v20, M3): 「詳細」 first.
+                    const row = page.locator('#narrow-list [data-fault="0x5D90"]:visible').first();
+                    if ((await row.count()) > 0) await row.click();
+                    await page.waitForTimeout(400);
                     const fold = page.locator('[data-fault-list] summary:has-text("バイトを見る")').first();
                     if ((await fold.count()) === 0) return '「バイトを見る」の畳みが無い';
                     await fold.click();

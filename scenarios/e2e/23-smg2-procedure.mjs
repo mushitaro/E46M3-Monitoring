@@ -30,6 +30,9 @@ const scenario = {
             check: {
                 desc: `「${NAME}」（0x08）を一覧で選ぶ`,
                 run: async (page) => {
+                    // 0x08 is under 「ほか」 (design M6 draws six first): open it as a person would.
+                    const more = page.locator('details[data-procedures-more]:visible > summary').first();
+                    if ((await more.count()) && !(await more.evaluate((s) => s.parentElement.open))) await more.click();
                     const row = page.locator(`button:has-text("0x08"):has-text("${NAME}")`).first();
                     if ((await row.count()) === 0) return '一覧に無い';
                     await row.click();

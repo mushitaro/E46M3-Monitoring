@@ -82,8 +82,11 @@ describe('T1: the gate over every job of the E46 M3', () => {
     });
 
     it('sends, parked, what it sends, the way it sends it', () => {
-        expect(out.parked).toEqual({ read: 670, readback: 16, drive: 557, local: 54 });
-        // 1,297 parked (670 reads, 16 read back, 557 that drive, 54 the app answers); 724 while moving.
+        // The DME's EWS initialisation (mss54 EWS3_INITIALISIEREN, STEUERN_SYNC_MODE) is withheld (D1): 557 → 555.
+        // These count every job of the list, rows or not; the plan's measure is the rows (行に出る 1,195 件),
+        // and the difference is put to the owner, not settled here.
+        expect(out.parked).toEqual({ read: 670, readback: 16, drive: 555, local: 54 });
+        // 1,295 parked (670 reads, 16 read back, 555 that drive, 54 the app answers); 724 while moving.
         expect(out.moving).toEqual({ read: 670, local: 54 });
     });
 

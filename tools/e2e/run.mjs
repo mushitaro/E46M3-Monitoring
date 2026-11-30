@@ -31,7 +31,7 @@
  *   { check: { desc, run } }      run(page, door) inside the page context returns true or why not
  */
 import { createServer } from 'node:http';
-import { mkdirSync, readdirSync, readFileSync, writeFileSync, existsSync, statSync } from 'node:fs';
+import { mkdirSync, readdirSync, readFileSync, writeFileSync, existsSync, statSync, copyFileSync } from 'node:fs';
 import { extname, join, normalize, resolve, sep } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { createRequire } from 'node:module';
@@ -50,7 +50,11 @@ try {
 }
 const args = process.argv.slice(2);
 const reportAt = args.includes('--report') ? resolve(args[args.indexOf('--report') + 1]) : join(ROOT, 'e2e-report');
-const only = args.filter((a, i) => !a.startsWith('--') && args[i - 1] !== '--report');
+const only = args.filter((a, i) => !a.startsWith('--') && args[i - 1] !== '--report' && args[i - 1] !== '--dir');
+// --dir design: the design scenarios (scenarios/design), which hold the screen to the boards of the design (canvas
+// v20) one board at a time. A board's scenario moves into scenarios/e2e, the set a deploy needs whole, once the
+// screen meets it; until then it is run apart, so a board not yet built does not stop every deploy.
+const DIR = args.includes('--dir') ? args[args.indexOf('--dir') + 1] : 'e2e';
 // E2E_PORT: another worktree may hold 4320 while its own run goes.
 const PORT = Number(process.env.E2E_PORT) || 4320;
 
@@ -59,13 +63,15 @@ if (!existsSync(join(ROOT, 'out', 'index.html'))) {
     process.exit(2);
 }
 
-const files = readdirSync(join(ROOT, 'scenarios', 'e2e'))
+const files = readdirSync(join(ROOT, 'scenarios', DIR))
     .filter((f) => f.endsWith('.mjs') && !f.startsWith('_') && (only.length === 0 || only.some((o) => f.startsWith(o))))
     .sort();
 
 // The static export, served by Node itself: no `npx serve` (not a dependency, and `npx` cannot be
 // spawned without a shell on Windows). `/x` is `x.html` or `x/index.html`, as the export lays it out.
 const OUT = join(ROOT, 'out');
+/** The design boards (canvas v20) the d* scenarios set beside their shots: the data repo's design/v20. */
+const DESIGN_DIR = process.env.E2E_DESIGN_DIR ?? join(ROOT, '..', 'E46M3-Monitoring-data', 'design', 'v20');
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.txt': 'text/plain; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png', '.ico': 'image/x-icon', '.webmanifest': 'application/manifest+json', '.woff2': 'font/woff2' };
 const fileFor = (urlPath) => {
     const rel = normalize(decodeURIComponent(urlPath.split('?')[0])).replace(/^[\\/]+/, '');
@@ -97,7 +103,7 @@ const short = (v) => {
 };
 
 for (const file of files) {
-    const scenario = (await import(pathToFileURL(join(ROOT, 'scenarios', 'e2e', file)).href)).default;
+    const scenario = (await import(pathToFileURL(join(ROOT, 'scenarios', DIR, file)).href)).default;
     const ctx = await browser.newContext({ viewport: scenario.viewport ?? { width: 1280, height: 800 }, locale: 'ja-JP' });
     const page = await ctx.newPage();
     const errors = [];
@@ -160,6 +166,17 @@ for (const file of files) {
                 const present = (step.screen.hasNot ?? []).filter((t) => text.includes(t));
                 const ok = missing.length === 0 && present.length === 0;
                 record({ who: '画面', what: step.screen.desc ?? '表示', expect: [...(step.screen.has ?? []).map((t) => `「${t}」`), ...(step.screen.hasNot ?? []).map((t) => `「${t}」なし`)].join(' '), got: ok ? 'そのとおり' : '', ok, why: ok ? '' : [...missing.map((t) => `「${t}」が無い`), ...present.map((t) => `「${t}」がある`)].join('、') });
+            } else if (step.design) {
+                // The board of the design this scenario holds the screen to (canvas v20), beside the screen's own
+                // shots in the report. The pictures live in the private data repo (they show SGBD job names).
+                const src = join(DESIGN_DIR, `${step.design}.png`);
+                if (existsSync(src)) {
+                    const name = `${scenario.id}-design-${step.design}.png`;
+                    copyFileSync(src, join(reportAt, 'shots', name));
+                    rows.push({ who: '設計', what: `設計 ${step.design}（v20）`, shot: `shots/${name}`, ok: null });
+                } else {
+                    rows.push({ who: '設計', what: `設計 ${step.design}（v20）：絵が無い（${src}）`, ok: null });
+                }
             } else if (step.shot) {
                 const name = `${scenario.id}-${step.shot}.png`;
                 await page.screenshot({ path: join(reportAt, 'shots', name) });

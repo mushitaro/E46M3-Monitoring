@@ -16,7 +16,7 @@ export function StartupSeries({ current, rows, open }: { current: string | null;
     if (!current || !rows.length) return <p className="text-xs text-slate-600">{t.series_none}</p>;
     return (
         <div className="h-full overflow-y-auto">
-            <Section title={t.series} count={rows.length} info={t.series_info}>
+            <Section title={t.series_title} count={rows.length} info={t.series_info}>
                 <DataList>
                     {rows.map(({ id, started, runs, versions }) => {
                         return (

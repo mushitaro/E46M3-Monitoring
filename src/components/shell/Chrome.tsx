@@ -315,7 +315,8 @@ function EcuSelect({
         // modules at one address apart (canvas v20: 「SMG II (E46 M3) ▾」). The select lies over it, unseen.
         <div className="relative flex min-w-0 items-center rounded bg-slate-800 px-2 py-0.5">
             <span aria-hidden="true" className="pointer-events-none min-w-0 max-w-52 truncate text-[10px] font-bold text-blue-400">
-                {chosenName(index, value, t.module_all, language)} ▾
+                {/* Before a link, all modules is 「—」: nothing is listed yet (canvas N6). */}
+                {!connected && value === ALL_MODULES ? '—' : chosenName(index, value, t.module_all, language)} ▾
             </span>
             <select
                 aria-label={t.module}

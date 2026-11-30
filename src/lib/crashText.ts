@@ -30,6 +30,8 @@ export function crashText(r: CrashRecord, t: Catalog) {
         doing,
         /** That, with the screen and the module: `>_` and MEMORY. */
         what,
+        /** The screen it was on, as the tab says it (canvas N5: 「DIAGNOSIS」). */
+        screen: r.screen?.toUpperCase() ?? unknown,
         detail: t.crash_detail(dur(r.runningMs), dur(r.pageAgeMs), dur(r.beatGapMs), dur(r.downMs)),
         weight: t.crash_weight(
             r.weight.longestTaskMs === null ? unknown : `${r.weight.longestTaskMs} ms`,

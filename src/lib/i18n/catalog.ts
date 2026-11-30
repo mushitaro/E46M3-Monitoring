@@ -295,6 +295,8 @@ export interface Localised {
     scan_reason: (reason: string) => string | null | undefined;
     /** What the list says while nothing is connected: what to do first (SC01 step 1). */
     start_hint: string;
+    hub_vehicleOff: string;
+    scan_disconnected: string;
     /** Under a module read by its own SGBD's FS_LESEN: whose code read it, and whether it read to the end. */
     scan_sgbdRead: (sgbd: string, done: boolean) => string;
     /** The hub's notice while it runs. */
@@ -449,6 +451,9 @@ export interface Localised {
     series_info: string;
     series_none: string;
     board_session: (date: string) => string;
+    board_autoTitle: string;
+    board_vizTitle: string;
+    series_title: string;
     board_vizEmpty: string;
     board_listEmpty: string;
     faults_jobRead: string;
@@ -490,6 +495,7 @@ export interface Localised {
     fault_times: (n: number) => string;
     fault_lamp: (on: boolean) => string;
     /** The lamp chip when the SGBD does not say (canvas M2: the chip is always there). */
+    fault_narrowNote: string;
     fault_lampUnknown: string;
     /** After 「いつ」 when it is the odometer (canvas M3). */
     fault_whenOdo: string;
@@ -604,6 +610,10 @@ export interface Localised {
     crash_empty: string;
     crash_activity: (kind: 'actuator' | 'procedure' | 'probe' | 'scan' | 'datalog' | 'read' | 'connected' | 'idle') => string;
     crash_notice: (when: string, doing: string) => string;
+    crash_row: (when: string, screen: string, doing: string) => string;
+    crash_open: string;
+    crash_detailTitle: string;
+    crash_rows: { when: string; screen: string; doing: string; running: string; memory: string };
     crash_logLine: (when: string, what: string) => string;
     crash_detail: (running: string, open: string, gap: string, down: string) => string;
     crash_weight: (task: string, heap: string) => string;

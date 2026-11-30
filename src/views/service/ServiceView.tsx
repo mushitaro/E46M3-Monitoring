@@ -5,7 +5,7 @@ import { MousePointerClick } from 'lucide-react';
 import { DscHydraulicsPane } from '../../components/DscHydraulics';
 import { JobDetail, SequenceView } from '../../components/JobDetail';
 import { JobRows, type JobRowsProps } from '../../components/JobRows';
-import { DataList, DataRow, Pane, Pill, Section, humanName } from '../../components/ui';
+import { DataList, DataRow, MultiTitle, Pane, Pill, Section, humanName } from '../../components/ui';
 import type { JobRunResult } from '../../hooks/useDs2Link';
 import type { DscHydraulics } from '../../lib/dscHydraulics';
 import { jobIndex, type CatalogJob, type EcuProfile } from '@tsunagi/monitoring-engine';
@@ -236,7 +236,16 @@ function ProcedureSection({
 
     return (
         <Pane>
-            <Section title={t.proc_title} count={workflows.procedures.length}>
+            {/* At the head unit's width the head is 「SERVICE · SMG II 14」 (canvas N2). */}
+            <Section
+                title={
+                    <>
+                        <span className="min-[900px]:hidden">SERVICE · SMG II</span>
+                        <span className="max-[899px]:hidden">{t.proc_title}</span>
+                    </>
+                }
+                count={workflows.procedures.length}
+            >
                 {found.length === 0 ? (
                     <p className="py-2 text-[11px] text-slate-500">{t.rows_noneFiltered(filter.trim())}</p>
                 ) : (
@@ -341,7 +350,8 @@ function ProcedureProgress({ procedure: p, car }: { procedure: Smg2Procedure; ca
     const label = (s: ProcedureStep) => (s.key === 'work' ? `${t.proc_work[s.verb]}${s.duration ? `（${s.duration}）` : ''}` : t.proc_step[s.key]);
     return (
         <div className="flex h-full flex-col gap-4 overflow-y-auto pr-1">
-            <Section title={t.proc_progress}>
+            <div>
+                <MultiTitle>{t.proc_progress}</MultiTitle>
                 <div data-proc-progress className="flex flex-col items-center gap-3 py-5">
                     <p className="text-sm text-slate-100">
                         <span className="mr-2 font-mono">{p.id}</span>
@@ -359,7 +369,7 @@ function ProcedureProgress({ procedure: p, car }: { procedure: Smg2Procedure; ca
                         ))}
                     </ol>
                 </div>
-            </Section>
+            </div>
         </div>
     );
 }

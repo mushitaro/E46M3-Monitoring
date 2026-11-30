@@ -98,7 +98,7 @@ export const DiagnosisView = memo(function DiagnosisView({
                 screen or in the header any more (design v20: 「ヘッダは IDENT の16進をやめ、モジュール名だけ」);
                 they are in the record, and its parts are MULTI's on ALL MODULES. */}
             {name && (
-                <div className="flex items-baseline justify-between gap-3">
+                <div className="flex items-baseline justify-between gap-3 max-[899px]:hidden">
                     <MicroLabel className="normal-case tracking-normal text-slate-300">{name}</MicroLabel>
                     <span className="shrink-0 font-mono text-[11px] text-slate-500">{hex}</span>
                 </div>
@@ -106,7 +106,13 @@ export const DiagnosisView = memo(function DiagnosisView({
 
             {/* 「故障」, and at its right how many, when read and where from (canvas M2, J2). */}
             <Section
-                title={t.faults_read}
+                // At the head unit's width the module's line folds into the head: 「SMG II · 故障」 (canvas N1).
+                title={
+                    <>
+                        {short && <span className="min-[900px]:hidden">{short} · </span>}
+                        {t.faults_read}
+                    </>
+                }
                 actions={
                     entries ? (
                         <span className="text-[11px] normal-case text-slate-500" data-faults-head>
@@ -121,6 +127,7 @@ export const DiagnosisView = memo(function DiagnosisView({
                     yet confirmed on a car), the MK60's $58 estimate. One line a fault; its six questions and the
                     bytes are MULTI's, behind 「詳細」 (canvas M2, M3; audit K4, U10). */}
                 {entries ? (
+                    <>
                     <FaultEntries
                         entries={entries}
                         bytes={rawFaults ?? undefined}
@@ -129,6 +136,9 @@ export const DiagnosisView = memo(function DiagnosisView({
                         where={hex ?? ''}
                         module={short}
                     />
+                    {/* At the head unit's width the row is code, name and lamp; the rest is behind 「詳細」 (canvas N1). */}
+                    {entries.length > 0 && <p className="pt-1 text-[11px] text-slate-500 min-[900px]:hidden">{t.fault_narrowNote}</p>}
+                    </>
                 ) : rawFaults ? (
                     // Nothing reads this answer: its bytes are all there is, one press away.
                     <FaultEntries entries={[]} bytes={rawFaults} />

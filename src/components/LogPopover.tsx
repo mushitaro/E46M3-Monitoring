@@ -8,6 +8,7 @@ import type { CommsLogLine } from '../hooks/useDs2Link';
 import { useLang } from '../lib/i18n';
 import { useAiLog } from '../lib/aiLog';
 import { LOG_FILTERS, filterCounts, filterLog, foldHex, mergeLog, type LogFilter, type LogKind, type LogLine } from '../lib/logView';
+import { logWords } from '../lib/logWords';
 
 /**
  * The comms log as an on-demand popover, not a tab.
@@ -45,7 +46,10 @@ export function LogPopover({
     pinned = null,
     onExport,
     openUp = false,
+    nameOf,
 }: {
+    /** A module's short name by its id, for the lines' words (smg2 → SMG II). */
+    nameOf?: (id: string) => string | null;
     log: CommsLogLine[];
     /**
      * A line held above the log, the first row: a page before this one died without closing (落ちた
@@ -61,7 +65,7 @@ export function LogPopover({
     /** The footer's instance below 900px. */
     openUp?: boolean;
 }) {
-    const { t } = useLang();
+    const { lang, t } = useLang();
     const [open, setOpen] = useState(false);
     const [filter, setFilter] = useState<LogFilter>('all');
     const bodyRef = useRef<HTMLDivElement>(null);
@@ -69,6 +73,13 @@ export function LogPopover({
     // The link's lines and the assistant's, one column by time (lib/logView; canvas N4).
     const all = useMemo(() => mergeLog(log, ai), [log, ai]);
     const shown = useMemo(() => filterLog(all, filter), [all, filter]);
+    // Each line in the reader's words, with the module's name (lib/logWords; canvas N4). The bytes are
+    // folded first, and open from the line as the link wrote them.
+    const words = useMemo(() => {
+        const folded = all.map((l) => ({ ...l, text: foldHex(l.text, t.log_bytes).text }));
+        const said = logWords(folded, lang, nameOf ?? (() => null));
+        return new Map(all.map((l, i) => [l, said[i]]));
+    }, [all, lang, nameOf, t]);
     const counts = useMemo(() => filterCounts(all), [all]);
 
     // Follow the tail while open. A log you have to scroll to see the newest
@@ -139,7 +150,7 @@ export function LogPopover({
                 {shown.length === 0 ? (
                     <p className="text-slate-600">{all.length === 0 ? '—' : t.log_noneFiltered}</p>
                 ) : (
-                    shown.map((l, i) => <Line key={`${l.t}:${i}`} line={l} />)
+                    shown.map((l, i) => <Line key={`${l.t}:${i}`} line={l} words={words.get(l)} />)
                 )}
             </div>
         </div>
@@ -195,9 +206,11 @@ export function LogPopover({
  * One line: its time, what kind it is in the reader's words, and what it says with the bytes folded
  * (lib/logView `foldHex`). A line that carried bytes opens to show them as the link wrote them.
  */
-function Line({ line }: { line: LogLine }) {
+function Line({ line, words }: { line: LogLine; words?: string }) {
     const { t } = useLang();
-    const { text, raw } = foldHex(line.text, t.log_bytes);
+    const folded = foldHex(line.text, t.log_bytes);
+    const raw = folded.raw;
+    const text = words ?? folded.text;
     const head = (
         <>
             <span className="shrink-0 text-slate-600">{new Date(line.t).toLocaleTimeString(undefined, { hour12: false })}</span>

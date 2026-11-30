@@ -88,12 +88,13 @@ import { WizardDialog } from '@/views/service/WizardDialog';
 import { BoardView, BoardViz } from '@/views/probe/BoardView';
 import { StartupView, StartupViz } from '@/views/probe/StartupView';
 import { useProbeSessions } from '@/views/probe/useProbeSessions';
-import { SessionsView, SessionsViz } from '@/views/sessions/SessionsView';
+import { CrashDetail, SessionsView, SessionsViz } from '@/views/sessions/SessionsView';
 import { SyncPanel } from '@/views/sessions/SyncPanel';
 import { useJournal } from '@/views/sessions/useJournal';
 import { useE2EDoor } from '@/lib/e2e';
 import { useFailureNotes, useSessions } from '@/views/sessions/useSessions';
 import { useCrashRecord } from '@/hooks/useCrashRecord';
+import type { CrashRecord } from '@/lib/crashRecord';
 import { crashText } from '@/lib/crashText';
 import { readSpeedSourcesSeen, writeSpeedSourcesSeen } from '@/lib/speedSourcesSeen';
 
@@ -979,6 +980,16 @@ export default function Home() {
     })();
     // ACTUATOR's row chosen in its list: the ring's RUN presses it (canvas M7). The panel says whether one
     // that may go now is chosen, and puts its press in the ref.
+    // The >_ log says each module by its short name (lib/logWords; canvas N4).
+    const logName = useCallback(
+        (id: string) => {
+            const m = ecuIndex?.modules.find((x) => x.id === id);
+            return m ? (lang === 'ja' ? m.name || m.name_en : m.name_en || m.name).split(/\s*[（(]/)[0] : null;
+        },
+        [ecuIndex, lang],
+    );
+    // MEMORY's crash record opened on MULTI (canvas N5).
+    const [crashShown, setCrashShown] = useState<CrashRecord | null>(null);
     const actuatorRunRef = useRef<(() => void) | null>(null);
     const [actuatorAvailable, setActuatorAvailable] = useState(false);
     const actuatorHub = useMemo(
@@ -1214,7 +1225,7 @@ export default function Home() {
         ),
         // Rendered only where the registry opens it: a production build never mounts it, so it
         // never opens the device store or asks the network for anything.
-        memory: sessionsEnabled ? <SessionsView sessions={sessions} catalog={catalog} ecuId={ecuId} onOpenSync={() => setSyncOpen(true)} crashes={crash.records} /> : null,
+        memory: sessionsEnabled ? <SessionsView sessions={sessions} catalog={catalog} ecuId={ecuId} onOpenSync={() => setSyncOpen(true)} crashes={crash.records} onOpenCrash={(r) => { setCrashShown(r); showDetail(); }} /> : null,
         // PROBE's two, WORKS only like the rest of PROBE.
         startup: probeEnabled ? <StartupView s={probeSessions} /> : null,
         probe: probeEnabled ? (
@@ -1261,7 +1272,7 @@ export default function Home() {
         // question and the numbers are about the module, not the tab.
         actuator: <ActuatorViz profile={catalog} arming={arming} workflows={workflows} lastRun={link.lastRun} />,
         // A fault chosen in a saved session's list: its six questions, as on DIAGNOSIS (canvas M3).
-        memory: sessionsEnabled ? faultShown ? <FaultDetailPanel shown={faultShown} /> : <SessionsViz count={sessions.local?.length ?? 0} /> : null,
+        memory: sessionsEnabled ? faultShown ? <FaultDetailPanel shown={faultShown} /> : crashShown ? <CrashDetail record={crashShown} /> : <SessionsViz count={sessions.local?.length ?? 0} /> : null,
         startup: probeEnabled ? <StartupViz s={probeSessions} /> : null,
         probe: probeEnabled ? <BoardViz s={probeSessions} live={probe.live()} /> : null,
     };
@@ -1339,7 +1350,7 @@ export default function Home() {
                     {/* The right column's bar holds the >_ log, ">_ AI" (canvas v20: every board draws it here). Each
                         window below names itself on its own first line, with MULTI at its right (MultiTitle). */}
                     <div className={`${BAR} max-[900px]:hidden`}>
-                        <LogPopover pinned={crashPinned} log={link.log} onExport={() => exportCommsLog(link.log)} />
+                        <LogPopover pinned={crashPinned} log={link.log} onExport={() => exportCommsLog(link.log)} nameOf={logName} />
                     </div>
 
                     {/* The φ split, on the vertical axis too.
@@ -1536,7 +1547,7 @@ export default function Home() {
                 (tsunagi-m-mobile §16.5). */}
             <DiagnosticFooter pane={pane} setPane={setPane} listId="narrow-list" visuId="narrow-visu"
                 menuOpen={menuOpen} openMenu={from => { setMenuOpen(true); setMenuDrag(from); }}
-                log={link.log} pinned={crashPinned} onExport={() => exportCommsLog(link.log)} />
+                log={link.log} pinned={crashPinned} onExport={() => exportCommsLog(link.log)} nameOf={logName} />
 
             {menuOpen && (
                 <MobileMenu

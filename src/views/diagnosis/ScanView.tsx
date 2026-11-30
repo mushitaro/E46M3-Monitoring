@@ -202,11 +202,12 @@ export const ScanList = memo(function ScanList({ run, progress, index, mss54, se
 
     return (
         <Section
-            title={t.scan_title}
+            // Before a link (canvas N6): 「DIAGNOSIS · つながっていない」, and no module named as the link's.
+            title={idleHint && !run ? t.scan_disconnected : t.scan_title}
             count={run?.results.length}
             note={run && summary ? `${t.scan_summary(summary.modules, summary.faults)} · ${t.scan_note(hhmm(run.endedAt))}` : undefined}
             info={t.scan_info}
-            actions={linkModule ? <LinkTarget index={index} module={linkModule} named={(address) => {
+            actions={linkModule && !(idleHint && !run) ? <LinkTarget index={index} module={linkModule} named={(address) => {
                 const r = run?.results.find((x) => parseInt(String(x.address), 16) === address);
                 return r ? rowName(r, nameOf, t, ownerChose) : null;
             }} /> : undefined}

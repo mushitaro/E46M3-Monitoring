@@ -329,7 +329,10 @@ export const ja: Localised = {
                     : /^answered \d+ of \d+ frames/.test(r) || /chose no variant|not known \(\?\)|not a module this scan reads/.test(r)
                       ? null
                       : undefined,
-    start_hint: 'まだつながっていません。練習なら PRACTICE を入れて CONNECT、車ならケーブルをつないで CONNECT を押してください。',
+    // Canvas N6: before a link, the sentence says what will be here and where the earlier reads are.
+    start_hint: 'ケーブルにつなぐと、ここにモジュールが並ぶ。前に読んだものは MEMORY に。',
+    hub_vehicleOff: 'VEHICLE · 切断',
+    scan_disconnected: 'DIAGNOSIS · つながっていない',
     scan_sgbdRead: (sgbd, done) => (done ? `${sgbd.toUpperCase()} 自身の故障読取のコードで読みました。文は SGBD のまま。` : `${sgbd.toUpperCase()} 自身の故障読取のコードでは最後まで読めませんでした。バイトが答えです。`),
     scan_variant: (sgbd, carried) =>
         sgbd === null
@@ -890,6 +893,9 @@ export const ja: Localised = {
     series_info: 'NEXT でつながったセッションの並びです。版が変わったところに、足した項目と外した項目を出します。',
     series_none: 'セッションを選ぶと、その系列を出します。',
     board_session: (date) => `${date} のセッション`,
+    board_autoTitle: '自動のグラフ · AI も読んでいます',
+    board_vizTitle: 'ボード',
+    series_title: 'セッションの系列',
     board_vizEmpty: 'PROBE の記録が始まると、ここに値とグラフが出ます。',
     board_listEmpty: 'まだ部品はありません。AI が見るものをここに置きます。PROBE の記録が始まると、値が出ます。',
     faults_jobRead: 'このモジュール自身の SGBD の故障読み取りジョブを、アプリの中で動かして読んだもの。説明は SGBD の文。',
@@ -917,6 +923,7 @@ export const ja: Localised = {
     fault_notSaid: 'SGBD は言っていない',
     fault_times: (n) => `${n} 回`,
     fault_lamp: (on) => (on ? '警告灯 あり' : '警告灯 なし'),
+    fault_narrowNote: '今か過去か・回数は「詳細」に。',
     fault_lampUnknown: '警告灯 分からない',
     fault_whenOdo: '（記録したときの走行距離）',
     fault_marksNote: '（SGBD が言うこと。アプリは重要度を作らない）',
@@ -1119,7 +1126,12 @@ export const ja: Localised = {
             connected: '接続中（何も動かしていない）',
             idle: '未接続',
         })[kind],
-    crash_notice: (when, doing) => `前回ページが落ちました（${when}、${doing}）。MEMORY の「落ちた記録」に残しています。`,
+    // 「前回は [時刻] に閉じずに終わりました。>_ と MEMORY に残っています。」 (canvas N5). What was running is in >_ and MEMORY.
+    crash_notice: (when) => `前回は ${when} に閉じずに終わりました。>_ と MEMORY に残っています。`,
+    crash_row: (when, screen, doing) => `${when} · ${screen} · 直前の操作：${doing}`,
+    crash_open: '開く ›',
+    crash_detailTitle: '落ちた記録',
+    crash_rows: { when: 'いつ', screen: '画面', doing: '直前の操作', running: 'そのとき', memory: 'メモリ' },
     crash_logLine: (when, what) => `落ちた記録 ${when} ${what}`,
     crash_detail: (running, open, gap, down) => `動いていた時間 ${running}・開いてから ${open}・最後の足跡の間隔 ${gap}・次に開くまで ${down}`,
     crash_weight: (task, heap) => `いちばん長い処理 ${task}・JS ヒープ ${heap}`,

@@ -51,7 +51,10 @@ export const SessionsView = memo(function SessionsView({
     catalog,
     ecuId,
     crashes = [],
+    onOpenCrash,
 }: {
+    /** 「開く ›」 on a crash record: MULTI shows it (canvas N5). */
+    onOpenCrash?: (r: CrashRecord) => void;
     sessions: MemoryViewState;
     /** 落ちた記録 (lib/crashRecord): the pages of this app that died without closing, oldest first. */
     crashes?: readonly CrashRecord[];
@@ -223,7 +226,7 @@ export const SessionsView = memo(function SessionsView({
                 )}
             </Section>
 
-            <CrashRecords records={crashes} />
+            <CrashRecords records={crashes} onOpen={onOpenCrash} />
 
             {dialog}
         </Pane>
@@ -231,7 +234,7 @@ export const SessionsView = memo(function SessionsView({
 });
 
 /** 落ちた記録: newest first, each with when, what was running, and how heavy the page was. */
-function CrashRecords({ records }: { records: readonly CrashRecord[] }) {
+function CrashRecords({ records, onOpen }: { records: readonly CrashRecord[]; onOpen?: (r: CrashRecord) => void }) {
     const { t } = useLang();
     return (
         <Section title={t.crash_title} count={records.length} info={t.crash_info}>
@@ -239,21 +242,19 @@ function CrashRecords({ records }: { records: readonly CrashRecord[] }) {
                 <p className="py-2 text-xs text-slate-500">{t.crash_empty}</p>
             ) : (
                 <DataList>
+                    {/* One line a record, 「[時刻] · [画面] · 直前の操作：[操作] · 開く ›」 (canvas M8, N5); its
+                        details are MULTI's. */}
                     {[...records].reverse().map((r) => {
                         const x = crashText(r, t);
                         return (
                             <DataRow
                                 key={r.page}
-                                name={humanName(x.what)}
-                                trailing={<span className="shrink-0 font-mono text-[11px] text-slate-500">{x.when}</span>}
-                                detail={
-                                    <>
-                                        <p className="font-mono text-[11px] text-slate-500">{x.detail}</p>
-                                        <p className="font-mono text-[11px] text-slate-500">
-                                            {x.weight}
-                                            {r.build ? ` · BUILD ${r.build}` : ''}
-                                        </p>
-                                    </>
+                                data={{ 'data-crash-row': r.page }}
+                                name={humanName(t.crash_row(x.when, x.screen, x.doing))}
+                                trailing={
+                                    onOpen ? (
+                                        <TextButton onClick={() => onOpen(r)}>{t.crash_open}</TextButton>
+                                    ) : undefined
                                 }
                             />
                         );
@@ -264,7 +265,34 @@ function CrashRecords({ records }: { records: readonly CrashRecord[] }) {
     );
 }
 
-/** The last recording an episode holds (lib/journal: an episode's datalog is its last). */
+/** A crash record on MULTI (canvas N5): when, the screen, the last action, what ran then, the memory. */
+export function CrashDetail({ record }: { record: CrashRecord }) {
+    const { t } = useLang();
+    const x = crashText(record, t);
+    const rows: [string, string][] = [
+        [t.crash_rows.when, x.when],
+        [t.crash_rows.screen, x.screen],
+        [t.crash_rows.doing, x.doing],
+        [t.crash_rows.running, x.detail],
+        [t.crash_rows.memory, x.weight],
+    ];
+    return (
+        <div className="p-4" data-crash-detail>
+            <MultiTitle>{t.crash_detailTitle}</MultiTitle>
+            <table className="w-full border-collapse text-left text-xs">
+                <tbody>
+                    {rows.map(([k, v]) => (
+                        <tr key={k} className="border-b border-slate-800/60">
+                            <td className="w-24 px-1 py-1.5 align-top text-slate-500">{k}</td>
+                            <td className="px-1 py-1.5 text-slate-200">{v}</td>
+                        </tr>
+                    ))}
+                </tbody>
+            </table>
+        </div>
+    );
+}
+
 function lastDatalog(ep: { events: readonly JournalEvent[] }): SavedSession['datalog'] {
     for (let i = ep.events.length - 1; i >= 0; i--) {
         const e = ep.events[i];

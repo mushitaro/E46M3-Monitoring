@@ -1,7 +1,7 @@
 /**
  * A PROBE plan: what the tab reads from the car, and when, for one investigation.
  *
- * The desk or the assistant writes it into CO-WORK (lib/notebook/rules.ts); the tab runs it
+ * The desk or the assistant writes it into CO-WORK (notebook/rules.ts); the tab runs it
  * (lib/probe/executor.ts). Every step is a READ — there is no step kind that could carry anything
  * else, and each frame still goes through runGate on its way out. What a plan adds over a datalog
  * is that it says WHY: the hypotheses it tests, the observation that would refute each one, and the

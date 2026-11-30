@@ -4,7 +4,7 @@
  * Who the record belongs to is the caller's to say — the gate's owner for a route, the record's own
  * row for the desk — and it is always part of the query.
  */
-import { currentPlan, entryProblem, mergeEntries, nextPlanVersion, type NotebookEntry } from '../../src/lib/notebook/rules';
+import { currentPlan, entryProblem, mergeEntries, nextPlanVersion, type NotebookEntry } from '../../packages/monitoring-engine/src/notebook/rules';
 import type { D1Database } from './sync';
 
 /** The record as stored, in the order written. A row that no longer parses is left out. */

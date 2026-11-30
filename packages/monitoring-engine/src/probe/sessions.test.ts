@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { addProblem, mergeEntries, type NotebookEntry } from '../notebook/rules';
-import { describeSession, lineage, nextSession, probeSessions } from './sessions';
+import { addProblem, mergeEntries, type NotebookEntry } from '../notebook/rules.ts';
+import { describeSession, lineage, nextSession, probeSessions } from './sessions.ts';
 
 const DAY = 86_400_000;
 const T0 = 1_800_000_000_000;

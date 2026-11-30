@@ -15,7 +15,7 @@
  * same entry twice is the same entry. Never throws; best effort, like every send this build makes
  * by itself, and nothing at all before the notice is acknowledged (`canSync`).
  */
-import { mergeEntries, STALE_PLAN, type NotebookEntry } from '@/lib/notebook/rules';
+import { mergeEntries, STALE_PLAN, type NotebookEntry } from '@tsunagi/monitoring-engine';
 import { addEntries, dropStalePlans, listAllEntries, listEntries } from '@/lib/notebook/store';
 import { sendableEntry, sendableRun } from '@/lib/investigation/share';
 import { listRuns, type StoredRun } from '@/lib/probe/runStore';

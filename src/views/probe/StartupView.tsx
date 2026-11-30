@@ -2,7 +2,7 @@
 
 import { StartupSeries } from './StartupSeries';
 import { diffForms, type Form } from '@tsunagi/monitoring-engine';
-import type { NotebookEntry } from '../../lib/notebook/rules';
+import type { NotebookEntry } from '@tsunagi/monitoring-engine';
 import type { ProbeSessions } from './useProbeSessions';
 
 

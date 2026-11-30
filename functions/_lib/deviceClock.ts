@@ -1,4 +1,4 @@
-import type { NotebookEntry } from '../../src/lib/notebook/rules';
+import type { NotebookEntry } from '../../packages/monitoring-engine/src/notebook/rules';
 
 /**
  * The device's clock, put right on the way in.
@@ -10,7 +10,7 @@ import type { NotebookEntry } from '../../src/lib/notebook/rules';
  * The tab sends its own `Date.now()` as `clientNow` with every batch. When that is more than a day
  * from the server's, every time in the batch moves by the same difference, so the record keeps its
  * order and a mandate keeps its length. Within a day nothing moves (the same tolerance the gate uses).
- * The device puts its own copy right when its page learns the server's time (src/lib/notebook/clock.ts).
+ * The device puts its own copy right when its page learns the server's time (packages/monitoring-engine/src/notebook/clock.ts).
  */
 
 export const CLOCK_TOLERANCE_MS = 86_400_000;
@@ -24,8 +24,8 @@ export function clockShift(clientNow: unknown, now: number): number {
 
 /**
  * Entries still dated before the WORKS build existed once the batch's shift is applied, and how one
- * entry's times move: the device puts its own copy right by the same two (src/lib/notebook/clock.ts).
+ * entry's times move: the device puts its own copy right by the same two (packages/monitoring-engine/src/notebook/clock.ts).
  * Those here were written in a page that never heard the server's time and sent from a later one that
  * had (lib/clock): the batch's `clientNow` is right, and theirs is not, by an amount nobody recorded.
  */
-export { settleUndated, shiftEntry } from '../../src/lib/notebook/clock';
+export { settleUndated, shiftEntry } from '../../packages/monitoring-engine/src/notebook/clock';

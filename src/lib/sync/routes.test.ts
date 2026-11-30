@@ -1,13 +1,13 @@
 import { gzipSync } from 'node:zlib';
 import { describe, expect, it } from 'vitest';
-import type { NotebookEntry } from '../notebook/rules';
+import type { NotebookEntry } from '@tsunagi/monitoring-engine';
 import type { ReadRecord } from '@tsunagi/monitoring-engine';
 import { sqliteD1 } from '../testing/sqliteD1';
 import * as notebook from '../../../functions/api/notebook/index';
 import * as reads from '../../../functions/api/reads/index';
 import * as runs from '../../../functions/api/runs/index';
 import { insertEntries } from '../../../functions/_lib/investigation';
-import { STALE_PLAN } from '../notebook/rules';
+import { STALE_PLAN } from '@tsunagi/monitoring-engine';
 
 /**
  * The three routes the WORKS build sends to by itself (functions/api/notebook, /runs, /reads),

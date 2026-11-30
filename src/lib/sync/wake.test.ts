@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { WAKES_PER_HOUR, WAKE_EVERY_MS, wakeDesk, wakeWorthy } from '../../../functions/_lib/wake';
-import type { NotebookEntry } from '../notebook/rules';
+import type { NotebookEntry } from '@tsunagi/monitoring-engine';
 import { sqliteD1 } from '../testing/sqliteD1';
 import * as notebook from '../../../functions/api/notebook/index';
 

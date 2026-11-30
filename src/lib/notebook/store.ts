@@ -15,8 +15,8 @@
  */
 import { appNow, isAnchored, onAnchor } from '@tsunagi/monitoring-engine';
 import { inTransaction, NOTEBOOK } from '../sync/db';
-import { retimed } from './clock';
-import { addProblem, mergeEntries, type NotebookEntry } from './rules';
+import { retimed } from '@tsunagi/monitoring-engine';
+import { addProblem, mergeEntries, type NotebookEntry } from '@tsunagi/monitoring-engine';
 
 /** Entries this page wrote before it heard the server's time: their `at` is the head unit's clock (./clock). */
 const writtenBeforeAnchor = new Set<string>();

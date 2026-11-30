@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { NotebookEntry } from '../notebook/rules';
+import type { NotebookEntry } from '@tsunagi/monitoring-engine';
 import { delegatedWindows, deskProblem, sendableEntry, sendableRun } from './share';
 
 /**

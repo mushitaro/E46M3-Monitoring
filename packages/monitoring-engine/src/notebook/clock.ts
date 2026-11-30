@@ -15,8 +15,8 @@
  *
  * Pure, and free of DOM and Node types: the tab and the account's routes share it.
  */
-import { PLAUSIBLE_FROM } from '@tsunagi/monitoring-engine';
-import type { NotebookEntry } from './rules';
+import { PLAUSIBLE_FROM } from '../clock.ts';
+import type { NotebookEntry } from './rules.ts';
 
 /** The entry with its times moved by `shift`: when it was written, and a mandate's end. */
 export function shiftEntry(e: NotebookEntry, shift: number): NotebookEntry {

@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import type { NotebookEntry } from '../notebook/rules';
+import type { NotebookEntry } from '@tsunagi/monitoring-engine';
 import type { StoredRun } from '../probe/runStore';
 import { TAIL_MS, delegatedRecords, runsToSend, stalePlans, toSend } from './investigations';
-import { STALE_PLAN } from '../notebook/rules';
+import { STALE_PLAN } from '@tsunagi/monitoring-engine';
 
 /** Which records the tab brings level with the account, and what of each it sends. */
 

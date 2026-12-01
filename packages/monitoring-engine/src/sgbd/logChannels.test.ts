@@ -78,6 +78,19 @@ describe.skipIf(!HAVE_SHIPPED_DATA)('the DSC MK60 (KWP-on-DS2) as DATALOG channe
         expect(list.find((x) => x.channel === 'dsc_mk60:STATUS_SENSOREN_OFFSET:STAT_OFFSET_LENKWINKEL_WERT')?.unit).toBe('Grad');
     });
 
+    // scenarios/capabilities.json says dsc.wheel-speeds and dsc.sensors are built: these are the channels it means.
+    it('offers all four wheel speeds, the yaw rate, the lateral acceleration, both circuit pressures and the steering angle', () => {
+        const list = moduleChannels('dsc_mk60', d());
+        const unit = (c: string) => list.find((x) => x.channel === `dsc_mk60:${c}`)?.unit;
+        for (const wheel of ['VL', 'VR', 'HL', 'HR'])
+            expect(list.map((x) => x.channel)).toContain(`dsc_mk60:STATUS_RADGESCHWINDIGKEIT:STAT_RAD_GESCHW_${wheel}_WERT`);
+        for (const c of ['STATUS_SENSOREN:STAT_DRUCKSENSOR_DRUCKSTANGENKREIS_DRUCK_WERT', 'STATUS_SENSOREN:STAT_DRUCKSENSOR_SCHWIMMKREIS_DRUCK_WERT'])
+            expect(list.map((x) => x.channel)).toContain(`dsc_mk60:${c}`);
+        expect(unit('STATUS_SENSOREN:STAT_DREHRATENSENSOR_GESCHW_WERT')).toBe('Grad/sec');
+        expect(unit('STATUS_SENSOREN:STAT_QUERBESCHLEUNIGUNGSSENSOR_WERT')).toBe('g');
+        expect(unit('STATUS_CAN_LWS_1_LESEN:STAT_LENKWINKEL_WERT')).toBe('Grad');
+    });
+
     it('sends the agreed KWP frame and reads the whole answer with the job’s own code', async () => {
         expect(bestTelegram(telegrams!, 'STATUS_RADGESCHWINDIGKEIT')?.hex).toBe('b8 29 f1 02 21 07 44');
         const read: ModuleLogRead = { module: 'dsc_mk60', address: 0xb8, job: jobIndex(profile!).get('STATUS_RADGESCHWINDIGKEIT')!, telegram: bestTelegram(telegrams!, 'STATUS_RADGESCHWINDIGKEIT'),

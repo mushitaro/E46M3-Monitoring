@@ -138,6 +138,23 @@ describe.skipIf(!HAVE_SHIPPED_DATA)('the six that refused on the car, by their o
         expect(named('F_UW3_WERT')?.unit).toBe('V');
     });
 
+    it('DSC at 0x56 (DSC_E46, ASCMK20): identity first, then an entry read to the job’s end with its conditions named', async () => {
+        // scenarios/capabilities.json dsc.faults.decode means this. A made-up entry, not a car's: the
+        // location is one the SGBD has no text for, and the job says so rather than guessing.
+        for (const id of ['dsc_e46', 'ascmk20']) {
+            const m = module(0x56, [0x01, 0x15, 0x81, 0x02, ...new Array<number>(22).fill(0)]);
+            const r = await readFaultsByJob(table(id), id, 0x56, m.exchange, never);
+            expect(m.sent).toEqual(['56 04 00', '56 05 04 01']);
+            expect(r).toMatchObject({ outcome: 'answered', read: { status: 'OKAY', stopped: null, provenance: 'sgbd-job' } });
+            expect(r.read.faults).toHaveLength(1);
+            expect(r.read.faults[0].text).toBe('unbekannter Fehlerort');
+            const named = (n: string) => r.read.faults[0].values.find((v) => v.name === n);
+            expect(named('F_UW1_TEXT')?.value).toBe('Fahrzeuggeschwindigkeit');
+            expect(named('F_UW1_WERT')).toMatchObject({ value: 10, unit: 'km/h' });
+            expect(named('F_UW3_TEXT')?.value).toBe('BLS');
+        }
+    });
+
     it('a module that is not there is silent, not refused', async () => {
         const r = await readFaultsByJob(table('alc_ds2'), 'alc_ds2', 0x66, async () => { throw Object.assign(new Error('timeout'), { silent: true }); }, (e) => (e as { silent?: boolean }).silent === true);
         expect(r.outcome).toBe('silent');

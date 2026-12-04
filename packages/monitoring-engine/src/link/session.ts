@@ -2419,7 +2419,11 @@ export class LinkSession {
             this.beating = true;
             // The module in session is beaten after it in the same beat, so its keep-alive keeps its pace.
             void this.quietMotion(link)
-                .catch(() => undefined)
+                // While something is on, the DME falling silent on the same K-line counts as a missed beat:
+                // a pulled cable silences every module, and the module in session is asked right after.
+                .catch((e: unknown) => {
+                    if (this.watching && this.link === link && isDs2Error(e) && e.code === 'READ_TIMEOUT') this.lineMissed();
+                })
                 .finally(() => {
                     this.beating = false;
                     if (!this.busy && !this.polling && this.link === link) this.beatModule(link);
@@ -2466,6 +2470,7 @@ export class LinkSession {
         // Any answer, a refusal included, is the line up; silence is a miss; a held gate or a frame the
         // send guard keeps back is neither (`null`).
         this.beating = true;
+        let again = false;
         void link
             .to(at)
             .exchange(frame.control, frame.payload)
@@ -2475,11 +2480,18 @@ export class LinkSession {
             )
             .then((answered) => {
                 if (this.link !== link || answered === null) return;
-                if (answered) this.lineAnswered();
-                else if (!this.busy && !this.polling) this.lineMissed();
+                if (answered) return this.lineAnswered();
+                // The beat held the gate for its whole exchange, so its silence is the line's even when an
+                // operation began waiting meanwhile (an output's time-out stop, IJ04): dropping it left a
+                // pulled cable unsaid until that stop had spent all its attempts.
+                this.lineMissed();
+                again = !this.snap.lineLost;
             })
             .finally(() => {
                 this.beating = false;
+                // A miss is asked again at once rather than on the next tick (which a beat still in flight
+                // makes skip): a pulled cable is said after two silences, not four ticks.
+                if (again && this.link === link && !this.busy && !this.polling) this.beatModule(link);
             });
     }
 

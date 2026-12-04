@@ -253,6 +253,35 @@ describe.skipIf(!HAVE_SHIPPED_DATA)('a LinkSession on the practice car', () => {
         expect(wheels?.values?.find((v) => v.name === 'STAT_RAD_GESCHW_VL_WERT')?.value).toBe(0);
     });
 
+    it('says a pulled cable from two silent beats in a row, and keeps a silence an operation started during (IJ04)', async () => {
+        const s = sessionFor('smg2');
+        await s.connect('practice');
+        await s.readIdent();
+        s.setWatch(true);
+        practiceCar.lineDown = true;
+        const waitLost = async (ms: number) => {
+            for (let t = 0; t < ms && !s.getSnapshot().lineLost; t += 20) await new Promise((r) => setTimeout(r, 20));
+            return s.getSnapshot().lineLost;
+        };
+        // One tick: the miss is asked again at once, so no second tick is needed.
+        s.heartbeat();
+        expect(await waitLost(8000)).toBe(true);
+        practiceCar.lineDown = false;
+        s.heartbeat();
+        for (let t = 0; t < 4000 && s.getSnapshot().lineLost; t += 20) await new Promise((r) => setTimeout(r, 20));
+        expect(s.getSnapshot().lineLost).toBe(false);
+
+        // A beat in flight when an operation begins (an output's time-out stop): its silence still counts.
+        practiceCar.lineDown = true;
+        s.heartbeat();
+        await new Promise((r) => setTimeout(r, 5));
+        // The operation's own silence is the second: the line is said lost when it ends, not two beats later.
+        await s.readIdent();
+        expect(s.getSnapshot().lineLost).toBe(true);
+        s.setWatch(false);
+        practiceCar.lineDown = false;
+    }, 30000);
+
     it('reads the speed on the heartbeat while a parked-only screen is open, quietly', async () => {
         const s = sessionFor('mss54');
         await s.connect('practice');

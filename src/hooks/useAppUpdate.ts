@@ -148,6 +148,9 @@ const CHUNK = /\/_next\/static\/chunks\/[^"'\s>]+\.js/g;
  *  so matching it rather than parsing the served HTML is enough — and parsing it would mean handing
  *  a foreign document to DOMParser to read one string out of it. */
 const BUILD_ID = /<meta name="build-id" content="([^"]*)"/;
+/** The data stamp beside it: a deploy that changed only the ECU data keeps the commit, so the build id,
+ *  and only this says it (scripts/build-id.mjs `dataId`). */
+const BUILD_DATA = /<meta name="build-data" content="([^"]*)"/;
 
 function loadedChunks(): Set<string> {
     return new Set(
@@ -346,7 +349,11 @@ export function useAppUpdate(pollMs = 2 * 60 * 1000, enabled = true) {
             // said nothing). The stamp says it: a different build-id is a different build.
             const servedId = html.match(BUILD_ID)?.[1] ?? '';
             const runningId = document.querySelector<HTMLMetaElement>('meta[name="build-id"]')?.content ?? '';
-            const newStamp = servedId !== '' && runningId !== '' && servedId !== runningId;
+            // And a deploy of the data alone keeps the commit, so the id: the data stamp says that one.
+            const servedData = html.match(BUILD_DATA)?.[1] ?? '';
+            const runningData = document.querySelector<HTMLMetaElement>('meta[name="build-data"]')?.content ?? '';
+            const newStamp = (servedId !== '' && runningId !== '' && servedId !== runningId)
+                || (servedData !== '' && runningData !== '' && servedData !== runningData);
             // Only ever set it true. A flaky response must not un-announce an update the user has
             // already been told about, and once it is true a reload is the only thing that clears it.
             if (newStamp || [...served].some(c => !running.has(c))) {
@@ -356,7 +363,7 @@ export function useAppUpdate(pollMs = 2 * 60 * 1000, enabled = true) {
                 // overlay names the build that is arriving with it, so "did it take the one I
                 // pushed" is answerable from the phone rather than only from the desk.
                 setProgress({ incoming: html.match(BUILD_ID)?.[1] });
-                const build = `${servedId}|${[...served].sort().join('|')}`;
+                const build = `${servedId}|${servedData}|${[...served].sort().join('|')}`;
                 if (primed.current !== build) {
                     primed.current = build;
                     void primeWorker();

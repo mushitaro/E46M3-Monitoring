@@ -108,6 +108,9 @@ for (const doc of documents) {
     const html = readFileSync(join(OUT, doc.slice(1)), 'utf8');
     const n = (html.match(/<meta name="build-id"/g) || []).length;
     check(`exactly one build-id in ${doc}`, n === 1, `${n} found`);
+    // The data stamp beside it, which is what announces a deploy of the data alone (build-id.mjs).
+    const d = (html.match(/<meta name="build-data"/g) || []).length;
+    check(`exactly one build-data in ${doc}`, d === 1, `${d} found`);
 }
 
 // ---- 5b. exactly one CREDITS list per document ----------------------------------------------
@@ -129,6 +132,10 @@ if (existsSync(vPath) && documents.length) {
     const stamped = (html.match(/name="build-id" content="([^"]*)"/) || [])[1];
     check('version.json buildId matches the stamped document', v.buildId === stamped,
         `${v.buildId} vs ${stamped}`);
+    const data = (html.match(/name="build-data" content="([^"]*)"/) || [])[1];
+    check('version.json dataId matches the stamped document', v.dataId === data, `${v.dataId} vs ${data}`);
+    check('the data stamp names the data the export carries',
+        existsSync(join(OUT, 'ecu-data')) === (data !== 'none'), data);
 }
 
 // ---- 7. the icons, in every variant --------------------------------------------------------

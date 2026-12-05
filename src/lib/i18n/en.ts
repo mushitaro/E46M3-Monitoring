@@ -743,11 +743,11 @@ export const en: Localised = {
             },
             {
                 title: 'What it can do',
-                body: 'Read, every module\'s faults included; start and stop a recording, and an observation (PROBE) of an investigation you handed over (stopping after you confirm); change the module on the screen; write to CO-WORK; change the screen; put a procedure on the screen; save (choosing an episode not kept yet, too) and send when you ask; connect again to, and let go of, a cable connected on the screen before; switch to TUNER.',
+                body: 'Read, every module\'s faults included; parked, after reading back what will move or be cleared and hearing your OK, run an actuator test, a procedure, an adjustment or a fault clear (stopping one any time, moving too); start and stop a recording, and an observation (PROBE) of an investigation you handed over (stopping after you confirm); change the module on the screen; write to CO-WORK; change the screen; put a procedure on the screen; save (choosing an episode not kept yet, too) and send when you ask; connect again to, and let go of, a cable connected on the screen before; switch to TUNER.',
             },
             {
                 title: 'What it cannot do',
-                body: 'Allow a new device, run an actuator test, an adjustment or a fault clear, or write. You do those on the screen, parked.',
+                body: 'Allow a new device, write, or deploy a safety device. Move a part while driving.',
             },
         ],
         off: 'Turn it off at any time with AI in the header.',

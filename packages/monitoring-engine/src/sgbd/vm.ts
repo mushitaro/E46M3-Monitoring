@@ -1051,6 +1051,26 @@ export function runSgbdJob(job: SgbdJobCode, opts: SgbdRunOptions): SgbdRun {
 }
 
 /**
+ * A job run one send at a time, across as long as the caller likes: `start` gives the first frame the
+ * job builds, each `answer` the next one or, once the job has ended, its run. How a read whose own code
+ * asks the same frame again and again until it has seen enough (the DSC MK60's STATUS_LWS_LI_RE_MAX,
+ * the steering's maximum left and right) is run over a DATALOG recording, one send per sample
+ * (sgbd/logChannels `heldRead`): the job keeps its own count and its own maxima, as on EDIABAS.
+ */
+export interface SteppedSgbdJob {
+    /** The frame the job builds first (no checksum), or its run when it ends before sending. */
+    start(): { request: Uint8Array } | { run: SgbdRun };
+    /** The module's answer to the last frame: the next frame, or the run when the job has ended. */
+    answer(answer: Uint8Array): { request: Uint8Array } | { run: SgbdRun };
+}
+
+export function stepSgbdJob(job: SgbdJobCode, opts: Omit<SgbdRunOptions, 'sent' | 'answer' | 'exchanges'>): SteppedSgbdJob {
+    const g = jobSteps(job, opts);
+    const out = (r: IteratorResult<Uint8Array, SgbdRun>) => (r.done ? { run: r.value } : { request: r.value.slice() });
+    return { start: () => out(g.next()), answer: (a) => out(g.next(a)) };
+}
+
+/**
  * Every frame a job sends when each of them is answered by `answer` — synchronously, nothing on a line.
  * How a job that sends several frames is compared with EdiabasLib (sgbd/agreedFrame.ts): EdiabasLib's
  * answers are handed back in order, and the frames the job builds must be the ones EdiabasLib sent.

@@ -3,7 +3,7 @@ import { jobIndex, type EcuProfile } from '../ecuCatalog.ts';
 import { EMPTY_LEDGER, type Ledger } from '../ledger.ts';
 import { bestTelegram, type TelegramTable } from '../telegrams.ts';
 import { HAVE_SHIPPED_DATA, readShipped, readShippedTable } from '../testing/shipped.ts';
-import { isModuleChannel, moduleChannels, moduleLogGate, moduleLogKwpValues, moduleLogReads, moduleLogValues, type ModuleLogRead } from './logChannels.ts';
+import { heldRead, isModuleChannel, moduleChannels, moduleLogGate, moduleLogHeldValues, moduleLogHeldWants, moduleLogKwpValues, moduleLogReads, moduleLogValues, type ModuleLogRead } from './logChannels.ts';
 import type { SgbdResultsTable } from './results.ts';
 
 describe('module channel names', () => {
@@ -73,8 +73,9 @@ describe.skipIf(!HAVE_SHIPPED_DATA)('the DSC MK60 (KWP-on-DS2) as DATALOG channe
             'STATUS_CAN_LWS_1_LESEN:STAT_LENKWINKEL_WERT', 'STATUS_CAN_DME_1_LESEN:STAT_MOTORDREHZAHL_WERT'])
             expect(list.map((x) => x.channel)).toContain(`dsc_mk60:${c}`);
         // The steering's left and right maximum reads until the wheel has been turned both ways (its own code
-        // asks the same frame again and again): one answer cannot give it, so it offers no channel.
-        expect(list.some((x) => x.job === 'STATUS_LWS_LI_RE_MAX')).toBe(false);
+        // asks the same frame again and again): one answer cannot give it, a recording can (J1-5, 2026-12-05).
+        const held = list.filter((x) => x.job === 'STATUS_LWS_LI_RE_MAX');
+        expect(held.map((x) => [x.result, x.unit])).toEqual([['STAT_LENKWINKEL_WERT_LI_MAX', 'Grad'], ['STAT_LENKWINKEL_WERT_RE_MAX', 'Grad']]);
         expect(list.find((x) => x.channel === 'dsc_mk60:STATUS_SENSOREN_OFFSET:STAT_OFFSET_LENKWINKEL_WERT')?.unit).toBe('Grad');
     });
 
@@ -101,6 +102,39 @@ describe.skipIf(!HAVE_SHIPPED_DATA)('the DSC MK60 (KWP-on-DS2) as DATALOG channe
         expect(zero).toEqual({ 'dsc_mk60:STATUS_RADGESCHWINDIGKEIT:STAT_RAD_GESCHW_VL_WERT': 0 });
         // A refusal is no value.
         expect(moduleLogKwpValues(read, (gate as { frame: Uint8Array }).frame, kwpAnswer([0x7f, 0x21, 0x12]))).toEqual({ 'dsc_mk60:STATUS_RADGESCHWINDIGKEIT:STAT_RAD_GESCHW_VL_WERT': null });
+    });
+
+    it('records the steering’s maximum left and right over the run, its own code a send each sample', async () => {
+        const telegram = bestTelegram(telegrams!, 'STATUS_LWS_LI_RE_MAX');
+        expect(heldRead(results!, 'STATUS_LWS_LI_RE_MAX', telegram!.hex, kwpAnswer([0x62, 0x01, 0xf5, ...new Array(32).fill(1)]))).toBeTruthy();
+        // A read that one answer gives is not held.
+        expect(heldRead(results!, 'STATUS_CAN_LWS_1_LESEN', bestTelegram(telegrams!, 'STATUS_CAN_LWS_1_LESEN')!.hex, kwpAnswer([0x62, 0x01, 0xf5, ...new Array(32).fill(1)]))).toBeNull();
+        const read: ModuleLogRead = { module: 'dsc_mk60', address: 0xb8, job: jobIndex(profile!).get('STATUS_LWS_LI_RE_MAX')!, telegram, results: results!,
+            wanted: new Set(['STAT_LENKWINKEL_WERT_LI_MAX', 'STAT_LENKWINKEL_WERT_RE_MAX']), kwp: true, held: { step: null, next: null } };
+        const gate = moduleLogGate(read, EMPTY_LEDGER, 'moving');
+        // The same frame as the CAN steering read: `22 01 F5`.
+        expect(gate).toEqual({ frame: Uint8Array.from([0xb8, 0x29, 0xf1, 0x03, 0x22, 0x01, 0xf5, 0xb5]) });
+        const frame = (gate as { frame: Uint8Array }).frame;
+        // The angle as the job reads it: a fresh message (1), then 0.04395 ° a step, the top bit of the second byte the sign.
+        const angle = (deg: number) => {
+            const r = Math.round(Math.abs(deg) / 0.04395);
+            return kwpAnswer([0x62, 0x01, 0xf5, 1, r & 0xff, ((r >> 8) & 0x7f) | (deg < 0 ? 0x80 : 0), 0, 0, 0, 0, 0]);
+        };
+        const samples: Record<string, number | null>[] = [];
+        for (let i = 0; i < 60 && !samples.some((x) => x['dsc_mk60:STATUS_LWS_LI_RE_MAX:STAT_LENKWINKEL_WERT_LI_MAX'] !== null); i++) {
+            expect(moduleLogHeldWants(read, frame)).toBe(true);
+            samples.push(moduleLogHeldValues(read, angle(Math.sin(i / 3) * 500)));
+        }
+        const last = samples.at(-1)!;
+        // Nothing until the job ends (the wheel turned both ways and back), then its own maxima, in degrees.
+        expect(samples.slice(0, -1).every((x) => Object.values(x).every((v) => v === null))).toBe(true);
+        expect(last['dsc_mk60:STATUS_LWS_LI_RE_MAX:STAT_LENKWINKEL_WERT_LI_MAX']).toBeCloseTo(497.69, 1);
+        expect(last['dsc_mk60:STATUS_LWS_LI_RE_MAX:STAT_LENKWINKEL_WERT_RE_MAX']).toBeCloseTo(-499.49, 1);
+        // The next sample starts it again.
+        expect(read.held?.step).toBeNull();
+        expect(moduleLogHeldWants(read, frame)).toBe(true);
+        // A frame the job would not send is not wanted.
+        expect(moduleLogHeldWants(read, Uint8Array.from([0xb8, 0x29, 0xf1, 0x02, 0x21, 0x07, 0x44]))).toBe(false);
     });
 
     it('never samples a job that returns the VIN', async () => {

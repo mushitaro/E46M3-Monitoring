@@ -118,6 +118,11 @@ export interface PracticeCar {
     gearboxProgram?: 'gs30' | null;
     /** Road speed the DME reports (blocks' km/h fields). 0 = parked. */
     speedKmh: number;
+    /**
+     * The steering wheel's angle, degrees, left positive (the DSC MK60's CAN steering message `22 01 F5`,
+     * as its own STATUS_CAN_LWS_1_LESEN reads it: 0.04395 ° a step, the sign the second byte's top bit).
+     */
+    steeringDeg: number;
     /** Whether the engine runs (idles when parked). The battery and engine preflight read it. */
     engineRunning: boolean;
     /** A battery voltage to report instead of the alternator's or the battery's at rest. Null: as the engine says. */
@@ -450,6 +455,7 @@ function defaults(): PracticeCar {
         rpmProgram: null,
         gearboxProgram: null,
         speedKmh: 0,
+        steeringDeg: 0,
         engineRunning: true,
         batteryV: null,
         dmeFaults: [

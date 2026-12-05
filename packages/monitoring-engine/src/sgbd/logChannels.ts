@@ -17,7 +17,8 @@ import { jobReturnsVin } from '../vin.ts';
 import { mayRun, telegramBytes } from '../runGate.ts';
 import { bestTelegram, loadTelegrams, telegramIsCertain, type Telegram } from '../telegrams.ts';
 import type { Motion } from '../vehicleState.ts';
-import { answerFrame, telemetryValues, loadSgbdResults, type SgbdResultsTable } from './results.ts';
+import { answerFrame, foldResults, telemetryValues, loadSgbdResults, type SgbdResultsTable } from './results.ts';
+import { stepSgbdJob, traceSgbdJob, type SgbdRun, type SgbdTables, type SteppedSgbdJob } from './vm.ts';
 
 
 export interface ModuleChannelInfo {
@@ -87,7 +88,9 @@ export function moduleChannels(module: string, d: ModuleData): ModuleChannelInfo
         let values = telemetryValues(d.results, jobId, tel.hex, zeros, kwp);
         const ones = kwp && !values.length ? kwpAnswerOf(tel.hex, 1) : null;
         if (ones) values = telemetryValues(d.results, jobId, tel.hex, ones, kwp);
-        const units = new Map(values.map(v => [v.name, v.unit]));
+        // A read whose code asks the same frame until it has seen enough is recorded over the run, one
+        // send a sample (`heldRead`): its values are those of the job's own run when it ends.
+        const units = new Map<string, string | null>(values.length ? values.map(v => [v.name, v.unit]) : (heldRead(d.results, jobId, tel.hex, ones ?? zeros)?.values ?? []).map(v => [v.name, v.unit]));
         for (const r of job.results) {
             if (r.role !== 'value' && r.role !== 'status') continue;
             if (!units.has(r.name) || r.type === 'string' || r.name === 'JOB_STATUS') continue;
@@ -117,6 +120,56 @@ function kwpAnswerOf(hex: string, fill: number): Uint8Array | null {
     return Uint8Array.from([...head, x]);
 }
 
+const fromB64 = (s: string) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
+const hexBytes = (h: string) => Uint8Array.from(h.trim().split(/\s+/), (x) => parseInt(x, 16));
+
+/**
+ * Whether a read's own code sends its one frame again and again until it has seen enough, and the
+ * values it then returns — found by running the code on the same answer every time, nothing sent.
+ * The DSC MK60's STATUS_LWS_LI_RE_MAX is one: it reads the steering angle (`22 01 F5`) up to 160 times
+ * (its 16 seconds), keeps the largest left and right, and ends early once the wheel has been turned
+ * both ways and back. One answer cannot give it; a recording can, a send each sample (運営者 2026-12-05,
+ * J1-5「作る」). Null when the job is not such a read: it sends another frame, or never ends, or ends
+ * without values.
+ *
+ * Its code writes each maximum twice under one name, in degrees and then divided by ten (the
+ * `…_SAR` results its own list declares, for a test bench): the first, in degrees, is the value.
+ */
+const held = new Map<string, { values: { name: string; unit: string | null }[] } | null>();
+export function heldRead(table: SgbdResultsTable, jobId: string, hex: string, answer: Uint8Array): { values: { name: string; unit: string | null }[] } | null {
+    const key = `${table.module}:${jobId}:${hex}`;
+    if (held.has(key)) return held.get(key)!;
+    const code = table.jobs[jobId];
+    let out: { values: { name: string; unit: string | null }[] } | null = null;
+    if (code) {
+        const sent = hexBytes(hex);
+        const frame = sent.subarray(0, sent.length - 1);
+        const { run, requests } = traceSgbdJob({ code: fromB64(code.code), base: code.base }, { tables: table.tables as SgbdTables, maxSends: HELD_MAX_SENDS, reply: () => answer });
+        const same = requests.length > 1 && requests.every((r) => r.length === frame.length && r.every((b, i) => b === frame[i]));
+        const values = same && !run.stopped ? heldValuesOf(run) : null;
+        out = values && Object.keys(values).length ? { values: Object.entries(values).map(([name, v]) => ({ name, unit: v.unit })) } : null;
+    }
+    held.set(key, out);
+    return out;
+}
+
+/** How many sends a held read may take before it is not one: far past the 160 the steering's takes. */
+const HELD_MAX_SENDS = 1000;
+
+/** A held read's numeric values when its run ended well: the first of each name, its unit from the job's `…_EINH`. */
+function heldValuesOf(run: SgbdRun): Record<string, { value: number; unit: string | null }> | null {
+    const folded = foldResults(run.results);
+    if (folded.status !== null && folded.status !== 'OKAY') return null;
+    const units = run.results.flatMap((r) => (r.name.endsWith('_EINH') && r.value.kind === 'text' ? [[r.name.slice(0, -5), r.value.value] as const] : []));
+    const out: Record<string, { value: number; unit: string | null }> = {};
+    for (const v of folded.values) {
+        if (typeof v.value !== 'number' || !Number.isFinite(v.value) || v.name in out) continue;
+        const unit = v.unit ?? units.filter(([stem]) => v.name.startsWith(`${stem}_`)).sort((a, b) => b[0].length - a[0].length)[0]?.[1] ?? null;
+        out[v.name] = { value: v.value, unit };
+    }
+    return out;
+}
+
 /** One module read job a DATALOG run records, with what it needs to go. */
 export interface ModuleLogRead {
     module: string;
@@ -128,6 +181,8 @@ export interface ModuleLogRead {
     wanted: Set<string>;
     /** The module speaks KWP2000-shaped frames on the DS2 line (kwpOnDs2; the DSC MK60): sent and read as such. */
     kwp?: true;
+    /** A held read (`heldRead`): its own code runs across the samples, one send each. */
+    held?: { step: SteppedSgbdJob | null; next: Uint8Array | null };
 }
 
 /** The reads a selection needs, one per (module, job); null entries for channels no read can give. */
@@ -148,8 +203,12 @@ export async function moduleLogReads(channels: readonly string[], addressOf: (mo
             continue;
         }
         const key = `${module}:${jobId}`;
-        const read: ModuleLogRead = reads.get(key) ?? { module, address: d.address, job, telegram: bestTelegram(d.telegrams, jobId), results: d.results, wanted: new Set<string>(),
-            ...(d.telegrams?.framing === 'kwp-ds2' ? { kwp: true as const } : {}) };
+        const telegram = bestTelegram(d.telegrams, jobId);
+        const kwp = d.telegrams?.framing === 'kwp-ds2';
+        const sample = telegram && !native ? (kwp ? kwpAnswerOf(telegram.hex, 1) : answerFrame(d.address, 0xa0, new Uint8Array(240))) : null;
+        const isHeld = !!(sample && telegram && heldRead(d.results, jobId, telegram.hex, sample));
+        const read: ModuleLogRead = reads.get(key) ?? { module, address: d.address, job, telegram, results: d.results, wanted: new Set<string>(),
+            ...(kwp ? { kwp: true as const } : {}), ...(isHeld ? { held: { step: null, next: null } } : {}) };
         read.wanted.add(result);
         reads.set(key, read);
     }
@@ -191,6 +250,51 @@ export function moduleLogValues(read: ModuleLogRead, sent: Uint8Array, frame: Ds
     for (const r of read.wanted) out[`${read.module}:${read.job.id}:${r}`] = null;
     for (const v of decoded) {
         if (read.wanted.has(v.name) && typeof v.value === 'number') out[`${read.module}:${read.job.id}:${v.name}`] = v.value;
+    }
+    return out;
+}
+
+/**
+ * Whether a held read's own code wants `frame` sent now: it starts the job on its first sample, and
+ * after that asks what the job built last. False when the job would send anything else: the frame is
+ * then not sent, and the run stops recording it.
+ */
+export function moduleLogHeldWants(read: ModuleLogRead, frame: Uint8Array): boolean {
+    if (!read.held) return false;
+    if (!read.held.step) {
+        const code = read.results.jobs[read.job.id];
+        if (!code) return false;
+        const step = stepSgbdJob({ code: fromB64(code.code), base: code.base }, { tables: read.results.tables as SgbdTables });
+        const first = step.start();
+        if (!('request' in first)) return false;
+        read.held = { step, next: first.request };
+    }
+    const next = read.held.next;
+    const mine = frame.subarray(0, frame.length - 1);
+    return !!next && next.length === mine.length && next.every((b, i) => b === mine[i]);
+}
+
+/**
+ * The values one answer gives a held read's channels: null on every sample but the one where its own
+ * run ends, which gives the run's values; the next sample starts it again. An answer it cannot read
+ * ends the run with nothing, and the next sample starts afresh. `answer` is the whole frame as the
+ * job reads it (a KWP-on-DS2 answer as it came, a DS2 one as `answerFrame` lays it out).
+ */
+export function moduleLogHeldValues(read: ModuleLogRead, answer: Uint8Array): Record<string, number | null> {
+    const out: Record<string, number | null> = {};
+    for (const r of read.wanted) out[`${read.module}:${read.job.id}:${r}`] = null;
+    const step = read.held?.step;
+    if (!read.held || !step) return out;
+    const r = step.answer(answer);
+    if ('request' in r) {
+        read.held.next = r.request;
+        return out;
+    }
+    read.held = { step: null, next: null };
+    const values = r.run.stopped ? null : heldValuesOf(r.run);
+    for (const name of read.wanted) {
+        const v = values?.[name];
+        if (v) out[`${read.module}:${read.job.id}:${name}`] = v.value;
     }
     return out;
 }

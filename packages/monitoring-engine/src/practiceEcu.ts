@@ -584,8 +584,14 @@ export function practiceKwpAnswer(chunk: Uint8Array): Uint8Array[] | null {
     } else if (sid === 0x22 && chunk.length === 8 && chunk[5] >= 0x01 && chunk[5] <= 0x04 && simulated.get(hexOf(chunk))?.[4] === 0x62) {
         // A CAN status read (ReadDataByCommonIdentifier `22 01 F5`, `22 03 16` …) EdiabasLib was run with:
         // its simulation answers only `62 <id>`. The practice car answers a fresh message (first byte 1, which
-        // the job's own code takes as "here"; 0 makes it ask again) and zeros for the values.
-        data = [0x62, chunk[5], chunk[6], 0x01, ...new Array<number>(31).fill(0)];
+        // the job's own code takes as "here"; 0 makes it ask again) and zeros for the values but the steering.
+        // `22 01 F5` (the steering's CAN message) carries the car's steering angle.
+        const values = new Array<number>(31).fill(0);
+        if (chunk[5] === 0x01 && chunk[6] === 0xf5) {
+            const raw = Math.min(0x7fff, Math.round(Math.abs(practiceCar.steeringDeg) / 0.04395));
+            values.splice(0, 2, raw & 0xff, (raw >> 8) | (practiceCar.steeringDeg < 0 ? 0x80 : 0));
+        }
+        data = [0x62, chunk[5], chunk[6], 0x01, ...values];
     } else {
         // A frame EdiabasLib was run with: its simulation's answer. Anything else: not supported.
         const known = simulated.get(hexOf(chunk));

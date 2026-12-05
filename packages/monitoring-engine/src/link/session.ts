@@ -89,7 +89,7 @@ import { decisionFor } from '../policy.ts';
 import type { CatalogJob } from '../ecuCatalog.ts';
 import { mayReadWhileMoving, withdrawn } from '../ledger.ts';
 import { exchangeMeasurement, nativeMeasurement, validMeasurement, type NativeMeasurement } from '../sgbd/nativeMeasurement.ts';
-import { moduleLogGate, moduleLogKwpValues, moduleLogValues, type ModuleLogRead } from '../sgbd/logChannels.ts';
+import { moduleLogGate, moduleLogHeldValues, moduleLogHeldWants, moduleLogKwpValues, moduleLogValues, type ModuleLogRead } from '../sgbd/logChannels.ts';
 import { DME_ADDRESS, commonIdent, fittedFrom, frameVerdict, isCommonIdent, isM3, kwpIdentityGroup, mayModuleBeSent, ruleFor, type Fitment, type Fitted } from '../variants.ts';
 import type { Ledger } from '../ledger.ts';
 import { mayRun, clearFaultsCommand, frameReadsInJob, readerOf, isReadOnlyControl, permitCovers, readFramesOf, telegramBytes, type ActuationPermit, type ReadFrames, type SendRequirement } from '../runGate.ts';
@@ -2019,6 +2019,13 @@ export class LinkSession {
                             }
                             if (!gate.frame) continue;
                             const bytes = gate.frame;
+                            // A held read (the steering's maximum left and right): its own code runs across
+                            // the samples and must want this frame now, or it is not sent.
+                            if (read.held && !moduleLogHeldWants(read, bytes)) {
+                                moduleReads.splice(moduleReads.indexOf(read), 1);
+                                this.append('info', `${read.module} ${read.job.id}: its own code would send another frame; no longer recorded.`);
+                                continue;
+                            }
                             if (read.kwp) {
                                 // A KWP-on-DS2 module (the DSC MK60): its frame, as its own code and
                                 // EdiabasLib build it, goes on the transport as every read of it does
@@ -2032,7 +2039,7 @@ export class LinkSession {
                                 }
                                 try {
                                     const answer = await this.kwpRead(link, read.address, read.module, read.job.id, f, 'none', true);
-                                    Object.assign(values, moduleLogKwpValues(read, bytes, answer.bytes));
+                                    Object.assign(values, read.held ? moduleLogHeldValues(read, answer.bytes) : moduleLogKwpValues(read, bytes, answer.bytes));
                                 } catch (e) {
                                     if (!(isDs2Error(e) && (e.code === 'NEGATIVE_RESPONSE' || e.code === 'NOT_SENT'))) throw e;
                                     // The module said no, or it is not the one at that address: this read
@@ -2061,7 +2068,7 @@ export class LinkSession {
                                 this.append('info', `${read.module} ${read.job.id}: refused by the module (status 0x${frame.controlOrStatus.toString(16)}); no longer recorded.`);
                                 continue;
                             }
-                            Object.assign(values, moduleLogValues(read, bytes, frame));
+                            Object.assign(values, read.held ? moduleLogHeldValues(read, answerFrame(frame.address, frame.controlOrStatus, frame.payload)) : moduleLogValues(read, bytes, frame));
                         }
                     }
                     if (!mss54 && !moduleReads.length) throw new Error('No identified module can supply the selected values.');

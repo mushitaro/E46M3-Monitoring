@@ -38,6 +38,7 @@
  * Falls back to `dev` when git is unavailable rather than failing the build: a build id is a
  * convenience, and refusing to produce a deployable export because `git` is missing would not be.
  */
+import { createHash } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 import { existsSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { extname, join } from 'node:path';
@@ -78,7 +79,27 @@ function walk(dir) {
     });
 }
 
+/**
+ * The data the export carries (`out/ecu-data`, the names, the tables), as a short hash.
+ *
+ * The ECU data is not in this repository: a deploy copies it from E46M3-Monitoring-data. A deploy that
+ * changed only the data has the same commit, so the same build id, and an open tab compared ids and
+ * said nothing (2026-11-29). This stamp is what changes then. Hashed by path and bytes in a fixed
+ * order, like gen-sw.mjs; `none` when the export carries no data, so a build without it still stamps.
+ */
+function dataId() {
+    const dir = join(OUT, 'ecu-data');
+    if (!existsSync(dir)) return 'none';
+    const digest = createHash('sha256');
+    for (const path of walk(dir).sort()) {
+        digest.update(path.slice(dir.length));
+        digest.update(readFileSync(path));
+    }
+    return digest.digest('hex').slice(0, 8);
+}
+
 const id = buildId();
+const data = dataId();
 // ISO to the minute. Seconds add noise to something read by a human comparing two devices.
 const at = new Date().toISOString().slice(0, 16) + 'Z';
 
@@ -97,10 +118,10 @@ for (const path of walk(OUT)) {
     // a failed build rather than a wrong stamp — safer, but it stops the deploy on a condition that
     // is normal, and a build step that cries wolf gets removed rather than heeded.
     writeFileSync(path, html
-        .replace(/<meta name="build-(?:id|at)" content="[^"]*"\s*\/?>/g, '')
+        .replace(/<meta name="build-(?:id|at|data)" content="[^"]*"\s*\/?>/g, '')
         .replace(
             /<\/head>/,
-            `<meta name="build-id" content="${id}"><meta name="build-at" content="${at}"></head>`,
+            `<meta name="build-id" content="${id}"><meta name="build-data" content="${data}"><meta name="build-at" content="${at}"></head>`,
         ));
     patched++;
 }
@@ -115,10 +136,10 @@ if (patched === 0) {
 // only confirm that SOME build is deployed, which is the question it exists not to settle that way.
 writeFileSync(
     join(OUT, 'version.json'),
-    JSON.stringify({ buildId: id, builtAt: at, documents: patched }, null, 2) + '\n',
+    JSON.stringify({ buildId: id, dataId: data, builtAt: at, documents: patched }, null, 2) + '\n',
 );
 
 // Deliberately after the documents exist and BEFORE gen-sw.mjs runs. gen-sw hashes the bytes it is
 // about to cache, so a stamp written after it would ship under the previous build's cache name and
 // the device would keep serving the older HTML from disk.
-console.log(`[build-id] ${id} (${at}) -> ${patched} document(s)`);
+console.log(`[build-id] ${id}, data ${data} (${at}) -> ${patched} document(s)`);

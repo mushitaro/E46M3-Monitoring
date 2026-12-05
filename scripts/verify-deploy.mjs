@@ -288,6 +288,9 @@ const bid = (home.text.match(/name="build-id" content="([^"]*)"/) || [])[1];
 check('build-id present', !!bid, bid || '(missing: the stamping step did not run)');
 if (local) {
     check('build-id matches the local build', bid === local.buildId, `served ${bid} / local ${local.buildId}`);
+    // A deploy of the data alone keeps the build id; the data stamp is what tells the two apart.
+    const served = (home.text.match(/name="build-data" content="([^"]*)"/) || [])[1];
+    check('build-data matches the local build', served === local.dataId, `served ${served} / local ${local.dataId}`);
 } else {
     check('local out/version.json exists', false, 'run npm run build:preview first — nothing to compare against');
 }

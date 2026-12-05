@@ -14,7 +14,7 @@
  * build looked like no new build. The build id (`scripts/build-id.mjs`) is not a version: it stays in
  * the document's `build-id` meta, where the update check and the diagnostics read it.
  */
-export const APP_VERSION = '0.4.1';
+export const APP_VERSION = '0.4.2';
 
 /** How the version is written on the screen, as TUNER writes its own (「V2.2.1 β」). */
 export const VERSION_LABEL = `V${APP_VERSION} β`;

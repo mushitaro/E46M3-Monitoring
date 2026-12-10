@@ -10,6 +10,8 @@ import { partName } from '../../lib/partName';
 import type { Smg2Workflows } from '../../lib/smg2Workflows';
 import { useNow } from '../../hooks/useNow';
 import { Awaiting } from '../../views/shared/Awaiting';
+import { SceneViz } from '../../views/shared/SceneViz';
+import { jobsAt, sceneOf, type SceneTable } from '../../lib/scenes';
 
 /**
  * What is energised, right now.
@@ -30,16 +32,48 @@ export function ActuatorViz({
     arming,
     workflows,
     lastRun,
+    scenes,
 }: {
     profile: EcuProfile | null;
     arming: { armed: ReadonlyMap<string, Pick<ArmedJob, 'jobId' | 'at' | 'timeoutS' | 'args' | 'moduleId'>>; last?: Stopped | null };
     workflows: Smg2Workflows | null;
     /** The link's last run: the start that went out, and its answer. */
     lastRun: JobRunResult | null;
+    /**
+     * Where the item is (canvas V1): the scene table, the row chosen in MAIN, this tab's rows by job and name,
+     * and the press that chooses one of them. Without it, or for an item no scene names, the tab's own readout.
+     */
+    scenes?: {
+        table: SceneTable | null;
+        picked: string | null;
+        rows: readonly { job: string; name: string }[];
+        onChoose: (job: string) => void;
+    };
 }) {
     const { lang, t } = useLang();
     const armed = [...arming.armed.values()];
     const now = useNow(armed.length ? 500 : null);
+
+    // An item that is on lights its places in violet with its seconds; else the chosen one, in blue.
+    if (scenes && profile) {
+        const nameOf = (job: string) => scenes.rows.find((r) => r.job === job)?.name ?? label(profile.jobs.find((j) => j.id === job) ?? { id: job }, lang);
+        const on = armed.find((e) => (e.moduleId ?? profile.id) === profile.id && sceneOf(scenes.table, profile.id, e.jobId));
+        const job = on ? on.jobId : armed.length === 0 ? scenes.picked : null;
+        const scene = sceneOf(scenes.table, profile.id, job);
+        if (job && scene) {
+            const left = on?.timeoutS ? Math.min(on.timeoutS, Math.max(0, Math.ceil((on.at + on.timeoutS * 1000 - now) / 1000))) : null;
+            return (
+                <SceneViz
+                    shown={{ ...scene, state: on ? 'run' : 'sel', title: nameOf(job), left }}
+                    itemsAt={(sc, spot) => {
+                        const at = new Set(jobsAt(scenes.table, profile.id, sc, spot));
+                        return scenes.rows.filter((r, i, all) => at.has(r.job) && all.findIndex((x) => x.job === r.job) === i);
+                    }}
+                    onChoose={scenes.onChoose}
+                />
+            );
+        }
+    }
 
     // Nothing on: says so, and what was on last — the part, how long it ran, when and how it stopped
     // (design v20, M7: 「直前：油圧ポンプ [秒] 秒・03:20・止まった」). The status says the same (lastStop).

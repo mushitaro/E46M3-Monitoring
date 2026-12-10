@@ -114,10 +114,12 @@ interface ActuatorPanelProps {
     hub?: { setRun: (press: (() => void) | null) => void; onAvailable: (ok: boolean) => void };
     /** The job the screen has chosen (the assistant's monitoring_stage, a press elsewhere): its row is chosen here. */
     selectedJobId?: string | null;
+    /** The job of the row chosen here, for MULTI's scene (canvas V1): said each time it changes. */
+    onPicked?: (job: string | null) => void;
 }
 
 export function ActuatorPanel({
-    profile, telegrams, ledger, motion, jobText, mode, arming, parts, pick, variant, onConfirmVariant, execute, rows, filter, items, hub, selectedJobId,
+    profile, telegrams, ledger, motion, jobText, mode, arming, parts, pick, variant, onConfirmVariant, execute, rows, filter, items, hub, selectedJobId, onPicked,
 }: ActuatorPanelProps) {
     const { lang, t } = useLang();
     const [query, setQuery] = useState('');
@@ -256,6 +258,10 @@ export function ActuatorPanel({
     const firstFeatured = rows?.find((r) => r.item?.featured);
     const pickedRow = rows?.find((r) => rowId(r) === picked) ?? firstFeatured ?? null;
     const pickedId = pickedRow ? rowId(pickedRow) : null;
+    const pickedJob = pickedRow?.job ?? null;
+    useEffect(() => {
+        onPicked?.(pickedJob);
+    }, [pickedJob, onPicked]);
     const pressPicked = (): (() => void) | null => {
         if (!pickedRow) return null;
         const job = jobs.find((j) => j.id === pickedRow.job);

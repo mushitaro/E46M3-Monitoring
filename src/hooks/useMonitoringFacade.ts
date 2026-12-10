@@ -64,6 +64,7 @@ import type { Smg2Workflows } from '@/lib/smg2Workflows';
 import { isProcedureStart, procedureRows, runWith } from '@/lib/catalogRoutes';
 import { adaptationTable } from '@/lib/adaptationTable';
 import type { Arming } from '@/hooks/useActuatorArming';
+import { placesInWords, sceneOf, type SceneTable } from '@/lib/scenes';
 
 
 /** What a fault-memory clear takes with it: said in the catalogue's answer for the read-back (SC02 step 4). */
@@ -205,6 +206,8 @@ export function useMonitoringFacade(input: {
     windowUp?: 'both' | 'list' | 'visu';
     /** The job rows the screen draws (lib/rows, page.tsx), its filter, and the language it shows them in. */
     jobRows?: { all: ModuleRows | null; filter: string; setFilter: (text: string) => void; lang: 'ja' | 'en' };
+    /** The scene table and ACTUATOR's chosen row (canvas V1): the scene MULTI draws, said as the screen draws it. */
+    scenes?: { table: SceneTable | null; picked: string | null };
 }): TabFacade {
     const { link, ecuId, ecuIndex, catalog, target, ledger, datalog, sessions, probe, tab } = input;
     // The rows the last status sent (per link, so per page), so the next sends them only if they changed.
@@ -401,6 +404,26 @@ export function useMonitoringFacade(input: {
             const left = e.timeoutS ? Math.max(0, Math.ceil((e.at + e.timeoutS * 1000 - Date.now()) / 1000)) : null;
             return { job: e.jobId, part: p.part, partName: p.en, partNameJa: p.ja, stopsInS: left };
         });
+    /**
+     * The scene MULTI shows on ACTUATOR (canvas V1, lib/scenes): the item that is on, else the chosen one; its
+     * places in words, as the line under the drawing says them. Null when the item has no scene.
+     */
+    const sceneNow = () => {
+        if (tab !== 'actuator' || !input.scenes) return null;
+        const armed = [...(input.arming?.armed?.values() ?? [])];
+        const on = armed.find((e) => (e.moduleId ?? ecuId) === ecuId && sceneOf(input.scenes!.table, ecuId, e.jobId));
+        const job = on ? on.jobId : armed.length === 0 ? input.scenes.picked : null;
+        const sc = sceneOf(input.scenes.table, ecuId, job);
+        if (!job || !sc) return null;
+        return {
+            scene: sc.scene === 'car' ? 'the car from above' : 'the brake hydraulics',
+            job,
+            lit: placesInWords(sc.spots, 'en'),
+            litJa: placesInWords(sc.spots, 'ja'),
+            state: on ? 'on' : 'chosen',
+            source: 'Places from the job names and telegrams by the scene design (2026-11-29); some from the name only. Say no place the table does not name.',
+        };
+    };
     const onNow = () => armedNow().map((a) => (a.part ? `${a.partNameJa} (${a.partName === a.part ? a.part : `${a.partName}, ${a.part}`}, ${a.job})` : `${a.partNameJa} (${a.job})`)).join(', ');
 
     /** A stop, as the assistant reads it. */
@@ -481,6 +504,8 @@ export function useMonitoringFacade(input: {
             lineLost: link.lineLost,
             // What is on now, by part, with the seconds until it stops by itself (U3, U4).
             on: armedNow(),
+            // The picture MULTI draws for the item on ACTUATOR, and the places it lights (canvas V1).
+            scene: sceneNow(),
             // The last stop and how it came (STOP, its own time-out, a switch, the line back).
             lastStop: input.arming?.last ? stoppedOf(input.arming.last) : null,
             // A page before this one went away with something on (IJ13): its stop was written as it went,

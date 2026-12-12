@@ -44,6 +44,10 @@ function car(opts: { speed: () => number; dme?: 'dead'; dscRefuses?: boolean; no
                 }) };
             }
             if (req.controlOrStatus === 0x0b && req.payload[0] === 3) return { payload: block(3, (b) => { b[0] = 0x03; b[1] = 0x70; }) };
+            // Block 83 (EGAS): the driver's torque request 250.0 Nm, the torque after intervention 150.0 Nm,
+            // and the intervention request byte set — a DSC/ASC torque cut as the DME sees it.
+            if (req.controlOrStatus === 0x0b && req.payload[0] === 83)
+                return { payload: block(83, (b) => { b[34] = 0x09; b[35] = 0xc4; b[38] = 0x05; b[39] = 0xdc; b[44] = 0x01; }) };
             if (req.controlOrStatus === 0x06) return { payload: new Uint8Array([0x12, 0x34]) };
             if (req.controlOrStatus === 0x0b && req.payload[0] === 4) return { payload: new Uint8Array([0xaa, 0xbb]) };
             // The learned-value blocks: long enough for every field, all zero.
@@ -145,6 +149,27 @@ describe('a moving car', () => {
         expect(run.captures.length).toBe(2);
         expect(run.captures[1].at).toBeGreaterThan(run.captures[0].to);
         expect(run.judges).toEqual([expect.objectContaining({ id: 'j1', value: 25, pass: true })]);
+    });
+});
+
+// scenarios/capabilities.json says dme.torque-intervention is built: these are the channels it means.
+describe('the DSC/ASC torque intervention, as the DME sees it (block 83)', () => {
+    it('reads the requested torque, the torque after the intervention and the request byte on a moving car, and captures the moment', async () => {
+        const h = await harness({ speed: () => 35 }, 6);
+        const channels = ['83:md_ind_wunsch', '83:md_ind_ne', '83:asc_st'];
+        const run = await runProbe(
+            plan([
+                { n: 1, do: 'torque', kind: 'sample', channels },
+                { n: 2, do: 'torque cut', kind: 'capture', condition: [{ channel: '83:asc_st', op: '>', value: 0 }], preS: 1, postS: 1, times: 1 },
+            ]),
+            h.deps,
+        );
+        expect(run.exchanges.some((e) => e.outcome === 'refused')).toBe(false);
+        const s = run.samples.find((x) => x.values['83:asc_st'] !== undefined)!;
+        expect(s.values['83:md_ind_wunsch']).toBeCloseTo(250, 5);
+        expect(s.values['83:md_ind_ne']).toBeCloseTo(150, 5);
+        expect(s.values['83:asc_st']).toBe(1);
+        expect(run.captures.length).toBe(1);
     });
 });
 

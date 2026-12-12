@@ -6,7 +6,7 @@
   "dme.live": { "status": "car", "what": "MSS54 live blocks", "where": "recordings/m3-mss54-real.json: 366 live results" },
   "dme.speed": { "status": "built", "what": "speed from block 19 (v, v_asc), the standstill preflight", "where": "packages/monitoring-engine/src/vehicleState.ts; TUNER reads block 19 on the car" },
   "dme.ram": { "status": "built", "what": "DME master-window RAM reads in a PROBE plan", "where": "packages/monitoring-engine/src/probe/executor.ts; TUNER reads them on the car" },
-  "dme.torque-intervention": { "status": "missing", "what": "named RAM addresses for ASC/MSR torque requests and the torque actually delivered", "where": "needs names from the disassembly notes (tuner_ram)" },
+  "dme.torque-intervention": { "status": "built", "what": "the DSC/ASC torque intervention as the DME sees it: the driver's torque request (83:md_ind_wunsch), the torque after the intervention (83:md_ind_ne), the intervention request byte (83:asc_st, also 4:asc_st); no separate MSR (drag torque) value", "where": "MSS54 live block 83 (EGAS), packages/ds2-mss54/src/liveValueBlocks.generated.ts (offsets from the decompiled live-value catalogue, no SGBD name for these fields); sampled and captured on a moving car in packages/monitoring-engine/src/probe/executor.test.ts. Not yet seen on the car: the meaning of each bit of asc_st is not known" },
   "dme.idle-target": { "status": "built", "what": "idle target rpm (3:llr_n_soll) against actual (3:n)", "where": "liveValueBlocks block 3" },
   "dme.adaptations": { "status": "car", "what": "MSS54 adaptation blocks", "where": "ADAPTATION tab, practice and car" },
   "smg.ident": { "status": "car", "what": "SMG II IDENT", "where": "recordings/m3-smg2-real.json" },

@@ -2,7 +2,7 @@
  * The relay's ticket for the development desk (operator, 2026-11-10: 「この形で作る」).
  *
  * The assistant bridge's ticket (functions/api/bridge/ticket.ts) goes from this origin to the relay;
- * this one comes back the other way. When MONITORING WORKS is not open — the head unit is off, the
+ * this one comes back the other way. When MONITORING ACW is not open — the head unit is off, the
  * tab is closed or broken — TSUNAGI///Matrix still takes the operator's words for the development
  * desk and calls /api/bridge/dev-request itself, with
  *

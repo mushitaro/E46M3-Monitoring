@@ -1,5 +1,5 @@
 /**
- * When the WORKS build swaps itself to a newer build it has already downloaded.
+ * When the ACW build swaps itself to a newer build it has already downloaded.
  *
  * A swap is a reload, and a reload drops the cable link, the assistant's socket and the screen.
  * Done while the car is in use, it would end a recording or a PROBE run in the middle — and "speed
@@ -8,7 +8,7 @@
  *
  *   - a newer build is downloaded and waiting (hooks/useAppUpdate primes it);
  *   - the link has been down for a while, so a cable that blinks mid-drive does not count;
- *   - nothing on the screen is unsaved — in a build without the journal; with it (WORKS), what was read
+ *   - nothing on the screen is unsaved — in a build without the journal; with it (ACW), what was read
  *     is on the device as it happened and MEMORY shows it after the reload (owner, 2026-11-13: held by
  *     an episode not kept, the head unit stayed on an old build for days);
  *   - no update is already running.

@@ -1,7 +1,7 @@
 /**
  * The module data (the ECU tables under /ecu-data/) from M's platform, held in this server's memory.
  *
- * Operator, 2026-11-14: m3's WORKS apps read their module data from the platform's engine door, the
+ * Operator, 2026-11-14: m3's ACW apps read their module data from the platform's engine door, the
  * same door GREN BLUE's server reads — m3 gets no special way in — and the data leaves the build and
  * this repository. The platform's rules for a Mainstay's server (tsunagi-m-platform
  * docs/runbook-s5.md §10, docs/design.md §10):
@@ -40,7 +40,7 @@ import {
 export interface EngineDataEnv {
     /** The platform's data door, server to server: `https://tsunagi-m.pages.dev/engine/data`. */
     M_ENGINE_DATA_URL?: string;
-    /** This Mainstay's slug on the platform. m3's WORKS apps are `m3`. */
+    /** This Mainstay's slug on the platform. m3's ACW apps are `m3`. */
     M_MAINSTAY?: string;
     /** The `engine-data` key (a secret, 43+ base64url characters). */
     M_ENGINE_DATA_KEY?: string;

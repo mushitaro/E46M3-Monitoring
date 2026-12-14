@@ -4,8 +4,11 @@
   "compatibility_date": "2026-07-31",
 
   // The PREVIEW project, and the one deployment made from this repository
-  // (operator, 2026-09-23). It is for the people m3 says hold `owner_preview`:
-  // MILE purchasers and the owners whose cars were worked on.
+  // (operator, 2026-09-23): the ACW build. It is open to everyone (GATE_MODE
+  // below, operator 2026-12-02); what needs an account — the assistant bridge,
+  // SYNC, the records it sends, and the module tables under /ecu-data/ — is for
+  // the people m3 says hold `owner_preview` (those who have added MOROMI on MESH,
+  // and the owners whose cars were worked on).
   // `functions/_middleware.ts` is the owner gate in front of every path, and
   // `functions/api/` is the per-owner SYNC. `out/` is what `npm run
   // build:preview` produces.
@@ -41,6 +44,11 @@
   // `bridge_unavailable` — the switch for turning the bridge off for everyone without a code
   // change. BRIDGE_TICKET_SECRET is a Pages secret, never here.
   "vars": {
+    // The owner gate's mode (functions/_owner-gate/gate.ts, "Closed and open"). `open` lets every
+    // browser in, and puts an owner on a request only when m3 confirms one; the API and /ecu-data/
+    // answer 401 without an owner (functions/_middleware.ts). Remove it, or set anything else, and the
+    // gate is closed again as before: every path needs a sign-in. Operator, 2026-12-02 (ACW).
+    "GATE_MODE": "open",
     "BRIDGE_TAB_URL": "wss://matrix-mcp.tsunagi.app/tab",
     // The autonomous loop's scheduled task ("MONITORING 自律ループ"), which a delegated investigation
     // wakes the moment it asks something (functions/_lib/wake.ts). Firing it also takes

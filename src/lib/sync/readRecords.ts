@@ -1,5 +1,5 @@
 /**
- * Read records: what the WORKS build sent to the car and what came back, sent by the app itself,
+ * Read records: what the ACW build sent to the car and what came back, sent by the app itself,
  * success or failure — the policy's 「読み取りの記録」. They are how the operator sees which reads a
  * module answers, parked and moving, and where the tool is wrong.
  *
@@ -11,13 +11,15 @@
  * (owner-sync.ts `outbox`, newest twenty batches, to the account it was queued under) for the next
  * send that succeeds.
  *
- * Preview only, the car only (useDs2Link tells this nothing about PRACTICE), and nothing before the
- * notice is acknowledged (`canSync`): until then a batch is kept, not sent.
+ * ACW only, the car only (useDs2Link tells this nothing about PRACTICE), only on a device that has
+ * been signed in (`signedInBefore`: for an ACW visitor who never signed in, nothing is collected,
+ * kept or sent — operator, 2026-12-02), and nothing before the notice is acknowledged (`canSync`):
+ * until then a batch is kept, not sent. Every send asks the gate first (lib/sync/ownerApi).
  */
 import type { ReadRecord } from '@tsunagi/monitoring-engine';
 import { READ_LIMITS, readKey } from '@tsunagi/monitoring-engine';
-import { canSync } from './cloud';
-import { api, isPreviewBuild, outbox } from './owner-sync';
+import { isPreviewBuild, outbox } from './owner-sync';
+import { canSync, flushed, ownerApi, signedInBefore, type OwnerCall } from './ownerApi';
 
 const box = outbox('monitoring-reads-outbox');
 
@@ -48,12 +50,17 @@ export function firstOfKind(seen: Map<string, number>, r: Omit<ReadRecord, 'id'>
 }
 
 /** Sent, or not worth sending again (refused as malformed or too large). */
-async function send(batch: unknown): Promise<boolean> {
-    if (!canSync()) return false;
-    const r = await api('/api/reads', { method: 'POST', body: batch });
+async function post(call: OwnerCall, batch: unknown): Promise<boolean> {
+    const r = await call('/api/reads', { method: 'POST', body: batch });
     if (r.ok) return true;
     return r.status === 400 || r.status === 413;
 }
+
+/** Asks the gate first (ownerApi): signed out, or not acknowledged, sends nothing. */
+const send = (batch: unknown) => post(ownerApi, batch);
+
+/** Inside `outbox.flush`, which has just asked the gate itself. */
+const sendWaiting = (batch: unknown) => post(flushed, batch);
 
 async function flush(): Promise<void> {
     timer = null;
@@ -61,7 +68,7 @@ async function flush(): Promise<void> {
     if (reads.length === 0) return;
     const batch = { reads, appBuild: appBuild() };
     try {
-        if (await send(batch)) await box.flush(send);
+        if (await send(batch)) await box.flush(sendWaiting);
         else await box.add(batch);
     } catch {
         // Nowhere to put it. The read already happened; this must not become a failure of it.
@@ -75,7 +82,7 @@ function schedule(ms: number): void {
 
 /** Fire and forget: the link's half. Returns at once; nothing it does reaches the caller. */
 export function recordRead(r: Omit<ReadRecord, 'id'>): void {
-    if (!isPreviewBuild()) return;
+    if (!isPreviewBuild() || !signedInBefore()) return;
     try {
         if (!firstOfKind(lastOfKind, r)) return;
         pending.push({ ...r, id: crypto.randomUUID() });
@@ -90,5 +97,5 @@ export function recordRead(r: Omit<ReadRecord, 'id'>): void {
 export async function flushReadRecords(): Promise<number> {
     if (!canSync()) return 0;
     if (pending.length > 0) await flush();
-    return box.flush(send);
+    return box.flush(sendWaiting);
 }

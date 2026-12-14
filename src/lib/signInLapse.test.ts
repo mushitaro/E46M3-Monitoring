@@ -1,10 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { PREVIEW_NOTICE_KEY } from './previewNotice';
+import { setSignIn, signInStore } from './signInState';
 import {
     REPASS_AFTER_DISCONNECTED_MS,
     REPASS_GUARD_MS,
-    STATUS_EVERY_MS,
-    keepSignIn,
+    checkSignIn,
     lapseAction,
     markRepass,
     repassAllowed,
@@ -43,8 +43,8 @@ describe('what the update check hears about the sign-in', () => {
         expect(signInOf(answer(401))).toBe('clock');
     });
 
-    it('a 2xx: the sign-in holds. Anything else says nothing — m3 out of reach is not a lapse', () => {
-        expect(signInOf(answer(200, new Date()))).toBe('ok');
+    it('only a 401 speaks. A 2xx says nothing now: the open gate answers the page to everyone', () => {
+        expect(signInOf(answer(200, new Date()))).toBeNull();
         expect(signInOf(answer(503, new Date()))).toBeNull();
         expect(signInOf(answer(404, new Date()))).toBeNull();
         expect(signInOf(answer(403, new Date()))).toBeNull();
@@ -58,7 +58,13 @@ describe('the app goes through the gate by itself only when nothing is lost', ()
 
     it('does nothing while nothing has lapsed', () => {
         expect(lapseAction({ ...base, signIn: 'ok' })).toBe('none');
+        expect(lapseAction({ ...base, signIn: 'unknown' })).toBe('none');
         expect(lapseAction({ ...base, signIn: 'ok', linkState: 'logging', unsaved: true })).toBe('none');
+    });
+
+    it('never sends an ACW visitor through the gate, nor says anything: nothing has lapsed', () => {
+        expect(lapseAction({ ...base, signIn: 'none' })).toBe('none');
+        expect(lapseAction({ ...base, signIn: 'none', linkState: 'connected' })).toBe('none');
     });
 
     it('with the clock out, says so instead, however idle the app is', () => {
@@ -124,15 +130,15 @@ describe('one trip per tab in ten minutes', () => {
     });
 });
 
-describe('the daily extension, without MEMORY', () => {
+describe('the update check asks the gate, on a device that has been signed in', () => {
     /** The document's one tag this reads: which build this is. */
     const documentOf = (variant: string | null) => ({
         querySelector: (sel: string) =>
             sel === 'meta[name="app-variant"]' && variant !== null ? { getAttribute: () => variant } : null,
     });
-    const gate = () =>
+    const gate = (state: 'active' | 'expired') =>
         vi.fn<(url: string, init?: RequestInit) => Promise<Response>>(
-            async () => new Response(JSON.stringify({ state: 'active', account_label: '#T0' }), { status: 200 }),
+            async () => new Response(JSON.stringify({ state, account_label: '#T0' }), { status: 200 }),
         );
     const asked = (fetch: ReturnType<typeof gate>) => fetch.mock.calls.map(([url]) => String(url).replace(/\?t=\d+$/, '?t'));
 
@@ -140,51 +146,70 @@ describe('the daily extension, without MEMORY', () => {
     beforeEach(() => {
         storage = memoryStorage();
         vi.stubGlobal('localStorage', storage);
+        setSignIn('unknown');
     });
     afterEach(() => {
         vi.unstubAllGlobals();
+        setSignIn('unknown');
     });
 
-    it('asks the gate once a day after a 2xx, with the clock, so the gate can extend the sign-in', async () => {
+    it('asks after every 2xx, so the gate extends the sign-in and the page hears it hold', async () => {
         vi.stubGlobal('document', documentOf('preview'));
         storage.setItem(PREVIEW_NOTICE_KEY, '2026-10-29T00:00:00.000Z');
-        const fetch = gate();
+        storage.setItem('owner-sync:account', 'acct-00000001');
+        const fetch = gate('active');
         vi.stubGlobal('fetch', fetch);
-        const t0 = Date.now();
 
-        await keepSignIn(answer(200, new Date()), t0);
+        await checkSignIn(answer(200, new Date()));
         expect(asked(fetch)).toEqual(['/_gate/status?t']);
-        await keepSignIn(answer(200, new Date()), t0 + STATUS_EVERY_MS - 1);
-        expect(fetch).toHaveBeenCalledTimes(1);
-        await keepSignIn(answer(200, new Date()), t0 + STATUS_EVERY_MS);
-        expect(fetch).toHaveBeenCalledTimes(2);
+        expect(signInStore.snapshot()).toBe('ok');
     });
 
-    it('asks nothing before the owner has acknowledged what the WORKS build sends', async () => {
+    it('a device that was signed in hears "expired" as lapsed', async () => {
         vi.stubGlobal('document', documentOf('preview'));
-        const fetch = gate();
+        storage.setItem(PREVIEW_NOTICE_KEY, '2026-10-29T00:00:00.000Z');
+        storage.setItem('owner-sync:account', 'acct-00000001');
+        vi.stubGlobal('fetch', gate('expired'));
+        await checkSignIn(answer(200, new Date()));
+        expect(signInStore.snapshot()).toBe('lapsed');
+    });
+
+    it('asks nothing for an ACW visitor: no account was ever confirmed on this device', async () => {
+        vi.stubGlobal('document', documentOf('preview'));
+        storage.setItem(PREVIEW_NOTICE_KEY, '2026-10-29T00:00:00.000Z');
+        const fetch = gate('expired');
         vi.stubGlobal('fetch', fetch);
-        await keepSignIn(answer(200, new Date()));
+        await checkSignIn(answer(200, new Date()));
+        expect(fetch).not.toHaveBeenCalled();
+        expect(signInStore.snapshot()).toBe('unknown');
+    });
+
+    it('asks nothing before the notice has been acknowledged', async () => {
+        vi.stubGlobal('document', documentOf('preview'));
+        storage.setItem('owner-sync:account', 'acct-00000001');
+        const fetch = gate('active');
+        vi.stubGlobal('fetch', fetch);
+        await checkSignIn(answer(200, new Date()));
         expect(fetch).not.toHaveBeenCalled();
     });
 
-    it('asks nothing in production, even on a device that once acknowledged a WORKS notice', async () => {
+    it('asks nothing in production, even on a device that once acknowledged an ACW notice', async () => {
         vi.stubGlobal('document', documentOf(null));
         storage.setItem(PREVIEW_NOTICE_KEY, '2026-10-29T00:00:00.000Z');
-        const fetch = gate();
+        storage.setItem('owner-sync:account', 'acct-00000001');
+        const fetch = gate('active');
         vi.stubGlobal('fetch', fetch);
-        await keepSignIn(answer(200, new Date()));
+        await checkSignIn(answer(200, new Date()));
         expect(fetch).not.toHaveBeenCalled();
     });
 
-    it('asks nothing after a 401, nor with the clock out, where the gate would extend nothing', async () => {
+    it('asks nothing after a 401: the closed gate has already said it', async () => {
         vi.stubGlobal('document', documentOf('preview'));
         storage.setItem(PREVIEW_NOTICE_KEY, '2026-10-29T00:00:00.000Z');
-        const fetch = gate();
+        storage.setItem('owner-sync:account', 'acct-00000001');
+        const fetch = gate('active');
         vi.stubGlobal('fetch', fetch);
-        await keepSignIn(answer(401, new Date()));
-        await keepSignIn(answer(200, new Date(Date.now() - 2 * 86_400_000)));
-        await keepSignIn(answer(200));
+        await checkSignIn(answer(401, new Date()));
         expect(fetch).not.toHaveBeenCalled();
     });
 });

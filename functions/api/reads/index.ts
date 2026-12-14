@@ -3,7 +3,7 @@ import { type SyncContext, optText } from '../../_lib/sync';
 import { READ_LIMITS, readRecordProblem, type ReadRecord } from '../../../packages/monitoring-engine/src/investigation/readRecord';
 
 /**
- * Read records — what the WORKS build sent to the car and what came back, sent by the app itself,
+ * Read records — what the ACW build sent to the car and what came back, sent by the app itself,
  * success or failure (the policy's 「読み取りの記録」; lib/sync/readRecords.ts is the client half).
  *
  * Stored as sent, per owner. Nothing here lists them for the tab: they are for the operator to see

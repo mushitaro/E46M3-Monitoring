@@ -12,7 +12,7 @@ export const INVESTIGATION_SYNC_MS = 2 * 60_000;
  * page asks (`kick`, after a CO-WORK write). A desk plan that arrives is handed to `onPulled`, which
  * reads the record again so PROBE offers it.
  *
- * WORKS only, like every send: `enabled` is the sessionSync bit, and the round itself makes no
+ * ACW only, like every send: `enabled` is the sessionSync bit, and the round itself makes no
  * request before the notice is acknowledged.
  */
 export function useInvestigationSync(input: { enabled: boolean; onPulled: () => void; lastRun: unknown }) {

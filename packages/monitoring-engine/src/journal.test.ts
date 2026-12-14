@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { IDLE_MS, KEEP_MS, episodes, expired, expiresAt, rebaseMeta, toSession, unfound, type JournalEvent } from './journal.ts';
 
 const MIN = 60_000;
-/** 2026-11-04 09:00 UTC: a time the WORKS build can have recorded. */
+/** 2026-11-04 09:00 UTC: a time the ACW build can have recorded. */
 const T0 = Date.UTC(2026, 10, 4, 9);
 const ident = { hex: '77 83', length: 2 };
 const fault = (code: number) => ({ number: 1, errorCode: code, frequencyCounter: 1 }) as never;
@@ -77,7 +77,7 @@ describe('seven days', () => {
         expect(expired(dated, T0 + 30 * 24 * 60 * MIN)).toHaveLength(dated.length);
     });
 
-    it('never deletes what it cannot date: a loose time, or one before the WORKS build existed', () => {
+    it('never deletes what it cannot date: a loose time, or one before the ACW build existed', () => {
         // The head unit's clock at boot: 2006. A month on, nothing of it goes.
         expect(expired(day, T0 + 30 * 24 * 60 * MIN)).toEqual([]);
         expect(episodes(day)[0].undated).toBe(true);

@@ -33,10 +33,10 @@
 
 | 読み手 | どこで | 何のために |
 |---|---|---|
-| **車の側の AI**（Chat） | claude.ai（電話・PC）、Claude Code。Matrix の WORKS のコネクタ `/mcp/works` | 運転中・停車中のオーナーと話し、タブを操作する |
+| **車の側の AI**（Chat） | claude.ai（電話・PC）、Claude Code。Matrix の ACW のコネクタ `/mcp/works` | 運転中・停車中のオーナーと話し、タブを操作する |
 | **机**（開発の Claude Code） | このリポジトリ | 任された調査を一周進め、道具の穴を直す |
 | **自律ループ** | 定期起動の Claude Code | 机と同じ。オーナーが車にいる間に進める |
-| **店の AI** | GREN BLUE SUITE の MAINTENANCE WORKS | 店の作業。MONITORING と同じエンジンを使う（この文書では扱わない） |
+| **店の AI** | GREN BLUE SUITE の MAINTENANCE ACW | 店の作業。MONITORING と同じエンジンを使う（この文書では扱わない） |
 
 この文書の主題は**車の側の AI**。机と自律ループは §2 の M6 で触れる。
 
@@ -69,13 +69,13 @@ hello：タブが ASSISTANT をオンにすると、M1 の道具の一覧と M2 
 
 | 層 | 場所 | 中身 | 届き方・更新 | 上限 |
 |---|---|---|---|---|
-| **R1 入口の指示** | `bridge/src/works.ts` `worksHead` | 「WORKS は一つの入口。道具の頭がアプリ。そのアプリの guide を先に読む」の 3 行 | MCP の `initialize` の `instructions`。中継をデプロイすると次の接続から | R1＋R2 全体で **4,096 字**（Claude Code が読む長さ。今 3,737 字） |
+| **R1 入口の指示** | `bridge/src/works.ts` `worksHead` | 「ACW は一つの入口。道具の頭がアプリ。そのアプリの guide を先に読む」の 3 行 | MCP の `initialize` の `instructions`。中継をデプロイすると次の接続から | R1＋R2 全体で **4,096 字**（Claude Code が読む長さ。今 3,737 字） |
 | **R2 アプリの指示** | `bridge/src/mcp-hello.ts` `MONITORING_INSTRUCTIONS`（TUNER は `mcp.ts` `INSTRUCTIONS`、店は `maintenance.ts`） | 何の中継か／guide を読む／書き込み・安全装置・新しいケーブルは無い／車に送る仕事は停車中に読み返して「いいよ」のあと・走行中は読むだけ／止めるはすぐ／できる・できないは `monitoring_capabilities` から（#10 で追加）／記録の停止は復唱／VIN は来ない | 同上 | 同上 |
 | **R3 guide の殻** | `mcp-hello.ts` の `monitoring_guide` | 説明文「手順。最初に一度、何かをする前にトピック」。本文はタブの hello の guide をそのまま返す | 本文はタブが新しくなれば次の hello で | 各 16 KB・合計 160 KB・16 トピック |
 | **R4 説明の切り詰め** | `works.ts` `directoryTools` | 1,024 字を超える道具の説明は、最初の 780 字の中の最後の文までに切り、「使う前に `monitoring_guide(topic="<道具名>")` を読め」と足す。guide の topic の enum に道具名が加わる | `/mcp/works` の `tools/list` のたびに | — |
 | **R5 同意の画面** | `bridge/src/index.ts` の `CONSENT.monitoring`（ja・en） | 人が読む「できること」7 行と「できないこと」1 行 | サインインのとき一度だけ | — |
 | **R6 Skill の原本** | `plugin/skills/monitoring-drive/SKILL.md`（ほか `tuner-drive`・`matrix-public`・`maintenance-drive`・`e46-maintenance`） | 説明文（いつ使うか）＋「手順はここに無い。`monitoring_guide` を読め」＋読めないときのための決まり 6 行 | claude.ai に**オーナーが上げたときの版のまま**。プラグインの ZIP を上げ直すまで変わらない | 説明 1,024 字 |
-| **R7 配布の文書** | `INSTALL.md`、`plugin/README.md`、`src/guide.ts`（公開の `about_matrix` の `howToUse`） | インストールの手引きと、WORKS で何ができるかの説明 | GitHub の公開側と npm。AI がインストールのときに読む | — |
+| **R7 配布の文書** | `INSTALL.md`、`plugin/README.md`、`src/guide.ts`（公開の `about_matrix` の `howToUse`） | インストールの手引きと、ACW で何ができるかの説明 | GitHub の公開側と npm。AI がインストールのときに読む | — |
 
 ### 2.2 MONITORING の側（E46M3-Monitoring）
 
@@ -226,7 +226,7 @@ C1・C2 は claude.ai がそれより強く扱うことがあり、C2 の README
 | R3' **capabilities の口（新）** | hello の `capabilities` をそのまま返す | — | `mcp-hello.ts`（guide と同じ仕組み） |
 | R5 同意の画面 | 人向けの「できること・できないこと」 | — | 手書きのまま。中継の検査で capabilities の `screenOnly` と照合する |
 | R6 Skill | 説明文（いつ使うか）と、「`monitoring_guide` と `monitoring_capabilities` を読め。読めないときは、できるとも、できないとも言わず、読めないと言う」の 2 行 | 決まり、トピックの一覧 | 手書き。上げ直しが要らない形にする（中身が変わらない） |
-| R7 配布の文書 | インストールの手順。WORKS の中身は「capabilities が答える」とだけ | できること・できないことの一覧 | 手書き |
+| R7 配布の文書 | インストールの手順。ACW の中身は「capabilities が答える」とだけ | できること・できないことの一覧 | 手書き |
 | M1 道具の説明 | その道具の引数・返り値・関門。**1,024 字以内** | 方針（「練習は要らない」など）、ほかの道具の事実 | `tools.ts`。方針は capabilities へ |
 | M2 guide | 手順・話し方・言わないこと・モード・例 | 事実（どのモジュールが読めるか、走行中に何が読めるか、何秒で止まるか）、決まりの言い換え | `public/guide`。事実の代わりに「`monitoring_capabilities` の `modules` を見る」「道具の答えを言う」 |
 | M3 capabilities | 道具・運営者の表・決まり・止める理由・画面の人だけのこと＋**モジュールごとの能力**（5.3） | 手順 | `capabilities.ts`（コードから） |

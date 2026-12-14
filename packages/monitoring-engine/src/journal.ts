@@ -66,7 +66,7 @@ export type JournalEvent = (
 
 /**
  * An event whose date cannot be trusted: timed before the page heard the server and never put
- * right (the page closed first), or timed before the WORKS build existed. Kept until the owner
+ * right (the page closed first), or timed before the ACW build existed. Kept until the owner
  * decides: nothing undated is deleted by its age, because its age is not known.
  */
 export const undated = (e: JournalEvent): boolean => e.loose === true || e.t < PLAUSIBLE_FROM;

@@ -1,4 +1,8 @@
+import { ACW_COPY } from '../acwCopy';
+import { consentCan, consentCannot } from '../bridge/capabilities';
 import type { Localised } from './catalog';
+
+const AI_FEATURES = 'AI アシスタントとの接続、SYNC、記録の送信';
 
 /**
  * 日本語 — the language this tool was written for. The person reading it owns the car.
@@ -109,7 +113,10 @@ export const ja: Localised = {
     disclaimer_agreeNote:
         '「同意して続ける」を押した場合、上記に同意したものとみなします。',
     disclaimer_preview: {
-        lead: 'このワークス版は、保存した記録を別の端末でも開けるよう、不具合を調べられるよう、また任された調査を進められるよう、次のものを運営者のサーバーへ送ります。',
+        open: ACW_COPY.ja.open,
+        who: ACW_COPY.ja.ai(AI_FEATURES),
+        tables: 'MONITORING が車両を読み取るには、車両の各モジュールに何を問い、返ってきた答えをどう読むかを定めたデータが要ります。これは BMW の資料から作ったもの（以下「BMW 由来の診断データ」。車両から読み取った結果のことではありません）なので、MOROMI を購入された方と、すでに利用権をお持ちの施工オーナーさんがサインインしたときにだけお渡ししています。サインインしていないときも MONITORING は開きますが、BMW 由来の診断データはお渡ししていないため、これを使う読み取り（故障や値の読み取りなど、読み取りのほとんど）はできません。',
+        lead: 'サインインしているときは、保存した記録を別の端末でも開けるよう、不具合を調べられるよう、また任された調査を進められるよう、次のものを運営者のサーバーへ送ります。',
         sessionsTitle: '保存したセッション',
         sessions: '故障コードの読み出し結果、データログ、通信ログ、ECU の識別情報（VIN を含む）',
         sessionsWhen: 'SYNC を押して保存したときに送ります。',
@@ -235,7 +242,7 @@ export const ja: Localised = {
     credits_meshTail: 'に。',
     credits_supportersLead: 'このツールを支えてくださっている方々',
     credits_supportersOthers: 'ほか、名前を出さずに支えてくださっている方々',
-    credits_supportersAsOf: (date: string) => `${date} 時点・MILE の多い順`,
+    credits_supportersAsOf: (date: string) => `${date} 時点・MOROMI の多い順`,
     gate_verified: '実車確認済',
     stop_nothingOn: '動いているものはありません。',
     stop_notAJob: 'この止めの電文はアプリが組んだもので、DSC 自身の SGBD のジョブではないので送りません。動かしたものは、その行の STOP・時間切れ・AI の monitoring_stop_outputs で止まります。',
@@ -750,20 +757,25 @@ export const ja: Localised = {
             },
             {
                 title: 'できること',
-                body: '読み取り（全モジュールの故障を含む）。停車中に、何が動く・消えるかを読み返してあなたの「いいよ」を聞いたあとで、作動テスト・手順・調整・故障の消去（止めるのは走行中もいつでも）。記録と、任された調査の観測（PROBE）の開始と停止（停止は確認のあと）、画面のモジュールの切り替え、CO-WORK への書き込み、画面の切り替え、手順を画面に置くこと、頼まれたときの保存（残していないまとまりを選ぶことも）と送信、一度画面でつないだケーブルへのつなぎ直しと切断、TUNER への切り替え。',
+                body: consentCan('ja'),
             },
             {
                 title: 'できないこと',
-                body: '新しい機器の許可、書き込み、安全装置の展開。走行中に部品を動かすこと。',
+                body: consentCannot('ja'),
             },
         ],
         off: 'いつでもヘッダーの AI でオフにできます。',
     },
     ai_pressToTurnOn: '押すとオンにします（先に、送る内容をお知らせします）',
     ai_pressToTurnOff: '押すとオフにします',
-    assistant_whereSwitch: 'オンとオフは、画面上の WORKS の右にある AI で。',
+    assistant_whereSwitch: 'オンとオフは、画面上の ACW の右にある AI で。',
     assistant_turnOff: 'オフにする',
-    assistant_unavailable: 'ワークス版のお知らせを確認すると使えます。',
+    assistant_unavailable: 'ACW 版のお知らせを確認すると使えます。',
+    acw_features: AI_FEATURES,
+    assistant_needsSignIn: 'AI アシスタントとの接続は、サインインすると使えます。',
+    tables_signIn: 'BMW 由来の診断データは、サインインすると使えます。',
+    tables_why:
+        'BMW 由来の診断データ（車両の各モジュールに何を問い、返ってきた答えをどう読むかを定めたデータ。車両から読み取った結果のことではありません）は、サインインすると使えます。MOROMI を購入された方と、すでに利用権をお持ちの施工オーナーさんがサインインしたときにだけお渡ししています。サインインしていないときは、これを使う読み取り（故障や値の読み取りなど、読み取りのほとんど）はできません。このときも、何も送信しません。',
     assistant_state: {
         off: 'オフ',
         connecting: '接続中',
@@ -798,6 +810,7 @@ export const ja: Localised = {
     },
     sync_title: {
         signedOut: 'サインインが切れています。端末の分はそのまま残ります。',
+        needsSignIn: ACW_COPY.ja.signInToUse(AI_FEATURES),
         unreachable: 'アカウントを確かめられませんでした。押すと、もう一度送ってみます。',
         offline: 'オフラインです。端末の分はそのまま残り、電波のある所で送れます。',
         busy: 'アカウントへ送っています。',
@@ -822,7 +835,7 @@ export const ja: Localised = {
     sessions_inAccount: 'アカウント',
     sessions_errors: 'エラー記録',
     sessions_errors_info:
-        '読み取りや記録が失敗したとき、このワークス版は ECU・ジョブ・エラー文・直前の通信ログを自動で送ります。送れなかった分はこの端末で待ち、次に送れたときに送ります。',
+        '読み取りや記録が失敗したとき、この ACW 版は ECU・ジョブ・エラー文・直前の通信ログを自動で送ります。送れなかった分はこの端末で待ち、次に送れたときに送ります。',
     sessions_account: (label) => `保存先 アカウント ${label}`,
     sessions_account_unknown: '保存先 アカウント（確認できません。電波のある所でもう一度開いてください）',
     sessions_account_expired: '保存先 アカウント — サインインの期限が切れています',

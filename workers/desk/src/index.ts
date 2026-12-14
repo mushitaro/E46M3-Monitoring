@@ -4,7 +4,7 @@
  * The policy (m3 /privacy-policy#preview, 「調査の委任」) lets the operator's development environment
  * read an investigation an owner handed over — its CO-WORK record, its read records, the data PROBE
  * took — add plans and findings to it, and read nothing that was not handed over. This Worker is
- * that sentence as a program, bound to the same D1 as the WORKS build (tsunagi-m-preview-runs):
+ * that sentence as a program, bound to the same D1 as the ACW build (tsunagi-m-preview-runs):
  *
  *   - **Who.** A bearer token, kept only as its SHA-256 in monitoring_desk_tokens, each with an
  *     expiry and a revocation date (scripts/desk-token.mjs). No token, no answer.

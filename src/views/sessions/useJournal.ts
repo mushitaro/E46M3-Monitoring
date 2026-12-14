@@ -77,7 +77,7 @@ const minuteClock = (() => {
  * one of them changes. Nothing is read from the car for it. While PROBE runs (`paused`), nothing is
  * recorded: a handed-over investigation keeps its own record (privacy policy §10).
  *
- * WORKS only (`enabled`), like every store under lib/sync.
+ * ACW only (`enabled`), like every store under lib/sync.
  */
 export function useJournal(input: {
     database?: string;

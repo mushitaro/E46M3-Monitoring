@@ -1,5 +1,5 @@
 /**
- * What the owner's assistant can do through MONITORING WORKS, and what may stop it — built from the
+ * What the owner's assistant can do through MONITORING ACW, and what may stop it — built from the
  * code that decides it, not written by hand (owner, 2026-11-26: the assistant answered "can't" and
  * "why it stopped" from README and docs, which were older than the code).
  *
@@ -59,7 +59,7 @@ export const SCREEN_ONLY: ReadonlyArray<{ ja: string; en: string }> = [
     { ja: '安全装置の展開：運営者の表で「出さない」', en: 'Deploying safety equipment: off in the owner’s table.' },
 ];
 
-/** The rules over every decision, in WORKS's own names (the engine's ownerRules: SUITE says its own). */
+/** The rules over every decision, in ACW's own names (the engine's ownerRules: SUITE says its own). */
 const RULES = ownerRules({ stopTool: 'monitoring_stop_outputs', wordsArg: 'owner_said' });
 
 /** The first sentence of a tool's description: what it is for. */
@@ -129,6 +129,30 @@ export function capabilities(): Capabilities {
         screenOnly: SCREEN_ONLY.map((x) => x.en),
         more: 'monitoring_status: the tab now (link, speed, stationary or not). monitoring_catalog: one module’s jobs and whether each may go now, with the gate’s reason. A refusal that fits no stop here is a fault in the tool: ask the desk (monitoring_finding ask, to: desk).',
     };
+}
+
+/**
+ * The ASSISTANT consent's "can" and "cannot" (components/AiSwitch), from the same table, so the
+ * dialog the owner agrees to says what the build does (operator 2026-11-16: everything but writes and
+ * safety equipment is "AI too"). The other lines of the consent — what is sent, the route, where it
+ * arrives — are the privacy policy's and stay in the catalogue.
+ */
+export function consentCan(lang: 'ja' | 'en'): string {
+    const ai = capabilities().owner.filter((o) => o.who === 'ai' && o.how === 'run');
+    const name = (o: (typeof ai)[number]) => (lang === 'ja' ? o.ja : o.en.charAt(0).toLowerCase() + o.en.slice(1));
+    const moving = ai.filter((o) => o.when === 'moving').map(name);
+    const parked = ai.filter((o) => o.when !== 'moving').map(name);
+    return lang === 'ja'
+        ? `走行中も：${moving.join('、')}。停車中に、何が動く・消えるかを読み返してあなたの「いいよ」を聞いたあとで：${parked.join('、')}（止めるのは走行中もいつでも）。ほかの道具（記録、CO-WORK、画面の切り替え、保存と送信など）の一覧は docs/CAPABILITIES.md にあります。`
+        : `Moving too: ${moving.join('; ')}. Parked, after reading back what will move or be cleared and hearing your OK: ${parked.join('; ')} (stopping any of them any time, moving too). The other tools (recording, CO-WORK, the screen, saving and sending and more) are listed in docs/CAPABILITIES.md.`;
+}
+
+export function consentCannot(lang: 'ja' | 'en'): string {
+    const parked = capabilities().owner.some((o) => o.who === 'ai' && o.how === 'run' && o.when !== 'moving');
+    const screen = SCREEN_ONLY.map((x) => (lang === 'ja' ? x.ja : x.en));
+    return lang === 'ja'
+        ? `${screen.join('。')}。${parked ? '走行中に、停車中だけのものを始めること。' : ''}`
+        : `${screen.join(' ')}${parked ? ' Starting anything that is for a parked car while moving.' : ''}`;
 }
 
 /** docs/CAPABILITIES.md: the same answer, for people and for anyone reading the repository. */

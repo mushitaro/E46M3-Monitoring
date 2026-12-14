@@ -10,7 +10,7 @@ import { insertEntries } from '../../../functions/_lib/investigation';
 import { STALE_PLAN } from '@tsunagi/monitoring-engine';
 
 /**
- * The three routes the WORKS build sends to by itself (functions/api/notebook, /runs, /reads),
+ * The three routes the ACW build sends to by itself (functions/api/notebook, /runs, /reads),
  * against the real schema (migrations/),
  * through the owner the gate resolved: what each keeps, what it refuses, and that one owner never
  * reaches another's rows. Here rather than beside them: Pages makes a route of every file under

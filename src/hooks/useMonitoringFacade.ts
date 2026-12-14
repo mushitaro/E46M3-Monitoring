@@ -124,12 +124,12 @@ function kwpCodesOf(dtcs: readonly KwpDtc[], profile: EcuProfile | null) {
 
 /** Why a SYNC stopped, for the assistant (views/sessions/useSessions `SyncOutcome`). */
 const SYNC_STOPPED: Record<string, string> = {
-    noSync: 'This build does not send: it is not the WORKS build, or its notice is not confirmed.',
+    noSync: 'This build does not send: it is not the ACW build, or its notice is not confirmed.',
     offline: 'This device has no network now. The sessions waiting are kept on it and sent by themselves, once, when the network is back.',
     notSaved: 'What is on the screen could not be saved first, so nothing was sent.',
     unreachable: 'No answer from where sessions go (the request did not complete). They are kept on this device; SYNC again where there is signal.',
     expired: 'The sign-in has expired: the owner signs in again on the screen. The sessions are kept on this device.',
-    noDestination: 'This build has nowhere to send to (HTTP 404: no server behind it). The sessions are kept on this device; the WORKS build with the owner signed in sends them.',
+    noDestination: 'This build has nowhere to send to (HTTP 404: no server behind it). The sessions are kept on this device; the ACW build with the owner signed in sends them.',
     refused: 'Where sessions go answered and did not take them (see status). They are kept on this device.',
 };
 
@@ -1172,7 +1172,7 @@ export function useMonitoringFacade(input: {
             setTimeout(() => {
                 void link.disconnect().finally(() => window.location.assign(url));
             }, 500);
-            return { opened: true, url, note: "This tab is moving to TUNER WORKS; from now on TUNER's tab answers, through TUNER's tools." };
+            return { opened: true, url, note: "This tab is moving to TUNER ACW; from now on TUNER's tab answers, through TUNER's tools." };
         },
 
         scan: async () => {
@@ -1242,7 +1242,7 @@ export function useMonitoringFacade(input: {
         putBoard: (b) => putBoard(b),
 
         sync: async () => {
-            if (!canSync()) return { sent: 0, reason: 'This build does not send: it is not the WORKS build, or its notice is not confirmed.' };
+            if (!canSync()) return { sent: 0, reason: 'This build does not send: it is not the ACW build, or its notice is not confirmed.' };
             const before = new Map((await listLocal().catch(() => [])).map((s) => [s.id, s.syncedAt]));
             // No network (IJ18): nothing goes now, and the answer says so — the send is kept and made
             // once by itself when the network is back (useSessions), with the sent mark after it.

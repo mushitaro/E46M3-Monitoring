@@ -20,6 +20,8 @@ import {
 import { flushErrorRecords, reportFailure, waitingErrorRecords } from '@/lib/sync/errorRecords';
 import { flushReadRecords } from '@/lib/sync/readRecords';
 import { gateStatus, reauthHref, type GateState } from '@/lib/sync/owner-sync';
+import { signedInBefore } from '@/lib/sync/ownerApi';
+import { heardGate } from '@/lib/signInState';
 import {
     excerpt,
     hasContent,
@@ -443,7 +445,7 @@ export function useSessions(input: {
     const counts = { busy, content, unsaved, pending };
     const saveLook = describeSave(savePhase(counts), t);
     const syncLook = cloudEnabled
-        ? describeSync(syncPhase({ ...counts, online, gate: gate?.state ?? null }), toSend(counts), t)
+        ? describeSync(syncPhase({ ...counts, online, gate: gate?.state ?? null, signedInBefore: signedInBefore() }), toSend(counts), t)
         : null;
 
     return {
@@ -499,7 +501,7 @@ export type Sessions = ReturnType<typeof useSessions>;
  * How a SYNC went: how many sessions went, and, when it stopped before all had, why — in terms both
  * the notice line and the assistant's answer say.
  *
- *   - `noSync`: this build sends nothing (not the WORKS build, or its notice not confirmed).
+ *   - `noSync`: this build sends nothing (not the ACW build, or its notice not confirmed).
  *   - `offline`: no network; kept, and sent by itself once the network is back.
  *   - `notSaved`: what is on the screen could not be saved first.
  *   - `unreachable`: no answer from the server (status 0: the request did not complete).
@@ -525,16 +527,21 @@ export function sendStoppedBy(r: { status: number; expired: boolean }): NonNulla
 }
 
 /**
- * The account's side, read in one go: the lists, the gate's state, and the outbox. When the gate
+ * The account's side, read in one go: the gate's state, then the lists and the outbox. When the gate
  * says the owner is signed in and records are waiting, they are sent here — an owner who signed in
  * again has just made the thing they were waiting for possible.
  *
- * Nothing at all before the notice is acknowledged — `gateStatus()` is a request too, and the
- * calls beside it only check for themselves.
+ * Nothing at all before the notice is acknowledged — `gateStatus()` is a request too. And the gate
+ * first, the lists only after it says `active`: the ACW build is open to everyone (operator,
+ * 2026-12-02), and for someone not signed in the lists are not asked for (each asks the gate again
+ * itself, lib/sync/ownerApi).
  */
 async function readCloud() {
     if (!canSync()) return { gate: null, waiting: 0, sessions: null, diagnostics: null };
-    const [s, d, gate, n] = await Promise.all([listCloudSessions(), listDiagnostics(), gateStatus(), waitingErrorRecords()]);
+    const gate = await gateStatus();
+    heardGate(gate.state, signedInBefore());
+    if (gate.state !== 'active') return { gate, waiting: await waitingErrorRecords(), sessions: null, diagnostics: null };
+    const [s, d, n] = await Promise.all([listCloudSessions(), listDiagnostics(), waitingErrorRecords()]);
     let waiting = n;
     if (gate.state === 'active' && n > 0) {
         await flushErrorRecords();

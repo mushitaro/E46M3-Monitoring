@@ -1,7 +1,8 @@
 'use client';
 
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
-import { keepSignIn, signInOf, type SignIn } from '@/lib/signInLapse';
+import { checkSignIn, signInOf } from '@/lib/signInLapse';
+import { setSignIn, signInStore, type SignIn } from '@/lib/signInState';
 
 /**
  * Where a running update has got to, for the overlay that shows the wait.
@@ -69,26 +70,13 @@ export function useUpdateRunning(): boolean {
 }
 
 /**
- * The sign-in, as the update check last heard it (lib/signInLapse). A store for the same reason as
- * the progress: what changes it is a fetch, not a React event. Set only when it changes, so the
- * shell renders once per lapse, not once per poll. Production never sets it: its check is off.
+ * The sign-in, as the page last heard it (lib/signInState: the update check, the gate's answer before
+ * every send, and the one at load). A store for the same reason as the progress: what changes it is a
+ * fetch, not a React event. Set only when it changes, so the shell renders once per change, not once
+ * per poll. Production never sets it: it asks nothing.
  */
-let signIn: SignIn = 'ok';
-const signInListeners = new Set<() => void>();
-
-function setSignIn(next: SignIn) {
-    if (next === signIn) return;
-    signIn = next;
-    for (const listener of signInListeners) listener();
-}
-
-const subscribeSignIn = (listener: () => void) => {
-    signInListeners.add(listener);
-    return () => { signInListeners.delete(listener); };
-};
-
 export function useSignIn(): SignIn {
-    return useSyncExternalStore(subscribeSignIn, () => signIn, () => 'ok');
+    return useSyncExternalStore(signInStore.subscribe, signInStore.snapshot, signInStore.serverSnapshot);
 }
 
 /**
@@ -138,7 +126,7 @@ function listenForPrecache() {
  * without it, frequently with no network at all in a garage, and a red herring about updates is
  * worse than nothing while someone is trying to read an ECU.
  *
- * Except a 401, which is not a failure of the check but the WORKS gate's answer: this device's
+ * Except a 401, which is not a failure of the check but the ACW gate's answer: this device's
  * sign-in has lapsed, and no build will arrive until it is renewed. Read silently, it kept the head
  * unit on an old build for as long as nobody looked, because the service worker hides the gate's
  * sign-in page (lib/signInLapse). So the answer is published (`useSignIn`) for the shell to act on.
@@ -332,13 +320,13 @@ export function useAppUpdate(pollMs = 2 * 60 * 1000, enabled = true) {
         if (typeof document === 'undefined' || !navigator.onLine) return;
         try {
             const res = await fetch(`${location.origin}/`, { cache: 'no-store' });
-            // The sign-in first, since a 401 carries no build to compare: it says the sign-in has
-            // lapsed, a 2xx that it holds, and anything else neither, so it changes nothing.
+            // The sign-in first, since a 401 carries no build to compare: a closed gate saying the
+            // sign-in has lapsed. A 2xx says nothing about it with the gate open (ACW), so on a device
+            // that has been signed in the gate is asked (lib/signInLapse `checkSignIn`, which is also
+            // where the gate extends the sign-in once a day).
             const heard = signInOf(res);
             if (heard) setSignIn(heard);
-            // And a held sign-in is offered its daily extension (lib/signInLapse `keepSignIn`,
-            // which decides whether this answer, this clock and this build may ask).
-            void keepSignIn(res);
+            void checkSignIn(res);
             if (!res.ok) return;
             const html = await res.text();
             const served = new Set(html.match(CHUNK) ?? []);

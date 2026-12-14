@@ -119,9 +119,9 @@ const scenario = {
         { wait: 1500 },
         {
             check: {
-                desc: '（テストの支度）TUNER WORKS のページは外へ取りに行かず、代わりの小さなページを返す',
+                desc: '（テストの支度）TUNER ACW のページは外へ取りに行かず、代わりの小さなページを返す',
                 run: async (page) => {
-                    await page.route(/^https:\/\/(?!localhost)/, (route) => route.fulfill({ status: 200, contentType: 'text/html', body: '<!doctype html><title>TUNER</title><p>TUNER WORKS</p>' }));
+                    await page.route(/^https:\/\/(?!localhost)/, (route) => route.fulfill({ status: 200, contentType: 'text/html', body: '<!doctype html><title>TUNER</title><p>TUNER ACW</p>' }));
                     return true;
                 },
             },
@@ -129,12 +129,12 @@ const scenario = {
         {
             ai: 'monitoring_open_tuner',
             args: { confirmed: true },
-            means: '止めたあとなら TUNER が開く（このタブが TUNER WORKS へ移る）',
+            means: '止めたあとなら TUNER が開く（このタブが TUNER ACW へ移る）',
             expect: (r) => (r?.opened === true && /tuner/i.test(r.url ?? '') ? true : JSON.stringify(r)),
         },
         {
             check: {
-                desc: 'このタブが TUNER WORKS に移る',
+                desc: 'このタブが TUNER ACW に移る',
                 run: async (page) => {
                     for (let i = 0; i < 20 && !/tuner/i.test(page.url()); i++) await page.waitForTimeout(250);
                     return /tuner/i.test(page.url()) ? true : `移らない: ${page.url()}`;

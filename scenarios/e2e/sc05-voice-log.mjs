@@ -172,7 +172,7 @@ const scenario = {
         },
         {
             check: {
-                desc: '手順 5：SESSIONS（MEMORY）に記録が出る。送った印は実車のみ（サインインした WORKS 版で送れたとき）',
+                desc: '手順 5：SESSIONS（MEMORY）に記録が出る。送った印は実車のみ（サインインした ACW 版で送れたとき）',
                 run: async (page, st) => {
                     await ask(page, st, 'monitoring_display', { show: 'memory', pane: 'list' });
                     await page.waitForTimeout(800);
@@ -183,7 +183,7 @@ const scenario = {
                     return true;
                 },
             },
-            means: '送った印は、送り先のある WORKS 版でサインインして送れたときだけ（実車のみ）。テスト用のビルドでは、記録が出ることと送れない理由を見る',
+            means: '送った印は、送り先のある ACW 版でサインインして送れたときだけ（実車のみ）。テスト用のビルドでは、記録が出ることと送れない理由を見る',
         },
         { shot: 's05-sessions' },
         noVin,

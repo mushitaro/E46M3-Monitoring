@@ -6,7 +6,7 @@ import { MarkIcon } from './MarkIcon';
 import { LABEL } from './ui';
 import { useLang } from '../lib/i18n';
 
-/** The narrow WORKS instrument footer. The host supplies its pane IDs and the current connection. */
+/** The narrow ACW instrument footer. The host supplies its pane IDs and the current connection. */
 export function DiagnosticFooter({ pane, setPane, listId, visuId, menuOpen, openMenu, log, pinned, pinnedAfter, onExport, nameOf }: {
     pane: 'list' | 'visu'; setPane(pane: 'list' | 'visu'): void; listId: string; visuId: string;
     menuOpen: boolean; openMenu(from: { x: number; y: number } | null): void;

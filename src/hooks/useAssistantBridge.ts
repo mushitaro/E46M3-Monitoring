@@ -18,9 +18,10 @@ import { helloTools } from '@/lib/bridge/tools';
  * the device this exists for is a head unit that cold-boots with every key cycle: an owner who
  * turned it on there should not have to find the switch again before each drive.
  *
- * `allowed` is the WORKS build with its first-run notice confirmed — the same two conditions every
- * send in this build waits on (`canSync` in lib/sync/cloud). Not allowed means not even read: the
- * production build writes and reads no key its privacy policy does not name.
+ * `allowed` is the ACW build with its first-run notice confirmed and an owner signed in (lib/signInState
+ * `bridgeMayAsk`) — the conditions every send in this build waits on (lib/sync/ownerApi). Not allowed
+ * means not even read: the production build writes and reads no key its privacy policy does not name,
+ * and an ACW visitor's tab asks for no ticket.
  *
  * The facade is the page's, rebuilt every render; the client reads the newest one when a call
  * arrives, so the socket is never reopened because the page re-rendered.
@@ -134,6 +135,8 @@ export function deviceLabel(defaults: Record<DeviceKind, string>): string {
 
 export function useAssistantBridge(input: {
     allowed: boolean;
+    /** Why it is not allowed, for the words on screen: the notice first, then a sign-in (ACW). */
+    needs?: 'notice' | 'signIn' | null;
     facade: TabFacade;
     hello: Pick<Hello, 'build' | 'variant'>;
     /** The names a device answers as when the owner has given it none (i18n). */
@@ -220,7 +223,7 @@ export function useAssistantBridge(input: {
         [allowed],
     );
 
-    return { allowed, on, setOn, takeover, device, setDevice, status: on ? status : ({ state: 'off', detail: null, calls: 0 } as BridgeStatus) };
+    return { allowed, needs: input.needs ?? null, on, setOn, takeover, device, setDevice, status: on ? status : ({ state: 'off', detail: null, calls: 0 } as BridgeStatus) };
 }
 
 export type AssistantBridge = ReturnType<typeof useAssistantBridge>;

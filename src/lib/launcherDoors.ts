@@ -24,7 +24,7 @@ const never = () => () => {};
 /**
  * The same, for a component: false on the server and while hydrating, then the URL's answer. Read in
  * render directly, the page built on the server (no URL) and the head unit's first render (a URL with
- * `doors=settings`) disagreed, and the hydration that failed took the header's WORKS badge and AI
+ * `doors=settings`) disagreed, and the hydration that failed took the header's ACW badge and AI
  * switch with it (2026-11-10, on the head unit).
  */
 export function useSettingsDoor(): boolean {

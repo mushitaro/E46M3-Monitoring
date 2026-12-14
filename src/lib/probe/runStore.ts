@@ -5,7 +5,7 @@
  * not the device's: the second run of an investigation is run 2 wherever it is read. Taken when the
  * run starts, as one more than the runs the record already has here.
  *
- * WORKS-only, like lib/sync.
+ * ACW-only, like lib/sync.
  */
 import { inTransaction, RUNS } from '../sync/db';
 import type { ProbeSample } from '@tsunagi/monitoring-engine';

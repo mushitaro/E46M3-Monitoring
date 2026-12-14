@@ -141,7 +141,7 @@ export interface TabFacade {
     /** The episode in progress, or the not-kept one starting at `episode`. */
     save(episode?: number): Promise<unknown>;
     sync(): Promise<unknown>;
-    /** Leave for TUNER WORKS, or say why not (running, unsaved). */
+    /** Leave for TUNER ACW, or say why not (running, unsaved). */
     openTuner(discardUnsaved: boolean): unknown;
     /** Connect again through an already-allowed cable, or say why not. */
     connect(): Promise<unknown>;

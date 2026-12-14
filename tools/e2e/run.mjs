@@ -58,7 +58,9 @@ const DIR = args.includes('--dir') ? args[args.indexOf('--dir') + 1] : 'e2e';
 // E2E_PORT: another worktree may hold 4320 while its own run goes.
 const PORT = Number(process.env.E2E_PORT) || 4320;
 
-if (!existsSync(join(ROOT, 'out', 'index.html'))) {
+// E2E_OUT: another export to serve (a build from before a change, to show a new scenario failing there).
+const OUT = process.env.E2E_OUT ? resolve(process.env.E2E_OUT) : join(ROOT, 'out');
+if (!existsSync(join(OUT, 'index.html'))) {
     console.error('No out/. Run `npm run build:e2e` first.');
     process.exit(2);
 }
@@ -69,7 +71,6 @@ const files = readdirSync(join(ROOT, 'scenarios', DIR))
 
 // The static export, served by Node itself: no `npx serve` (not a dependency, and `npx` cannot be
 // spawned without a shell on Windows). `/x` is `x.html` or `x/index.html`, as the export lays it out.
-const OUT = join(ROOT, 'out');
 /** The design boards (canvas v20) the d* scenarios set beside their shots: the data repo's design/v20. */
 const DESIGN_DIR = process.env.E2E_DESIGN_DIR ?? join(ROOT, '..', 'E46M3-Monitoring-data', 'design', 'v20');
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.txt': 'text/plain; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png', '.ico': 'image/x-icon', '.webmanifest': 'application/manifest+json', '.woff2': 'font/woff2' };
@@ -131,7 +132,25 @@ const short = (v) => {
 for (const file of files) {
     const scenario = (await import(pathToFileURL(join(ROOT, 'scenarios', DIR, file)).href)).default;
     const ctx = await browser.newContext({ viewport: scenario.viewport ?? { width: 1280, height: 800 }, locale: scenario.locale ?? 'ja-JP' });
+    // `gate: 'visitor'`: the ACW build as someone who has not signed in meets it (operator 2026-12-02). This
+    // server has no gate, so it stands in for one: /_gate/status says nobody is signed in, and the tables
+    // and the API answer 401, as functions/_middleware.ts does. Every request the page makes is kept in
+    // `state.requests` ("GET /path"), for the scenario to count.
+    // Every other scenario is a signed-in owner's, as the notice below is agreed as an owner would: the
+    // gate says so (the page asks it before it sends anything, lib/sync/ownerApi, and before it reads a
+    // table, lib/ecuDataAccess). /api/* itself stays this server's 404: there is no account server here.
+    if (scenario.gate === 'visitor') {
+        await ctx.route('**/_gate/status*', (route) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ state: 'expired' }) }));
+        await ctx.route(/\/(ecu-data|review|api)\//, (route) => route.fulfill({ status: 401, contentType: 'application/json', body: JSON.stringify({ error: 'unauthorized' }) }));
+    } else {
+        await ctx.route('**/_gate/status*', (route) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ state: 'active', account_label: 'e2e-owner' }) }));
+    }
     const page = await ctx.newPage();
+    const requests = ((scenario.state ??= {}).requests = []);
+    page.on('request', (r) => {
+        const u = new URL(r.url());
+        if (u.origin === new URL(base).origin) requests.push(`${r.method()} ${u.pathname}`);
+    });
     const errors = [];
     page.on('pageerror', (e) => errors.push(String(e)));
     const rows = [];

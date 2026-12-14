@@ -14,7 +14,7 @@
  * 2xx, same-origin, not bounced through /_gate/, and of the type its name says — and anything else
  * leaves the previous version installed and working. See `cacheOne` and the fetch handler.
  *
- * `scripts/gen-sw.mjs` fills in the two placeholders after `next build` and
+ * `scripts/gen-sw.mjs` fills in the placeholders after `next build` and
  * writes the result to `out/sw.js`. This file is never served — it lives in
  * scripts/ rather than public/ so that Next does not publish the template
  * alongside the thing generated from it.
@@ -44,6 +44,15 @@ const CACHE = '__CACHE_NAME__';
  * can be reported.
  */
 const ASSETS = __ASSETS__;
+/**
+ * The module tables (/ecu-data/*), for a signed-in owner only (ACW, operator 2026-12-02). Not in ASSETS:
+ * the gate answers a visitor 401 for each, and ASSETS is all-or-nothing. After ASSETS, the first of
+ * these is asked for: if it comes back as itself, the rest follow into the same cache; if not (a
+ * visitor, a lapsed sign-in), its body is cancelled — an unread 401 holds one of HTTP/1.1's six
+ * connections, which stopped BOOT's install (C2, 2026-12-02) — the held data is dropped, and the
+ * install goes on without them. A table that fails after the first leaves the tables out, not the app.
+ */
+const OWNER_ASSETS = __OWNER_ASSETS__;
 /** Every .html in the export. The navigate branch resolves against this rather than assuming one. */
 const DOCUMENTS = __DOCUMENTS__;
 
@@ -239,10 +248,44 @@ async function cacheOne(cache, asset, onBytes) {
     await cache.put(url, rewrap(new Blob(chunks), response));
 }
 
+/**
+ * The tables, when this device is let in to them: see OWNER_ASSETS. Never throws: the app is already
+ * in the cache, and a visitor's install must succeed without them.
+ */
+async function cacheOwnerAssets(cache, onBytes, allow = () => {}) {
+    if (OWNER_ASSETS.length === 0) return 'none';
+    const first = OWNER_ASSETS[0];
+    let probe;
+    try {
+        probe = await fetch(first.fetch || first.url, { cache: 'reload', credentials: 'same-origin' });
+    } catch {
+        return 'unreachable';
+    }
+    const genuine = isGenuine(first, probe);
+    try {
+        await probe.body?.cancel();
+    } catch {
+        // Already read or closed: nothing held.
+    }
+    if (!genuine) {
+        await dropData();
+        return 'refused';
+    }
+    allow();
+    const results = await Promise.allSettled(OWNER_ASSETS.map((asset) => cacheOne(cache, asset, onBytes)));
+    if (results.some((r) => r.status === 'rejected')) {
+        await Promise.all(OWNER_ASSETS.map((asset) => cache.delete(asset.url)));
+        return 'partial';
+    }
+    return 'cached';
+}
+
 self.addEventListener('install', (event) => {
     event.waitUntil((async () => {
         const cache = await caches.open(CACHE);
-        const total = ASSETS.reduce((sum, asset) => sum + asset.bytes, 0);
+        // The tables count only once they are let in: a visitor's bar ends at the app's own files.
+        let total = ASSETS.reduce((sum, asset) => sum + asset.bytes, 0);
+        const ownerBytes = OWNER_ASSETS.reduce((sum, asset) => sum + asset.bytes, 0);
         let loaded = 0;
         let postedAt = 0;
 
@@ -291,6 +334,13 @@ self.addEventListener('install', (event) => {
                 `first was ${failed[0].url}`
             );
         }
+
+        await cacheOwnerAssets(cache, (n) => {
+            loaded += n;
+            report(false);
+        }, () => {
+            total += ownerBytes;
+        });
 
         // Forced, so the bar lands on the real total rather than wherever the last throttled tick
         // left it. The page uses this to know the download is done, not just nearly done.

@@ -23,6 +23,11 @@ export type SavePhase = 'nothing' | 'ready' | 'busy' | 'saved';
 export type SyncPhase =
     /** The owner gate's session has ended. Nothing can land until the owner signs in again. */
     | 'signedOut'
+    /**
+     * Nobody has ever signed in on this device: an ACW visitor (operator 2026-12-02). Not "signed out",
+     * and not "synced" either, which a visitor with nothing to send would otherwise read.
+     */
+    | 'needsSignIn'
     /** The gate could not say who is signed in — m3 did not answer it. Pressable: the press tries. */
     | 'unreachable'
     | 'offline'
@@ -50,6 +55,7 @@ export interface StatusWords {
     sync_done: string;
     sync_offline: string;
     sync_signedOut: string;
+    sync_needsSignIn: string;
     sync_unreachable: string;
     save_title: Record<SavePhase, string>;
     sync_title: Record<Exclude<SyncPhase, 'ready'>, string> & { ready: (n: number) => string };
@@ -79,8 +85,11 @@ export function syncPhase(s: {
     content: boolean;
     unsaved: boolean;
     pending: number;
+    /** Whether an account was ever confirmed on this device (lib/sync/ownerApi `signedInBefore`). */
+    signedInBefore?: boolean;
 }): SyncPhase {
     if (s.busy === 'sync') return 'busy';
+    if (s.gate === 'expired' && s.signedInBefore === false) return 'needsSignIn';
     if (toSend(s) === 0) return 'clean';
     if (!s.online) return 'offline';
     if (s.gate === 'expired') return 'signedOut';
@@ -105,6 +114,8 @@ export function describeSync(phase: SyncPhase, n: number, w: StatusWords): Statu
     switch (phase) {
         case 'signedOut':
             return { label: w.sync_signedOut, title: w.sync_title.signedOut, disabled: true, tone: 'muted' };
+        case 'needsSignIn':
+            return { label: w.sync_needsSignIn, title: w.sync_title.needsSignIn, disabled: true, tone: 'muted' };
         case 'unreachable':
             return { label: w.sync_unreachable, title: w.sync_title.unreachable, disabled: false, tone: 'error' };
         case 'offline':

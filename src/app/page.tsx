@@ -30,6 +30,8 @@ import { useNow } from '@/hooks/useNow';
 import { reloadForUpdate, useAppUpdate, useSignIn, useUpdateRunning } from '@/hooks/useAppUpdate';
 import { ADOPT_AFTER_DISCONNECTED_MS, shouldAdoptBuild } from '@/lib/adoptBuild';
 import { REPASS_AFTER_DISCONNECTED_MS, lapseAction, markRepass, repassAllowed } from '@/lib/signInLapse';
+import { bridgeMayAsk, signInLapsed } from '@/lib/signInState';
+import { sendGate, signedInBefore } from '@/lib/sync/ownerApi';
 import { useDs2Link, type ParkedObservation } from '@/hooks/useDs2Link';
 import { useHub } from '@/hooks/useHub';
 import { useActuatorItems } from '@/hooks/useActuatorItems';
@@ -99,6 +101,13 @@ import { useCrashRecord } from '@/hooks/useCrashRecord';
 import type { CrashRecord } from '@/lib/crashRecord';
 import { crashText } from '@/lib/crashText';
 import { readSpeedSourcesSeen, writeSpeedSourcesSeen } from '@/lib/speedSourcesSeen';
+import { installEcuDataAccess, tablesLockedStore } from '@/lib/ecuDataAccess';
+import { AcwSignIn } from '@/components/AcwSignIn';
+import { reauthHref } from '@/lib/sync/owner-sync';
+
+// The module tables are read through the gate's answer in the ACW build, before the first one is asked
+// for: an owner gets them, a visitor is told what a sign-in adds (lib/ecuDataAccess).
+installEcuDataAccess();
 
 /** Below 900, the window that is not up: still laid out, neither seen nor touched. From 900 all are up. */
 const NARROW_HIDDEN = 'invisible pointer-events-none min-[900px]:visible min-[900px]:pointer-events-auto';
@@ -266,7 +275,7 @@ export default function Home() {
     // The verified ledger, for this page's life. Reads that answer on a car measured stationary are
     // recorded into it as facts (`observed-parked`); nothing here promotes a read further — clearing
     // one for a moving car is the owner's press in SESSION SYNC (`onGrantMovingOk`). Not persisted yet:
-    // the production build stores nothing on the device, and the WORKS build's copy goes with SYNC.
+    // the production build stores nothing on the device, and the ACW build's copy goes with SYNC.
     const [observed, setObserved] = useState<Ledger>(EMPTY_LEDGER);
     const onObserved = useCallback(
         (o: ParkedObservation) =>
@@ -309,7 +318,7 @@ export default function Home() {
         (id: string) => setObserved((l) => grantMovingOk(l, id, { who: 'owner', at: new Date().toISOString() }).ledger),
         [],
     );
-    // Every read sent to the car, either way, is a read record in the WORKS build (lib/sync/readRecords).
+    // Every read sent to the car, either way, is a read record in the ACW build (lib/sync/readRecords).
     const link = useDs2Link({ onFailure: failures.onFailure, target, onObserved, onRead: sessionsEnabled ? recordRead : undefined, onPracticed, onActuated, speedSourceSeen, onSpeedSourceSeen });
 
     // The kill list: fetched when the page opens and every ten minutes, from this origin. It can
@@ -328,7 +337,7 @@ export default function Home() {
     const ledger: Ledger = useMemo(() => (killList ? applyKillList(observed, killList) : observed), [observed, killList]);
     // MEMORY's ledger line (canvas M8): the reads cleared for a moving car.
     const movingOkCount = useMemo(() => movingOkChoices(ledger).cleared.length, [ledger]);
-    // PROBE: the plan of an investigation the owner handed over, run on this link (WORKS only).
+    // PROBE: the plan of an investigation the owner handed over, run on this link (ACW only).
     const probe = useProbe({ enabled: probeEnabled, link, index: ecuIndex, ledger });
     // A delegated investigation kept level with the owner's account, both ways (lib/sync/investigations).
     const syncInvestigations = useInvestigationSync({ enabled: sessionsEnabled, onPulled: probe.refresh, lastRun: probe.lastRun });
@@ -353,6 +362,7 @@ export default function Home() {
 
     const [loaded, setLoaded] = useState<{ id: string; catalog: EcuProfile } | null>(null);
     const [catalogError, setCatalogError] = useState<string | null>(null);
+    const tablesLocked = useSyncExternalStore(tablesLockedStore.subscribe, tablesLockedStore.snapshot, tablesLockedStore.serverSnapshot);
     const catalog = loaded?.id === ecuId ? loaded.catalog : null;
     /**
      * Every job tab's rows, built once (lib/rows): the tabs draw them and the assistant's status reads
@@ -705,7 +715,7 @@ export default function Home() {
      *
      * A fourth door out of "this ECU, right now", so it releases first, like the other three. And
      * it asks first exactly when a reload loses something — a link, or a read or a run that is not
-     * kept anywhere (in the WORKS build, not saved) — and not otherwise (tsunagi-m-chrome §1). A
+     * kept anywhere (in the ACW build, not saved) — and not otherwise (tsunagi-m-chrome §1). A
      * write still in flight meets useUnloadGuard's own prompt as well, which is the point of it.
      */
     const reloading = useUpdateRunning();
@@ -808,7 +818,7 @@ export default function Home() {
     // build that sends: `next dev` shows MEMORY but sends nothing, so it has nothing to disclose
     // and its dialog is production's.
     const preview = useBuildVariant() === 'preview';
-    // WORKS takes a newer build by itself, once nothing would be lost by the reload (lib/adoptBuild):
+    // ACW takes a newer build by itself, once nothing would be lost by the reload (lib/adoptBuild):
     // the link down for a minute and nothing unsaved. Production makes no request of its own, so
     // it never learns a build waits; there RELOAD is pressed, as before.
     //
@@ -816,7 +826,7 @@ export default function Home() {
     // says one waits — not the facade to the assistant, and not this swap, which would race the trip
     // through the gate below for the same idle minute. The check after that trip finds the build again.
     const signIn = useSignIn();
-    const updateWaiting = useAppUpdate(undefined, preview) && signIn === 'ok';
+    const updateWaiting = useAppUpdate(undefined, preview) && !signInLapsed(signIn);
     useEffect(() => {
         // Not held by an episode not kept: the journal wrote it as it happened, and MEMORY still has it
         // after the reload. Held, the head unit sat on an old build for days (owner, 2026-11-13).
@@ -829,7 +839,7 @@ export default function Home() {
         return () => clearTimeout(t);
     }, [preview, updateWaiting, link.state, sessionsEnabled, sessions.unsaved, reloading]);
 
-    // The sign-in lapsed: WORKS goes through the gate again by itself when that costs nothing — the
+    // The sign-in lapsed: ACW goes through the gate again by itself when that costs nothing — the
     // idle minute the swap above waits for, a network, a clock the server agrees with, and no trip
     // from this tab in the last ten minutes (lib/signInLapse `lapseAction`). Otherwise the header
     // says so, with SIGN IN AGAIN while that can be pressed: no link and a network, as on MEMORY,
@@ -857,7 +867,17 @@ export default function Home() {
     );
     const firstRun = firstRunDialogUp({ agreed, preview, noticeAcknowledged });
 
-    // ASSISTANT: the owner's assistant reaching this tab through TSUNAGI///Matrix (WORKS only, off
+    // The ACW build is open to everyone (operator, 2026-12-02): who is signed in is the gate's answer,
+    // asked once here when the notice is acknowledged (lib/sync/ownerApi `sendGate`, which publishes it
+    // to lib/signInState), and again before every send and on each update check of a device that has
+    // been signed in. Nothing is sent before the notice. The tables' loader asks the same question
+    // once on its own, before it reads the first table (lib/ecuDataAccess), so a visitor's page asks
+    // for no table it would be refused.
+    useEffect(() => {
+        if (preview && noticeAcknowledged) void sendGate();
+    }, [preview, noticeAcknowledged]);
+
+    // ASSISTANT: the owner's assistant reaching this tab through TSUNAGI///Matrix (ACW only, off
     // until switched on on this device). The facade is what the tools may reach — the screen's own
     // controls, never a run.
     const buildId = useBuildId();
@@ -936,7 +956,7 @@ export default function Home() {
     );
 
     // 落ちた記録 (lib/crashRecord): footprints while this page lives, and the pages before it that died
-    // without closing, found once as it opens. WORKS only, like the failure notes: production keeps nothing.
+    // without closing, found once as it opens. ACW only, like the failure notes: production keeps nothing.
     const crash = useCrashRecord(sessionsEnabled, {
         screen: tab,
         module: ecuId,
@@ -951,8 +971,12 @@ export default function Home() {
     const facade = useMonitoringFacade({ link, ecuId, ecuIndex, catalog, target, ledger, datalog, sessions, probe, probeSessions, mode, tab, changeTab, showPane: setPane, selectJob, arming, startProcedure, workflows, switchModule, startScan, updateWaiting, allModules: scopeAll, syncInvestigations, defaultDevice: t.assistant_defaultDevice, noteSentOnce, pickSet, variantUnconfirmed, recordVariant, leftRunning, lastProcedure, crashes: crash.summary, windowUp: wide ? 'both' : pane, jobRows: { all: moduleRows, filter: rowFilter, setFilter: setRowFilter, lang: lang === 'en' ? 'en' : 'ja' } });
     // The end-to-end scenarios' door to the same tools (lib/e2e): a test build only.
     useE2EDoor(facade);
+    // The assistant reaches this tab only for a signed-in owner (lib/signInState `bridgeMayAsk`): an ACW
+    // visitor's tab asks for no ticket. `needs` says which is missing, for the words on screen.
+    const bridgeNeeds = !preview ? null : !noticeAcknowledged ? 'notice' : bridgeMayAsk(signIn, signedInBefore()) ? null : 'signIn';
     const assistant = useAssistantBridge({
-        allowed: preview && noticeAcknowledged,
+        allowed: preview && bridgeNeeds === null,
+        needs: bridgeNeeds,
         facade,
         hello: { build: buildId || null, variant: preview ? 'preview' : null },
         defaultDevice: t.assistant_defaultDevice,
@@ -1023,6 +1047,7 @@ export default function Home() {
         selectedJob,
         runVerdict,
         catalogError,
+        tablesLocked,
         openProcedure: procedure ? () => setWizardOpen(true) : undefined,
         confirmRun: () => {
             // Which module answers at this address is the IDENT's, or the owner's to say on ACTUATOR, first.
@@ -1258,7 +1283,7 @@ export default function Home() {
         // Rendered only where the registry opens it: a production build never mounts it, so it
         // never opens the device store or asks the network for anything.
         memory: sessionsEnabled ? <SessionsView sessions={sessions} catalog={catalog} ecuId={ecuId} onOpenSync={() => setSyncOpen(true)} crashes={crash.records} onOpenCrash={(r) => { setCrashShown(r); showDetail(); }} assistantOn={preview ? assistant.on : undefined} movingOk={movingOkCount} /> : null,
-        // PROBE's two, WORKS only like the rest of PROBE.
+        // PROBE's two, ACW only like the rest of PROBE.
         startup: probeEnabled ? <StartupView s={probeSessions} /> : null,
         probe: probeEnabled ? (
             <BoardView
@@ -1349,6 +1374,23 @@ export default function Home() {
         probe: probeEnabled ? <BoardViz s={probeSessions} live={probe.live()} /> : null,
     };
 
+    // An ACW visitor: the tables every tab but MEMORY stands on are for a signed-in owner (lib/ecuDataAccess).
+    // Each of those panes says so once, with the way to sign in while no link is open to be cut by it,
+    // instead of AWAITING CATALOG… that would never end.
+    const signInFromPane = link.state === 'disconnected' && online ? () => location.assign(reauthHref()) : null;
+    const shownPanes: Record<Tab, React.ReactNode> = tablesLocked
+        ? (Object.fromEntries(
+              (Object.keys(panes) as Tab[]).map((k) => [
+                  k,
+                  k === 'memory' || panes[k] === null ? panes[k] : (
+                      <div className="py-2">
+                          <AcwSignIn line={t.tables_why} onSignIn={signInFromPane} />
+                      </div>
+                  ),
+              ]),
+          ) as Record<Tab, React.ReactNode>)
+        : panes;
+
     return (
         <ShowDetailProvider value={showDetail}>
         <FaultDetailProvider value={faultDetail}>
@@ -1395,7 +1437,7 @@ export default function Home() {
                             <RowFilter value={rowFilter} onChange={setRowFilter} />
                         </div>
                     )}
-                    <Overlaid active={tab} panes={panes} kind="pane" />
+                    <Overlaid active={tab} panes={shownPanes} kind="pane" />
                 </section>
 
                 {/* The right column from 900: MULTI over HUB. Below 900 it is

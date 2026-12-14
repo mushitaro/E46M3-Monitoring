@@ -4,7 +4,7 @@
 // The door client (a v2 ticket for one request, the engine data bundle read in memory, what a
 // refusal means) is M's platform's (tsunagi-m-platform gate/server/door.ts), copied into every
 // Mainstay server that calls the platform's doors, and never edited here (operator, 2026-11-14:
-// m3's WORKS apps read their module data from the engine door too). The canonical copy is found at
+// m3's ACW apps read their module data from the engine door too). The canonical copy is found at
 // $M_DOOR_CANONICAL, else at ../tsunagi-m-platform/gate/server/door.ts beside the git root. A check
 // that passes when its reference is missing is not a check: that is a failure here too.
 //

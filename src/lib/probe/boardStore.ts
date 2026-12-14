@@ -6,7 +6,7 @@
  * screen's arrangement, read back when the session is opened again, and it is never sent. What it
  * shows is drawn from the session's record and runs, which are kept and sent as they always were.
  *
- * WORKS-only, like lib/sync.
+ * ACW-only, like lib/sync.
  */
 import { inTransaction, JOURNAL_META } from '../sync/db';
 import { emptyBoard, type Board } from '@tsunagi/monitoring-engine';

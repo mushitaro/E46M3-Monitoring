@@ -1,5 +1,13 @@
 /**
- * When the WORKS build's sign-in has lapsed, and what the app does about it.
+ * When the ACW build's sign-in has lapsed, and what the app does about it.
+ *
+ * ## Open gate (ACW, operator 2026-12-02)
+ *
+ * The gate is open now, so the page is 200 to everyone and the update check hears a 401 only from a
+ * gate set back to closed. What says the sign-in now is the gate's own answer (lib/signInState): asked
+ * before every send, at load, and — on a device that has been signed in before — on every update check
+ * (`checkSignIn`, below). Someone who has never signed in on this device is `none`, not `lapsed`:
+ * nothing has lapsed, the header says nothing, and the app never sends them through the gate by itself.
  *
  * ## Why the app has to notice at all
  *
@@ -7,7 +15,7 @@
  * garage with no signal — so a lapsed sign-in never brings up the gate's sign-in page. The app just
  * goes on running the build it has, and the update check, the one request that would have brought a
  * newer build, is answered 401 instead. That is what happened on the car's head unit on 2026-10-29:
- * its cookies went when its clock was put right (it boots at 2006-12-18), and the WORKS build ran an
+ * its cookies went when its clock was put right (it boots at 2006-12-18), and the ACW build ran an
  * old build in silence, RELOAD reloading the same one, for as long as nobody looked.
  *
  * So the update check publishes what it heard (`signInOf`, hooks/useAppUpdate) and the shell acts
@@ -34,17 +42,12 @@
  * (THIRD-PARTY-NOTICES.md §1), and nothing stands in front of it to answer one.
  */
 import { ADOPT_AFTER_DISCONNECTED_MS } from './adoptBuild';
-import { canSync } from './sync/cloud';
-import { clockAgrees, gateStatus } from './sync/owner-sync';
+import { canSync, sendGate, signedInBefore } from './sync/ownerApi';
+import { clockAgrees } from './sync/owner-sync';
+import type { SignIn } from './signInState';
 
-/**
- * The sign-in, as this origin last answered.
- *
- *     ok       nothing has said otherwise: a 2xx, or no answer yet
- *     lapsed   a 401, from a server whose clock agrees with this device's
- *     clock    a 401, and this device's clock is more than a day from the server's
- */
-export type SignIn = 'ok' | 'lapsed' | 'clock';
+/** The sign-in, as the page last heard it (lib/signInState holds it and says what each word means). */
+export type { SignIn };
 
 export type LapseAction = 'repass' | 'notice-signin' | 'notice-clock' | 'none';
 
@@ -57,12 +60,13 @@ export const REPASS_GUARD_MS = 10 * 60_000;
 /**
  * What a response from this origin says about the sign-in, or null when it says nothing.
  *
- * A 401 is the gate: every request it cannot match to a session gets one. A 503 is m3 out of reach,
- * which is not a lapse (owner-sync `gateStatus` reads it the same way), and a 404 is about the path.
+ * A 401 is a closed gate: every request it cannot match to a session gets one. A 503 is m3 out of
+ * reach, which is not a lapse (owner-sync `gateStatus` reads it the same way), and a 404 is about the
+ * path. A 2xx says nothing any more: the open gate answers the page to everyone, signed in or not.
  */
 export function signInOf(res: Response): SignIn | null {
     if (res.status === 401) return clockAgrees(res) ? 'lapsed' : 'clock';
-    return res.ok ? 'ok' : null;
+    return null;
 }
 
 export function lapseAction(s: {
@@ -78,7 +82,8 @@ export function lapseAction(s: {
     /** `repassAllowed`: no trip from this tab in the last ten minutes, and storage to say so. */
     guardOpen: boolean;
 }): LapseAction {
-    if (s.signIn === 'ok') return 'none';
+    // Signed in, not heard yet, or never signed in on this device: nothing has lapsed.
+    if (s.signIn === 'ok' || s.signIn === 'unknown' || s.signIn === 'none') return 'none';
     if (s.signIn === 'clock') return 'notice-clock';
     if (s.unsaved || s.updating || !s.online || !s.guardOpen) return 'notice-signin';
     if (s.linkState !== 'disconnected' || s.disconnectedSince === null) return 'notice-signin';
@@ -115,43 +120,21 @@ export function markRepass(now: number): boolean {
     }
 }
 
-const STATUS_KEY = 'sign-in:status-at';
-
-/** How often the sign-in is offered its extension: the gate extends it at most this often anyway. */
-export const STATUS_EVERY_MS = 86_400_000;
-
 /**
- * Keep the sign-in from lapsing on a device that never opens MEMORY.
+ * Hear the sign-in on a device that has been signed in before, from the update check.
  *
- * The gate extends its cookie in one place only, `/_gate/status?t` (owner-sync `gateStatus`),
- * because only there does the request say what time the device thinks it is; re-stamped under a
- * clock years out, the cookie would die the moment the clock was put right. Until now the app asked
- * there only from MEMORY and when records were sent, and the head unit may open neither for
- * months: its sign-in would lapse 180 days after it was given, however often the car was driven.
+ * With the gate open, the update check's 200 no longer says whether the owner is still signed in, so
+ * on each check (two minutes, and on coming back to the tab) the gate is asked (lib/sync/ownerApi
+ * `sendGate`), which publishes the answer. It is also where the gate extends its cookie, once a day and
+ * only with this device's clock right (gate.ts): an owner who never opens MEMORY keeps the sign-in as
+ * long as the car is driven, as `keepSignIn` used to do once a day.
  *
- * So the update check hands every answer here, and this asks the gate at most once a day, under
- * three conditions:
- *
- *   - the answer was a 2xx: the sign-in holds, so there is something to extend;
- *   - this device's clock agrees with the server's: the gate would decline to extend under any
- *     other, and the day would have been spent on nothing;
- *   - `canSync()`: the WORKS build, with the owner's acknowledgement of what it sends. Before that
- *     acknowledgement nothing is asked, "not even whether the owner is signed in" (lib/sync/cloud),
- *     and `gateStatus()` is that question. Production fails the first half and asks nothing.
- *
- * Stamped before it asks, so two checks that overlap ask once, and a stamp that cannot be kept
- * means no asking at all: nothing would hold it to once a day. One that fails is tried again the
- * next day, which is early enough for a sign-in that lasts 180.
+ * Not asked for a device that has never been signed in: the page asked once at load (`sendGate` from
+ * page.tsx), and signing in is a trip through m3 that reloads the page. Not asked before the owner's
+ * acknowledgement of what the build sends (`canSync`), nor when the answer was not a 2xx: a 401 is
+ * already said by `signInOf`, and anything else is the host blinking.
  */
-export async function keepSignIn(res: Response, now = Date.now()): Promise<void> {
-    if (!res.ok || !clockAgrees(res) || !canSync()) return;
-    try {
-        const raw = localStorage.getItem(STATUS_KEY);
-        const at = raw === null ? NaN : Number(raw);
-        if (Number.isFinite(at) && Math.abs(now - at) < STATUS_EVERY_MS) return;
-        localStorage.setItem(STATUS_KEY, String(now));
-    } catch {
-        return;
-    }
-    await gateStatus();
+export async function checkSignIn(res: Response): Promise<void> {
+    if (!res.ok || !canSync() || !signedInBefore()) return;
+    await sendGate();
 }

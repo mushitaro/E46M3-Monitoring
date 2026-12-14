@@ -48,8 +48,8 @@ export default {
         }),
         multiTitled('MULTI'),
         // 共通の部品（element-table-v20 の S）。
-        check('S1 ヘッダの左は E46M3 /// MONITORING · WORKS · PRACTICE · AI · 版 · モジュールの名前', (page) =>
-            has(page, HEADER, [/E46M3\s*\/\/\/\s*MONITORING WORKS PRACTICE AI V\d+\.\d+\.\d+ β MSS54/])),
+        check('S1 ヘッダの左は E46M3 /// MONITORING · ACW · PRACTICE · AI · 版 · モジュールの名前', (page) =>
+            has(page, HEADER, [/E46M3\s*\/\/\/\s*MONITORING ACW PRACTICE AI V\d+\.\d+\.\d+ β MSS54/])),
         check('S2 ヘッダの右のアイコン 4 つ（意匠：アイコンだけ・20px・16px 間隔。盤の広い画面には無い）', async (page) => {
             const n = await page.locator(`${HEADER} a[aria-label]:visible, ${HEADER} button[aria-label]:visible`).count();
             return n >= 4 ? true : `アイコン ${n}`;

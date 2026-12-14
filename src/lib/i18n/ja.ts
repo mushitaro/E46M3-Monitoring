@@ -172,6 +172,8 @@ export const ja: Localised = {
     viz_responseNone: 'このジョブの応答内容は SGBD に宣言がありません。',
     actuator_none: '作動中のものはありません',
     actuator_left: (s) => `残り ${s} 秒`,
+    scene_hint: '場所を押すと、そこを含む項目を選べる',
+    scene_items: (place, n) => `${place}を含む項目 ${n}`,
     actuation_running: (part, left) => (left === null ? `${part}を動かしています。` : `${part}を動かしています（残り ${left} 秒で止まります）。`),
     actuation_stopped: (part) => `${part}を止めました。`,
     actuation_timedOut: (part, s) => `${part}：時間切れで止まりました（${s} 秒）。`,

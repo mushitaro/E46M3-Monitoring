@@ -177,6 +177,9 @@ export interface Localised {
     actuator_none: string;
     /** The seconds left on an output that is on, on its row. */
     actuator_left: (s: number) => string;
+    /** The scene MULTI draws for the chosen item (canvas V1): what a press on a place does, the places in words, and the items a place includes. */
+    scene_hint: string;
+    scene_items: (place: string, n: number) => string;
     /** The notice line while something is on, after it stopped, and when a page before this one left it on. */
     actuation_running: (part: string, left: number | null) => string;
     actuation_stopped: (part: string) => string;

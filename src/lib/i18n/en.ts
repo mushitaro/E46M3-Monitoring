@@ -173,6 +173,8 @@ export const en: Localised = {
     viz_responseNone: 'The SGBD declares no results for this job.',
     actuator_none: 'Nothing is engaged',
     actuator_left: (s) => `${s} s left`,
+    scene_hint: 'Press a place to pick the items that include it',
+    scene_items: (place, n) => `Items including the ${place}: ${n}`,
     actuation_running: (part, left) => (left === null ? `${part} is on.` : `${part} is on (stops by itself in ${left} s).`),
     actuation_stopped: (part) => `${part}: stopped.`,
     actuation_timedOut: (part, s) => `${part}: stopped by its time-out (${s} s).`,

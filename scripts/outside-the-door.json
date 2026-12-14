@@ -1,4 +1,7 @@
 {
-  "_comment": "Files the engine reads at run time (readEcuData) that the platform's engine door does not carry yet: functions/_lib/door.ts, the platform's canonical copy, names what a Mainstay's server may read (ENGINE_DATA_FILE) and refuses a bundle that holds anything else. While a name is here, `npm run deploy -- --data-from-door` refuses: with the data read from the door, that file answers 404 and every job it opens closes (job-frames.oracle.json opens the jobs that take values and the ones that send two or more frames — GREN BLUE SUITE test plan §7.2 item 4). It leaves this list when the platform widens its contract and bundle and door.ts is copied again (npm run door:verify); src/lib/outsideTheDoor.test.ts then fails until it is taken out.",
-  "files": ["job-frames.oracle.json"]
+  "_comment": "Files the engine reads at run time (readEcuData) that the platform's engine door does not carry yet: functions/_lib/door.ts, the platform's canonical copy, names what a Mainstay's server may read (ENGINE_DATA_FILE) and refuses a bundle that holds anything else. While a name is here, `npm run deploy -- --data-from-door` refuses: with the data read from the door, that file answers 404 and every job it opens closes (job-frames.oracle.json opens the jobs that take values and the ones that send two or more frames — GREN BLUE SUITE test plan §7.2 item 4). It leaves this list when the platform widens its contract and bundle and door.ts is copied again (npm run door:verify); src/lib/outsideTheDoor.test.ts then fails until it is taken out. scenes.json (lib/scenes: the places MULTI's pictures light, canvas V1) is the screen's only: without it MULTI keeps the tab's own readout, so nothing closes.",
+  "files": [
+    "job-frames.oracle.json",
+    "scenes.json"
+  ]
 }

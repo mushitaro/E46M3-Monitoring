@@ -92,7 +92,9 @@ TSUNAGI///M の意匠と規範の正本は、非公開の `tsunagi-m` リポジ�
 1. **13 の共有アドレスのグループファイルの規則**が未変換。開発の PC の EDIABAS で `tools/sgbd/gen_variants.py` を回す（`docs/NO-STOP.md` §3）。
 2. **実車で確かめること**は止めずに台帳で済ませる（`docs/NO-STOP.md` §3）。DSC MK60 の故障コードと作動の答えの形、
    KOMBI・DSC_E46・ASC・LSZ の故障の読み方を INPA と見比べる、SMG II の手順の結果ほか。
-3. ジョブの動く絵（場面）は別の仕事に分けた。アプリには入っていない。
+3. ジョブの動く絵（場面、設計 V1・V2 と「動く絵の部品」）：0.6.0 で、ACTUATOR の MULTI に車の上面とブレーキの油圧を入れた
+   （`src/lib/scenes.ts`。表は `ecu-data/scenes.json`、生成は `tools/scenes/gen_scenes.py`）。残りの 11 の場面と、
+   DATALOG・ADAPTATION（値で動く針と棒）、DIAGNOSIS（故障の所を赤く）はこれから。
 
 ## 7. 開発者への申し送り
 

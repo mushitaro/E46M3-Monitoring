@@ -77,6 +77,7 @@ import { moduleProtocol, noProtocol } from '@tsunagi/monitoring-engine';
 import { recordRead } from '@/lib/sync/readRecords';
 import { ActuatorView } from '@/views/actuator/ActuatorView';
 import { ActuatorViz } from '@/views/actuator/ActuatorViz';
+import { loadScenes, type SceneTable } from '@/lib/scenes';
 import { AdaptationView, AdaptationViz, hasDecoder } from '@/views/adaptation/AdaptationView';
 import { DiagnosisView, DiagnosisViz } from '@/views/diagnosis/DiagnosisView';
 import { ScanList, ScanViz } from '@/views/diagnosis/ScanView';
@@ -907,6 +908,13 @@ export default function Home() {
     // A set the assistant chose, put on its ACTUATOR row.
     const [actuatorPick, setActuatorPick] = useState<{ moduleId: string; jobId: string; args: readonly string[] | null; at: number } | null>(null);
     const pickSet = useCallback((moduleId: string, jobId: string, args: readonly string[] | null) => setActuatorPick({ moduleId, jobId, args, at: Date.now() }), []);
+    // The scene table (canvas V1, V2; lib/scenes): which places of which drawing each job touches. And the
+    // ACTUATOR row chosen in MAIN, whose places MULTI lights.
+    const [sceneTable, setSceneTable] = useState<SceneTable | null>(null);
+    useEffect(() => {
+        void loadScenes().then(setSceneTable);
+    }, []);
+    const [actuatorPicked, setActuatorPicked] = useState<string | null>(null);
     const variantUnconfirmed = useCallback(
         (id: string) => variantRefusal(variantOf(id), moduleName(ecuIndex, id) ?? id),
         [variantOf, ecuIndex],
@@ -948,7 +956,7 @@ export default function Home() {
         procedure: wizardOpen && selectedJob ? selectedJob.id : null,
         armedJob: [...arming.armed.values()][0]?.jobId ?? null,
     });
-    const facade = useMonitoringFacade({ link, ecuId, ecuIndex, catalog, target, ledger, datalog, sessions, probe, probeSessions, mode, tab, changeTab, showPane: setPane, selectJob, arming, startProcedure, workflows, switchModule, startScan, updateWaiting, allModules: scopeAll, syncInvestigations, defaultDevice: t.assistant_defaultDevice, noteSentOnce, pickSet, variantUnconfirmed, recordVariant, leftRunning, lastProcedure, crashes: crash.summary, windowUp: wide ? 'both' : pane, jobRows: { all: moduleRows, filter: rowFilter, setFilter: setRowFilter, lang: lang === 'en' ? 'en' : 'ja' } });
+    const facade = useMonitoringFacade({ link, ecuId, ecuIndex, catalog, target, ledger, datalog, sessions, probe, probeSessions, mode, tab, changeTab, showPane: setPane, selectJob, arming, startProcedure, workflows, switchModule, startScan, updateWaiting, allModules: scopeAll, syncInvestigations, defaultDevice: t.assistant_defaultDevice, noteSentOnce, pickSet, variantUnconfirmed, recordVariant, leftRunning, lastProcedure, crashes: crash.summary, windowUp: wide ? 'both' : pane, jobRows: { all: moduleRows, filter: rowFilter, setFilter: setRowFilter, lang: lang === 'en' ? 'en' : 'ja' }, scenes: { table: sceneTable, picked: actuatorPicked } });
     // The end-to-end scenarios' door to the same tools (lib/e2e): a test build only.
     useE2EDoor(facade);
     const assistant = useAssistantBridge({
@@ -1251,6 +1259,7 @@ export default function Home() {
                 filter={rowFilter}
                 hub={actuatorHub}
                 selectedJobId={selectedJob?.id ?? null}
+                onPicked={setActuatorPicked}
             />
         ) : (
             <AwaitingCatalog />
@@ -1342,7 +1351,24 @@ export default function Home() {
         // left to answer. It answers the only one remaining: what IS this
         // module. Same component SERVICE falls back to, because it is the same
         // question and the numbers are about the module, not the tab.
-        actuator: <ActuatorViz profile={catalog} arming={arming} workflows={workflows} lastRun={link.lastRun} />,
+        actuator: (
+            <ActuatorViz
+                profile={catalog}
+                arming={arming}
+                workflows={workflows}
+                lastRun={link.lastRun}
+                scenes={{
+                    table: sceneTable,
+                    picked: actuatorPicked,
+                    rows: shownRows('actuator').map((r) => ({ job: r.job, name: lang === 'en' ? r.name.en : r.name.ja })),
+                    onChoose: (id) => {
+                        const job = catalog?.jobs.find((j) => j.id === id);
+                        if (job) selectJob(job);
+                        showDetail();
+                    },
+                }}
+            />
+        ),
         // A fault chosen in a saved session's list: its six questions, as on DIAGNOSIS (canvas M3).
         memory: sessionsEnabled ? faultShown ? <FaultDetailPanel shown={faultShown} /> : crashShown ? <CrashDetail record={crashShown} /> : <SessionsViz count={sessions.local?.length ?? 0} /> : null,
         startup: probeEnabled ? <StartupViz s={probeSessions} /> : null,

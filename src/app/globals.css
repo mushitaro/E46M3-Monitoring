@@ -24,6 +24,8 @@
    materialising instantly at full opacity — the markup looked right in review
    and looked like a rendering glitch in use. */
 @import "tw-animate-css";
+/* The scenes MULTI draws (canvas V1, V2), generated with their drawings by tools/scenes/gen_scenes.py. */
+@import "../components/scenes/scene.css";
 
 :root {
   --background: #000000;

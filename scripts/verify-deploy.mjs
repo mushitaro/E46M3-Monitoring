@@ -13,7 +13,7 @@
 //  - **セッション無し**（誰でも）: ACW 版はゲートが開いている（GATE_MODE=open、運営者
 //    2026-12-02）。画面と `/_next/static/` のチャンクと `/sw.js` は 200。持ち主だけのもの
 //    （`/ecu-data/`、`/review/`）と `/api/*` は、素直な住所でも変な書き方（`%5c`、`%2f..`、
-//    大文字、連続スラッシュ）でも 401 か 404。中身が返ったら、他の何が合っていても不合格。
+//    大文字、連続スラッシュ、NTFS の別名 `::$INDEX_ALLOCATION`）でも 401 か 404。中身が返ったら、他の何が合っていても不合格。
 //    サインインの入口（`/_gate/start` → m3 の authorize）は残る。ゲート自身の拒否ページ
 //    `/_gate/denied` は 403 で、題が manifest の name（ACW 版の名前）と同じであること。
 //  - **セッション有り**（オーナー）: 中身が正しいこと。build-id がローカルの
@@ -194,6 +194,10 @@ const OWNER_ONLY_PATHS = [
     '/ecu-data/index.json', '/ecu-data/mss54.jobs.json', '/review/names.html',
     '/%65cu-data/index.json', '/ECU-DATA/index.json', '//ecu-data/index.json', '/%5cecu-data/index.json',
     '/x%2f..%2fecu-data%2findex.json', '/./ecu-data/index.json', '/ecu-data%2findex.json',
+    // NTFS's other name for a folder: on Windows, `wrangler pages dev` serves the real file for these
+    // (2026-12-14, SMG2 too). Cloudflare's host is not expected to, but nobody has looked, so it is asked.
+    '/ecu-data%3a%3a$INDEX_ALLOCATION/index.json', '/ecu-data::$INDEX_ALLOCATION/index.json',
+    '/review%3a%3a$INDEX_ALLOCATION/names.html',
 ];
 for (const p of [...OWNER_ONLY_PATHS, '/api/sessions', '/api/diagnostics', '/api/notebook?record=x', '/api/runs?record=x']) {
     const r = await get(p, { cookie: null });

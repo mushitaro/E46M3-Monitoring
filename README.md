@@ -17,7 +17,7 @@ This file is for developers. What the app and the assistant can do on the car is
 - Anyone can use it, free of charge, without signing in.
 <!-- END:readme-open -->
 
-- One limit: reading the car needs the diagnostic dictionary (the data that defines what to ask each module of the car and how to read the answer). It is made from BMW's SGBD (THIRD-PARTY-NOTICES.md §3), so it goes only to those who have bought MOROMI, and to owners of cars TSUNAGI has worked on who already hold the right to use it, when they are signed in. Without a sign-in the app still opens, but the reads that use it (fault and value reads, which is almost every read) are not available; where they would be, it says that signing in adds them. It sends nothing.
+- One limit: reading the car needs BMW-derived diagnostic data (the data that defines what to ask each module of the car and how to read the answer; it is not what is read from your car). It is made from BMW's SGBD (THIRD-PARTY-NOTICES.md §3), so it goes only to those who have bought MOROMI, and to owners of cars TSUNAGI has worked on who already hold the right to use it, when they are signed in. Without a sign-in the app still opens, but the reads that use it (fault and value reads, which is almost every read) are not available; where they would be, it says that signing in adds them. It sends nothing.
 - Runs on: a PC with Chrome or Edge (Web Serial), or Android Chrome (WebUSB). The car's head unit opens it from TSUNAGI///Manifold.
 - Needs: a K+DCAN USB cable on the OBD-II port. PRACTICE answers as a simulated late E46 M3 (SMG II, DSC, navigation), with no car.
 - Signed in or not, the first-run notice (the disclaimer) comes first.

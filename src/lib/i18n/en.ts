@@ -115,7 +115,7 @@ export const en: Localised = {
     disclaimer_preview: {
         open: ACW_COPY.en.open,
         who: ACW_COPY.en.ai(AI_FEATURES),
-        tables: 'To read the car, MONITORING needs the diagnostic dictionary (the data that defines what to ask each module of the car and how to read the answer). The diagnostic dictionary is made from BMW’s material, so it goes only to those who have bought MOROMI, and to owners of cars TSUNAGI has worked on who already hold the right to use it, when they are signed in. Without a sign-in MONITORING still opens, but the diagnostic dictionary is not given, so the reads that use it (fault and value reads, which is almost every read) are not available.',
+        tables: 'To read the car, MONITORING needs the data that defines what to ask each module of the car and how to read the answer. It is made from BMW’s material (hereafter “BMW-derived diagnostic data”; it is not what is read from your car), so it goes only to those who have bought MOROMI, and to owners of cars TSUNAGI has worked on who already hold the right to use it, when they are signed in. Without a sign-in MONITORING still opens, but the BMW-derived diagnostic data is not given, so the reads that use it (fault and value reads, which is almost every read) are not available.',
         lead: 'While you are signed in, so that what you save opens on your other devices, so that faults can be investigated, and so that an investigation you hand over can go ahead, it sends the following to our server.',
         sessionsTitle: 'Sessions you save',
         sessions: 'fault-memory reads, datalogs, the communication log and the ECU identification (including the VIN)',
@@ -766,9 +766,9 @@ export const en: Localised = {
     assistant_unavailable: 'Available once the ACW notice has been confirmed.',
     acw_features: AI_FEATURES,
     assistant_needsSignIn: 'Sign in to connect your AI assistant.',
-    tables_signIn: 'Sign in to use the diagnostic dictionary.',
+    tables_signIn: 'Sign in to use the BMW-derived diagnostic data.',
     tables_why:
-        'Sign in to use the diagnostic dictionary (the data that defines what to ask each module of the car and how to read the answer). It is made from BMW’s material, so it goes only to those who have bought MOROMI, and to owners of cars TSUNAGI has worked on who already hold the right to use it, when they are signed in. Without a sign-in, the reads that use it (fault and value reads, which is almost every read) are not available; nothing is sent then either.',
+        'Sign in to use the BMW-derived diagnostic data (the data that defines what to ask each module of the car and how to read the answer; it is not what is read from your car). It goes only to those who have bought MOROMI, and to owners of cars TSUNAGI has worked on who already hold the right to use it, when they are signed in. Without a sign-in, the reads that use it (fault and value reads, which is almost every read) are not available; nothing is sent then either.',
     assistant_state: {
         off: 'Off',
         connecting: 'Connecting',

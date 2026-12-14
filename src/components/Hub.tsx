@@ -88,7 +88,7 @@ const FACE: Record<HubTone, string> = {
  * This was 72/18, from a measurement of the reference that no longer holds: its
  * cluster was then scaled to fit a 120px band at 0.9, permanently, so the ring
  * everyone looked at was 72. Measured again on 2026-10-28 (Chromium, 1280×800,
- * 683×400 and 375×812, TUNER WORKS 643): its fit-scale reads 1.0 at all three,
+ * 683×400 and 375×812, TUNER ACW 643): its fit-scale reads 1.0 at all three,
  * and the ring is 80×80 with a 20px glyph. So this app was the odd one out,
  * the other way round this time (operator, 2026-10-28).
  *

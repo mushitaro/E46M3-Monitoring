@@ -21,7 +21,7 @@ import { appNow } from '@tsunagi/monitoring-engine';
  * the newest plan. `opened()` is read through a ref, so a call that opens a session and a call that
  * follows it see the same one without waiting for a render.
  *
- * WORKS only (`enabled`), like everything PROBE keeps.
+ * ACW only (`enabled`), like everything PROBE keeps.
  */
 export function useProbeSessions(input: { enabled: boolean; write: (entries: NotebookEntry[]) => Promise<void> }) {
     const { enabled, write } = input;

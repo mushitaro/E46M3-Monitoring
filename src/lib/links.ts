@@ -10,9 +10,10 @@
  * from this page would drop the cable link and whatever has not been saved.
  */
 /**
- * MESH — where the work continues and who carries it. Linked once, from the CREDITS colophon
- * (tsunagi-m-chrome §4). A plain <a>, opened in a new tab; nothing is prefetched, so the app still
- * makes no request of its own.
+ * MESH — where the work continues and who carries it. Linked from the CREDITS colophon
+ * (tsunagi-m-chrome §4), and, in the ACW build, from the line that says what a sign-in adds
+ * (components/AcwSignIn: the tables, the assistant). A plain <a>, opened in a new tab; nothing is
+ * prefetched, so the app still makes no request of its own.
  */
 export const MESH = {
     ja: 'https://m3.tsunagi.app/mesh',
@@ -31,7 +32,7 @@ export const PRIVACY_PREVIEW = {
 } as const;
 
 /**
- * TUNER WORKS, the MAPPING tool's WORKS build, which the assistant can move this tab to on the
+ * TUNER ACW, the MAPPING tool's ACW build, which the assistant can move this tab to on the
  * owner's word (monitoring_open_tuner). The same tab, not a new one: on the head unit both builds
  * open full-screen from the launcher, and its asset statements name both origins, so the move stays
  * full-screen. Kept in step with tsunagi-m3 lib/apps.ts (`previewUrl`).

@@ -25,7 +25,7 @@ import { VERSION_LABEL } from '../lib/version';
  * press landed on. Press, slide up, release: one gesture, no second aim.
  *
  *   - The strip is the header's right-hand group, in its order (tsunagi-m-chrome §1): PRIVACY (the
- *     WORKS build only, as in the header) | GITHUB | CREDITS | RELOAD, then INSTALL, which has no
+ *     ACW build only, as in the header) | GITHUB | CREDITS | RELOAD, then INSTALL, which has no
  *     desk twin because a desk does not install this. No GUIDE, which this app has no destination
  *     for — the family does not keep an empty slot for a link a tool lacks.
  *   - VEHICLE is the module being addressed and what it said its identity was: the header's IDENT
@@ -74,7 +74,7 @@ interface Props {
     /** Faults in the last read, or null if the fault memory has not been read. */
     faults: number | null;
     samples: number;
-    /** The privacy policy's WORKS section, or null on a build that sends nothing (as in the header). */
+    /** The privacy policy's ACW section, or null on a build that sends nothing (as in the header). */
     privacyUrl: string | null;
     onOpenCredits: () => void;
     /** Reloads into the newest build. The caller confirms first when something would be lost. */
@@ -143,7 +143,7 @@ function Readout({ label, value }: { label: string; value: string | null }) {
 
 /**
  * How wide the destination board is, from how many destinations there are: one column each up to
- * four, then four across. Production's five tabs are two rows of four or fewer; the WORKS build's
+ * four, then four across. Production's five tabs are two rows of four or fewer; the ACW build's
  * six likewise.
  */
 const boardColumns = (count: number) => (count <= 4 ? Math.max(count, 1) : count <= 8 ? 4 : 5);

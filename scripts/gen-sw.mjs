@@ -99,10 +99,29 @@ const paths = walk(OUT).sort();
  * Counting files instead of bytes was the other option and it is not close: the ECU catalogue is a
  * handful of files that dwarf the rest, so a file-counted bar would sit still and then jump.
  */
-const assets = paths
+const listed = paths
     .map((path) => ({ url: '/' + relative(OUT, path).split(sep).join('/'), path }))
     .filter(({ url }) => isAsset(url))
     .map(({ url, path }) => ({ url, fetch: fetchUrlOf(url), bytes: statSync(path).size }));
+
+/**
+ * The module tables, for a signed-in owner only (ACW, operator 2026-12-02; functions/_middleware.ts
+ * `OWNER_ONLY`). Everyone else is answered 401 for them, so they cannot be in the all-or-nothing list
+ * the app's own files are: one refusal would stop every visitor's install. They are their own list,
+ * cached after the app's files only when the first of them comes back as itself (sw.template.js).
+ *
+ * The folder is looked for anywhere in the address, as the gate looks for it. `ownOnly` counts what
+ * that rule takes from the app's own files: it must be none, or the gate would refuse a visitor a file
+ * the app needs.
+ */
+const OWNER_DIRS = ['/ecu-data/', '/review/'];
+const ownerOnly = (url) => OWNER_DIRS.some((dir) => url.toLowerCase().includes(dir));
+const assets = listed.filter(({ url }) => !ownerOnly(url));
+const ownerAssets = listed.filter(({ url }) => url.startsWith('/ecu-data/'));
+const ownOnly = listed.filter(({ url }) => ownerOnly(url) && !url.startsWith('/ecu-data/'));
+if (ownOnly.length > 0) {
+    throw new Error(`gen-sw: ${ownOnly.length} of the app's own files have an owner-only folder in their address: ${ownOnly[0].url}`);
+}
 
 if (!assets.some(({ url }) => url === '/index.html')) {
     // Without the document there is no offline app, only a cache. Fail here rather than ship a
@@ -120,6 +139,7 @@ const digest = createHash('sha256');
 for (const path of paths) {
     const url = '/' + relative(OUT, path).split(sep).join('/');
     if (!isAsset(url)) continue;
+    // Both lists: a new data set is a new cache, as before the split.
     digest.update(url);
     digest.update(readFileSync(path));
 }
@@ -128,9 +148,10 @@ const cacheName = `${CACHE_PREFIX}${digest.digest('hex').slice(0, 12)}`;
 const worker = readFileSync(TEMPLATE, 'utf8')
     .replace("'__CACHE_NAME__'", JSON.stringify(cacheName))
     .replace('__DOCUMENTS__', JSON.stringify(documents, null, 4))
+    .replace('__OWNER_ASSETS__', JSON.stringify(ownerAssets, null, 4))
     .replace('__ASSETS__', JSON.stringify(assets, null, 4));
 
-for (const placeholder of ['__CACHE_NAME__', '__ASSETS__', '__DOCUMENTS__']) {
+for (const placeholder of ['__CACHE_NAME__', '__ASSETS__', '__OWNER_ASSETS__', '__DOCUMENTS__']) {
     // A template whose placeholder silently survived produces a worker that throws on load, which
     // presents as "the app has no offline cache" with nothing pointing here.
     if (worker.includes(placeholder)) throw new Error(`gen-sw: ${placeholder} was not substituted`);
@@ -139,8 +160,10 @@ for (const placeholder of ['__CACHE_NAME__', '__ASSETS__', '__DOCUMENTS__']) {
 writeFileSync(join(OUT, 'sw.js'), worker);
 
 const bytes = assets.reduce((sum, { bytes: n }) => sum + n, 0);
+const ownerBytes = ownerAssets.reduce((sum, { bytes: n }) => sum + n, 0);
 
 console.log(
     `gen-sw: ${assets.length} assets (${documents.length} documents), ` +
-    `${(bytes / 1024 / 1024).toFixed(1)} MB, cache ${cacheName}`
+    `${(bytes / 1024 / 1024).toFixed(1)} MB; owner-only ${ownerAssets.length} (${(ownerBytes / 1024 / 1024).toFixed(1)} MB); ` +
+    `app files under an owner-only folder ${ownOnly.length}; cache ${cacheName}`
 );

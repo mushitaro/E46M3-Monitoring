@@ -110,7 +110,7 @@ export interface Localised {
      * (2026-09-24): `recordsWhen` says a record goes when a job fails, which is the only time this app
      * sends one, and `alsoSent` names the app version alone, because nothing here keeps the browser
      * type. `lead` also names the build as the operator renamed it for its users (2026-09-25): this
-     * WORKS build / このワークス版, where m3 said preview. What it lists must stay what lib/sync/
+     * ACW build / この ACW 版, where m3 said preview. What it lists must stay what lib/sync/
      * sends, and what m3's privacy policy (#preview) says of this app.
      *
      * `reads` and `investigations` were added with v2 of the notice (2026-10-28), when the build
@@ -119,6 +119,12 @@ export interface Localised {
      * `deleteBody` grew to match.
      */
     disclaimer_preview: {
+        /** ACW (operator 2026-12-02): who may use it, and that nothing is sent without a sign-in (lib/acwCopy). */
+        open: string;
+        /** Who uses the AI features (lib/acwCopy `ai`, with `acw_features`). */
+        who: string;
+        /** The module tables go to signed-in owners only (m3 ledger §3a decision 18). */
+        tables: string;
         lead: string;
         sessionsTitle: string;
         sessions: string;
@@ -308,7 +314,7 @@ export interface Localised {
     faults_notEstablished: string;
     /** The hub's notice on DATALOG for a module whose live-block layout this app does not have. */
     datalog_noDecoder: string;
-    /** PROBE (chrome.ts) runs the plan of an investigation the owner handed over (lib/probe). WORKS only. */
+    /** PROBE (chrome.ts) runs the plan of an investigation the owner handed over (lib/probe). ACW only. */
     probe_title: string;
     /** The hub's notice while a plan runs: version, one-shot steps settled of all, samples kept. */
     probe_line: (v: number, settled: number, total: number, samples: number) => string;
@@ -326,9 +332,9 @@ export interface Localised {
     sessions_current_info: string;
     /** What a press of SAVE / SYNC would do, or why it cannot — `title`, beside the one-word label. */
     save_title: Record<'nothing' | 'ready' | 'busy' | 'saved', string>;
-    sync_title: Record<'signedOut' | 'unreachable' | 'offline' | 'busy' | 'clean', string> & { ready: (n: number) => string };
+    sync_title: Record<'signedOut' | 'needsSignIn' | 'unreachable' | 'offline' | 'busy' | 'clean', string> & { ready: (n: number) => string };
     /**
-     * ASSISTANT (chrome.ts) — the owner's assistant reaching this tab through TSUNAGI///Matrix. WORKS
+     * ASSISTANT (chrome.ts) — the owner's assistant reaching this tab through TSUNAGI///Matrix. ACW
      * only. What turning it on sends, by where, to whom, and what it can and cannot do: the notice
      * shown before it turns on, item by item rather than as one paragraph (tsunagi-m-ux §17). Each
      * item says what m3's privacy policy (#preview, アシスタント連携) says of MONITORING, shorter.
@@ -340,8 +346,16 @@ export interface Localised {
         off: string;
     };
     assistant_turnOff: string;
-    /** When the switch cannot be used yet: the WORKS notice is not confirmed, or this is not the WORKS build. */
+    /** When the switch cannot be used yet: the ACW notice is not confirmed, or this is not the ACW build. */
     assistant_unavailable: string;
+    /** This app's AI features, for the family's ACW sentences (lib/acwCopy). */
+    acw_features: string;
+    /** ASSISTANT and the header's AI, for an ACW visitor (nobody signed in on this device). */
+    assistant_needsSignIn: string;
+    /** The notice line, when the module tables are not this page's (lib/ecuDataAccess). */
+    tables_signIn: string;
+    /** In the panes, the same at more length: why, and that nothing is sent. */
+    tables_why: string;
     assistant_state: Record<'off' | 'connecting' | 'live' | 'retrying' | 'held' | 'offline' | 'stopped', string>;
     /** The header's AI switch: what a press does, for its title. */
     ai_pressToTurnOn: string;
@@ -354,7 +368,7 @@ export interface Localised {
     assistant_catalogOk: string;
     assistant_catalogRefused: (reason: string) => string;
     assistant_device: string;
-    /** WHILE MOVING (chrome.ts) — the owner allows a read while the car moves (lib/ledger `grantMovingOk`). WORKS only. */
+    /** WHILE MOVING (chrome.ts) — the owner allows a read while the car moves (lib/ledger `grantMovingOk`). ACW only. */
     movingOk_info: string;
     movingOk_none: string;
     movingOk_answered: (n: number) => string;
@@ -423,7 +437,7 @@ export interface Localised {
     reload_stopRecordingFirst: string;
     reload_title: string;
     reload_running: string;
-    /** The header's sign-in notice (lib/signInLapse), WORKS only. Short enough to stand in the header
+    /** The header's sign-in notice (lib/signInLapse), ACW only. Short enough to stand in the header
      *  at the head unit's 683px; the `_title` forms are the long ones, for a mouse. */
     signIn_lapsed: string;
     signIn_lapsed_title: string;

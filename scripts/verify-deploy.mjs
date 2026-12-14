@@ -10,14 +10,14 @@
 //  配信先は e46m3-monitoring-preview の一つだけで、その前にはオーナーのゲート
 //  （functions/_middleware.ts）が居る。なので検査は二つの立場から行う:
 //
-//  - **セッション無し**（誰でも）: ゲートが閉じていること。画面遷移は m3 の
-//    authorize へ 302、`/sw.js`・`/ecu-data/`・`/api/*`・`/_next/static/` の実在する
-//    チャンクと実在しないパスは 401。例外は manifest とそれが指すアイコンだけで、
-//    これは 200（ブラウザはインストール時に Cookie なしで取りに来る）。ここが開いて
-//    いたら、他の何が合っていても不合格。ゲート自身の拒否ページ `/_gate/denied` は
-//    403 で、題が manifest の name（ワークス版の名前）と同じであること。
+//  - **セッション無し**（誰でも）: ACW 版はゲートが開いている（GATE_MODE=open、運営者
+//    2026-12-02）。画面と `/_next/static/` のチャンクと `/sw.js` は 200。持ち主だけのもの
+//    （`/ecu-data/`、`/review/`）と `/api/*` は、素直な住所でも変な書き方（`%5c`、`%2f..`、
+//    大文字、連続スラッシュ）でも 401 か 404。中身が返ったら、他の何が合っていても不合格。
+//    サインインの入口（`/_gate/start` → m3 の authorize）は残る。ゲート自身の拒否ページ
+//    `/_gate/denied` は 403 で、題が manifest の name（ACW 版の名前）と同じであること。
 //  - **セッション有り**（オーナー）: 中身が正しいこと。build-id がローカルの
-//    ビルドと一致し、app-variant=preview、app-label=WORKS、manifest の名前と dev アイコン、
+//    ビルドと一致し、app-variant=preview、app-label=ACW、manifest の名前と dev アイコン、
 //    専用の maskable、51 モジュール、SYNC の一覧が 200 で配列を返すこと。
 //    そしてデプロイのハッシュのホスト（`<hash>.e46m3-monitoring-preview.pages.dev`）は、
 //    セッションを持っていても 404 で、Cookie を一つも置かないこと。
@@ -177,43 +177,47 @@ if (cfReady) {
     unverified.push('Fail closed（CF_API_TOKEN と CF_ACCOUNT_ID が無い）');
 }
 
-// ---- without a session: the gate is shut --------------------------------------------------
-// By way of /_gate/start, whose page reads the device's clock before anything is set (the gate's
-// header, 2026-10-29); /_gate/start with a right clock is the hop to m3 authorize.
+// ---- without a session: the app opens, and what is not ours to hand out does not ----------
+// The ACW build is open to everyone (GATE_MODE=open, operator 2026-12-02): the page and its code are
+// 200 without a session. The module tables (/ecu-data/), the names page (/review/) and the API are
+// not: 401, whether the address is plain or spelled the way an asset server forgives
+// (functions/_middleware.ts `isOwnerOnly`; BOOT measured the spelled ones reaching the file, C2).
 const anonHome = await get('/', { cookie: null, navigate: true });
-check('no session: GET / is 302 to /_gate/start',
-    anonHome.status === 302 && /^\/_gate\/start\?return=/.test(anonHome.location),
-    `${anonHome.status} ${anonHome.location.split('?')[0]}`);
+check('no session: GET / is 200 (the gate is open)', anonHome.status === 200, `${anonHome.status}${anonHome.location ? ` → ${anonHome.location.split('?')[0]}` : ''}`);
 const anonStart = await get(`/_gate/start?return=%2F&t=${Date.now()}`, { cookie: null, navigate: true });
-check('no session: /_gate/start with the clock right is 302 to m3 authorize',
+check('no session: /_gate/start with the clock right is 302 to m3 authorize (signing in still works)',
     anonStart.status === 302 && /^https:\/\/m3\.tsunagi\.app\/api\/access\/authorize\?/.test(anonStart.location),
     `${anonStart.status} ${anonStart.location.split('?')[0]}`);
-for (const p of ['/sw.js', '/ecu-data/index.json', '/api/sessions', '/index.html']) {
+const anonStatus = await get(`/_gate/status?t=${Date.now()}`, { cookie: null, keepBody: true });
+check('no session: /_gate/status says expired', anonStatus.status === 200 && /"state":"expired"/.test(anonStatus.text), `${anonStatus.status} ${anonStatus.text.slice(0, 40)}`);
+const OWNER_ONLY_PATHS = [
+    '/ecu-data/index.json', '/ecu-data/mss54.jobs.json', '/review/names.html',
+    '/%65cu-data/index.json', '/ECU-DATA/index.json', '//ecu-data/index.json', '/%5cecu-data/index.json',
+    '/x%2f..%2fecu-data%2findex.json', '/./ecu-data/index.json', '/ecu-data%2findex.json',
+];
+for (const p of [...OWNER_ONLY_PATHS, '/api/sessions', '/api/diagnostics', '/api/notebook?record=x', '/api/runs?record=x']) {
     const r = await get(p, { cookie: null });
-    // /index.html included: Pages would 308 it to / — but only once the gate has let it through.
-    check(`no session: ${p} is 401`, r.status === 401, String(r.status));
+    // 401 from the guard, or 404 where the host itself has no such file: never the file.
+    check(`no session: ${p} is 401 or 404`, r.status === 401 || r.status === 404, String(r.status));
 }
+const anonSw = await get('/sw.js', { cookie: null });
+check('no session: /sw.js is 200', anonSw.status === 200, String(anonSw.status));
 
-// The code itself. A real chunk, named by the served document when a session can read it — and
-// otherwise by the local build, which is the one about to be compared — and a path that exists
-// nowhere: both 401, because the gate answers before the assets are consulted at all.
+// The code itself: a real chunk is 200 to anyone now. A path that exists nowhere is not the app.
 const home = sessionCookie ? await get('/', { navigate: true }) : null;
-const chunkSource = home?.status === 200
-    ? { from: 'served HTML', html: home.text }
+const chunkSource = anonHome.status === 200
+    ? { from: 'served HTML', html: anonHome.text }
     : existsSync(path.join(ROOT, 'out', 'index.html'))
         ? { from: 'local out/index.html', html: readFileSync(path.join(ROOT, 'out', 'index.html'), 'utf8') }
         : null;
 const chunk = (chunkSource?.html.match(/\/_next\/static\/[^"'\s<>?]+\.js/) || [])[0];
 if (chunk) {
     const r = await get(chunk, { cookie: null });
-    check('no session: a real /_next/static chunk is 401', r.status === 401, `${r.status} ${chunk} (from ${chunkSource.from})`);
+    check('no session: a real /_next/static chunk is 200', r.status === 200, `${r.status} ${chunk} (from ${chunkSource.from})`);
 } else {
-    check('no session: a real /_next/static chunk is 401', false,
+    check('no session: a real /_next/static chunk is 200', false,
         chunkSource ? `no /_next/static/*.js in the ${chunkSource.from}` : 'no served HTML and no out/index.html to take a chunk from');
 }
-const noChunk = `/_next/static/chunks/verify-deploy-${process.pid}-does-not-exist.js`;
-const anonMissing = await get(noChunk, { cookie: null });
-check('no session: a nonexistent /_next/static path is 401', anonMissing.status === 401, `${anonMissing.status} ${noChunk}`);
 const anonManifest = await get('/manifest.webmanifest', { cookie: null });
 check('no session: manifest is 200', anonManifest.status === 200, String(anonManifest.status));
 let manifest = null;
@@ -231,10 +235,10 @@ for (const icon of icons) {
 
 // The home-screen label, asserted as a VALUE and not merely as present. A rename is a deliberate
 // act and should have to edit these lines, because in a PWA the label is what someone taps. The
-// build is called WORKS for its users (operator, 2026-09-25); its app-variant is still `preview`.
-const EXPECT_NAME = 'E46M3 /// MONITORING — WORKS';
-const EXPECT_SHORT_NAME = 'W E46M3 MON';
-const EXPECT_LABEL = 'WORKS';
+// build is called ACW for its users (operator, 2026-12-02; ACW before); its app-variant is still `preview`.
+const EXPECT_NAME = 'E46M3 /// MONITORING — ACW';
+const EXPECT_SHORT_NAME = 'A E46M3 MON';
+const EXPECT_LABEL = 'ACW';
 check(`manifest name is ${EXPECT_NAME}`, manifest?.name === EXPECT_NAME, manifest?.name ?? '(unreadable)');
 check(`manifest short_name is ${EXPECT_SHORT_NAME}`, manifest?.short_name === EXPECT_SHORT_NAME, manifest?.short_name ?? '(unreadable)');
 // The gate's refusal is the one page of this app that someone without access ever sees, and it is

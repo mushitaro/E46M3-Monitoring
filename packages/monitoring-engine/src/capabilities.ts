@@ -12,7 +12,7 @@
  *   - refusal: the one shape of every "not started" ({started: false, reason, stop, next}).
  *
  * No tool names of any one app live here: the app passes its own (the stop tool, the argument that
- * carries the person's words, the tools that reach each nature), so WORKS says monitoring_* and SUITE
+ * carries the person's words, the tools that reach each nature), so ACW says monitoring_* and SUITE
  * says maintenance_*. The words are the policy's and the stops' own, in English and Japanese, as
  * stopReasons.ts already has them; each screen and each assistant answer picks one.
  */
@@ -39,7 +39,7 @@ export interface ModuleCapability {
      *     module gets only the common IDENT. (Named for the profile, not the M3, so the vehicle-profile
      *     layer of docs/ENGINE.md can take it over without a change for the apps that read it.)
      *   - `owner`: several modules share the address and no rule tells them apart: the owner says which
-     *     (WORKS: monitoring_variant) before anything that drives goes there;
+     *     (ACW: monitoring_variant) before anything that drives goes there;
      *   - `ident-only`: its rule is not available: only the common IDENT is sent.
      */
     chosenBy: 'ident' | 'profile-default' | 'owner' | 'ident-only';
@@ -81,9 +81,9 @@ export interface Said {
 
 /** The app's own names the rules speak of. */
 export interface RuleNames {
-    /** The tool anyone uses to stop what is on (WORKS: monitoring_stop_outputs). */
+    /** The tool anyone uses to stop what is on (ACW: monitoring_stop_outputs). */
     stopTool: string;
-    /** The argument that carries the person's words (WORKS: owner_said). */
+    /** The argument that carries the person's words (ACW: owner_said). */
     wordsArg: string;
 }
 

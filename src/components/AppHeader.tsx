@@ -11,7 +11,7 @@ import { useBuildLabel, useBuildVariant } from '@/lib/build-variant';
 import { useLang } from '@/lib/i18n';
 import { PRIVACY_PREVIEW, REPOSITORY } from '@/lib/links';
 import { settingsDoorUrl, useSettingsDoor } from '@/lib/launcherDoors';
-import type { SignIn } from '@/lib/signInLapse';
+import { signInLapsed, type SignIn } from '@/lib/signInState';
 import type { LinkState, LinkMode } from '@/hooks/useDs2Link';
 
 /**
@@ -29,7 +29,7 @@ import type { LinkState, LinkMode } from '@/hooks/useDs2Link';
  *
  *   [ status-dot · TITLE /// ROLE · build-badge · AI · version | identity-readouts ] ⟷ [ icons ]
  *
- * The build badge says which build this URL serves — WORKS on the owner build,
+ * The build badge says which build this URL serves — ACW on the owner build,
  * nothing at all on production — and only says it: a tinted span, never a
  * control (tsunagi-m-chrome §2). Its word is `app-label`, not the variant, so
  * what the build is called can change without moving a feature gate. Right of
@@ -45,7 +45,7 @@ import type { LinkState, LinkMode } from '@/hooks/useDs2Link';
  *
  * The header had no phone layout, and on one it drew itself on top of itself:
  * the links do not shrink, so at 360x780 they were painted across the wordmark
- * and the badge — elementFromPoint at WORKS returned CREDITS and JA, 0 of 7
+ * and the badge — elementFromPoint at ACW returned CREDITS and JA, 0 of 7
  * points on the badge itself, and still 0 of 7 at 412px. The content box is
  * 312px there, and the row wanted 605 with IDENT and LEN already squeezed to
  * nothing.
@@ -71,7 +71,7 @@ import type { LinkState, LinkMode } from '@/hooks/useDs2Link';
  * whatever the worker has already fetched, which is the browser's own reload
  * with the waiting worker let in.
  *
- * The WORKS build draws one thing at every width instead, in that corner: the
+ * The ACW build draws one thing at every width instead, in that corner: the
  * notice that its sign-in has lapsed (SignInNotice, below).
  *
  * There is no language switch, at any width. The language is the browser's
@@ -102,7 +102,7 @@ export function AppHeader({
     /** Reloads into the newest build. The shell confirms first when something would be lost. */
     onReload: () => void;
     reloading: boolean;
-    /** A newer build is downloaded and waiting (WORKS). UPDATE is drawn at every width while it is. */
+    /** A newer build is downloaded and waiting (ACW). UPDATE is drawn at every width while it is. */
     updateWaiting?: boolean;
     /** The assistant bridge, on a build that has one; its AI switch sits right of the badge. */
     assistant?: AssistantBridge | null;
@@ -179,7 +179,7 @@ export function AppHeader({
                 </div>
             </div>
 
-            {signIn !== 'ok' && <SignInNotice signIn={signIn} onReauth={onReauth} />}
+            {signInLapsed(signIn) && <SignInNotice signIn={signIn} onReauth={onReauth} />}
 
             {/* A newer build waits: UPDATE at every width (owner, 2026-11-13: the head unit, 683px, never
                 showed RELOAD, and stayed on an old build). The build is also taken by itself once the
@@ -226,7 +226,7 @@ export function AppHeader({
 }
 
 /**
- * The sign-in has lapsed (lib/signInLapse). WORKS only: production never asks, so never hears.
+ * The sign-in has lapsed (lib/signInLapse). ACW only: production never asks, so never hears.
  *
  * At every width, unlike the icons beside it. The service worker hides the gate's sign-in page, so
  * this is the one place the owner learns that no new build can arrive; a menu nobody opens is where
@@ -241,7 +241,7 @@ export function AppHeader({
  * comes and goes. With the clock out there is nothing to press: the next check finds the clock right
  * and decides again.
  */
-function SignInNotice({ signIn, onReauth }: { signIn: Exclude<SignIn, 'ok'>; onReauth: (() => void) | null }) {
+function SignInNotice({ signIn, onReauth }: { signIn: 'lapsed' | 'clock'; onReauth: (() => void) | null }) {
     const { t } = useLang();
     const clock = signIn === 'clock';
     const signedOut = `${LABEL} text-amber-400 min-[600px]:hidden`;

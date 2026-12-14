@@ -158,11 +158,15 @@ describe('retired claims do not come back', () => {
 
     // M5 (ASSISTANT-LAYERS.md 5.2): README and docs are for development. An assistant that reads one
     // (from GitHub, or pasted) is told at the top where what it can do is answered.
+    // The READMEs have TSUNAGI///M's shape (tsunagi-m scripts/readme.mjs, 2026-12-14): their first lines are the
+    // product name and generated parts, so they say it in their opening paragraph, before the first section.
     it('every README and doc says at its top that it is for developers and points at the capabilities', () => {
-        const files = ['README.md', ...readdirSync(path.join(ROOT, 'docs')).filter((f) => f.endsWith('.md') && f !== 'CAPABILITIES.md').map((f) => `docs/${f}`)];
-        const missing = files.filter((f) => {
-            const head = readFileSync(path.join(ROOT, f), 'utf-8').split('\n').slice(0, 6).join('\n');
-            return !(/開発者向けの文書。/.test(head) && /monitoring_capabilities/.test(head) && /CAPABILITIES\.md/.test(head));
+        const docs = readdirSync(path.join(ROOT, 'docs')).filter((f) => f.endsWith('.md') && f !== 'CAPABILITIES.md').map((f) => `docs/${f}`);
+        const missing = [...docs, 'README.md', 'README.ja.md'].filter((f) => {
+            const text = readFileSync(path.join(ROOT, f), 'utf-8');
+            const head = f.startsWith('README') ? text.split(/^## /m)[0] : text.split('\n').slice(0, 6).join('\n');
+            const says = f === 'README.md' ? /for developers/.test(head) : /開発者向けの文書/.test(head);
+            return !(says && /monitoring_capabilities/.test(head) && /CAPABILITIES\.md/.test(head));
         });
         expect(missing).toEqual([]);
     });

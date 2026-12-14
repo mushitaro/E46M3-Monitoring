@@ -4,7 +4,7 @@ const VERSION = JSON.parse(readFileSync(new URL('../../package.json', import.met
 
 /**
  * 運営者 2026-11-29：「アプリを更新しましたが、新版が配信されているように見えません。アプリのバージョンはいつまで 0.1.0 なのですか？」
- * 「バージョンの出し方や上げ方、記述はTUNERとあわせて」と、名前の確認ページ（J5）を「ワークス版の中に置く」。
+ * 「バージョンの出し方や上げ方、記述はTUNERとあわせて」と、名前の確認ページ（J5）を「ACW 版の中に置く」。
  *
  * 版は TUNER と同じく、配信のたびに上げる semver を「V0.2.0 β」の形で見出しに出す（package.json と同じ数）。
  * 確認ページは public/review/names.html（データ repo の labels/review.html、配信のときに置く）で、

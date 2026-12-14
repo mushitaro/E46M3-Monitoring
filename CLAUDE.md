@@ -156,7 +156,7 @@ npm run build:e2e && npm run e2e          # デモテスト（下）
 **デモテスト**（`tools/e2e/run.mjs`、`scenarios/e2e/*.mjs`）は、本物のアプリを PRACTICE の模擬実車
 （`packages/monitoring-engine/src/practiceCar.ts`：後期 E46 M3 SMG II、DSC、ナビ。故障と車速をシナリオが変える）で動かし、
 アシスタントの道具（`src/lib/e2e.ts` の口、テスト用のビルドだけが持つ）で操作して、各段階の想定する反応を
-確かめる。報告は `e2e-report/`。WORKS 版への配信の前に毎回回り、一つでも落ちたら配信しない。
+確かめる。報告は `e2e-report/`。ACW 版への配信の前に毎回回り、一つでも落ちたら配信しない。
 画面や道具を変えたら、シナリオを足すか直す。
 
 **設計と比べる検査**（`npm run e2e:design`、`scenarios/design/d*.mjs`、運営者 2026-11-30）は、運営者が OK した画面の
@@ -174,9 +174,13 @@ npm run build:e2e && npm run e2e          # デモテスト（下）
 
 ## デプロイ
 
-Cloudflare Pages の `e46m3-monitoring-preview`（ワークス版）ひとつだけ。全パスが m3 の
-オーナーのゲート（`functions/_middleware.ts`、`owner_preview`）の内側にある（`ecu-data/` は
-BMW SGBD 由来＋逆コンパイル由来で、`THIRD-PARTY-NOTICES.md` §3 が配信を閉じた内側と定めている）。
+Cloudflare Pages の `e46m3-monitoring-preview`（ACW 版）ひとつだけ。ゲート（`functions/_middleware.ts`、m3 の
+`tools/owner-gate` の複写）は `GATE_MODE=open`（`wrangler.jsonc`、運営者 2026-12-02）で、アプリは誰にでも開く。
+`ecu-data/`（BMW SGBD 由来＋逆コンパイル由来。`THIRD-PARTY-NOTICES.md` §3）・`review/`・`/api/*` は、m3 が
+`owner_preview` を確かめたオーナーだけに渡し、ほかは 401（`_middleware.ts` の `OWNER_ONLY`）。サインインしていない人には
+何も送らない：送る道は `src/lib/sync/ownerApi.ts` 一つで、表を読む前は `src/lib/ecuDataAccess.ts` がゲートに問う。
+Service Worker は表を、最初の一つが本物のときだけ入れる（`scripts/sw.template.js`）。`scenarios/e2e/37-acw-visitor.mjs` が
+サインインしていない人の画面と、表と API への問い合わせが 0 なことを見る。
 Access の内側にあった旧本番 `e46m3-monitoring` と staging の `e46m3-diagnosis` は 2026-10-02 に
 削除した。GitHub Pages は採らない。`npm run deploy`。デプロイ後はビルドログではなく**配信物**を確認する。
 

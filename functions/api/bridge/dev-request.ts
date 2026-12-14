@@ -7,7 +7,7 @@ import { standingMandates } from '../../../src/lib/investigation/share';
 
 /**
  * POST /api/bridge/dev-request — the operator's words for the development desk, from the relay
- * (TSUNAGI///Matrix `monitoring_dev_request`), when MONITORING WORKS is not open to carry them.
+ * (TSUNAGI///Matrix `monitoring_dev_request`), when MONITORING ACW is not open to carry them.
  *
  * Not behind the owner gate's cookie (functions/_middleware.ts lets /api/bridge/dev-* through): the
  * relay's own ticket says who is asking (functions/_lib/devTicket.ts), and only the accounts in

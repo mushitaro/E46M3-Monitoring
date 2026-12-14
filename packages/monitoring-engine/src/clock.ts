@@ -19,7 +19,7 @@
 const STEP_MS = 60_000;
 
 /**
- * No time before this can be true: the WORKS build did not exist. A time earlier than it was made
+ * No time before this can be true: the ACW build did not exist. A time earlier than it was made
  * by a clock that had not been set (the head unit's 2006 boot, its 2007 GPS rollover).
  */
 export const PLAUSIBLE_FROM = Date.UTC(2026, 0, 1);

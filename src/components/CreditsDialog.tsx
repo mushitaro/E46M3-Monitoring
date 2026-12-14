@@ -38,8 +38,8 @@ import { readSupporters } from '../lib/supporters';
  * ## The colophon
  *
  * Last and dim, as in TUNER: where the work continues (MESH, linked from here
- * and nowhere else) and the people who carry it — those who bought MILE for
- * this tool on MESH and agreed to be named, most MILE first, names only. The
+ * and nowhere else) and the people who carry it — those who bought MOROMI on
+ * MESH for this tool and agreed to be named, most MOROMI first, names only. The
  * list is written into the page at build time (scripts/inject-supporters.mjs),
  * so reading it is no request: the CSP's connect-src 'self' and the promise that
  * production sends nothing both stay true. A dev server has no list and shows

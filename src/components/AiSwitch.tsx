@@ -10,7 +10,7 @@ import type { BridgeState } from '@/lib/bridge/bridgeClient';
 import { useLang } from '@/lib/i18n';
 
 /**
- * AI — the one switch for the owner's assistant, right of the WORKS badge in the header, the same
+ * AI — the one switch for the owner's assistant, right of the ACW badge in the header, the same
  * place in every M tool (tsunagi-m-chrome §2, operator 2026-10-28). There is no other: SESSION SYNC
  * shows the device's name and the state, and says where the switch is.
  *
@@ -47,7 +47,7 @@ export function AiSwitch({ assistant: a }: { assistant: AssistantBridge }) {
     const { t } = useLang();
     const [asking, setAsking] = useState(false);
     const state: BridgeState = a.status.state;
-    const hint = !a.allowed ? t.assistant_unavailable : a.on ? t.ai_pressToTurnOff : t.ai_pressToTurnOn;
+    const hint = a.needs === 'signIn' ? t.assistant_needsSignIn : !a.allowed ? t.assistant_unavailable : a.on ? t.ai_pressToTurnOff : t.ai_pressToTurnOn;
     const title = `${t.assistant}: ${a.allowed ? t.assistant_state[state] : t.assistant_state.off}. ${hint}`;
     const c = t.assistant_consent;
     return (

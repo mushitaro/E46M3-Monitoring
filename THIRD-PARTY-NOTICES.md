@@ -25,7 +25,7 @@ framer-motion, carried over from the predecessor. None of them is a dependency o
 this app, so none of them is shipped.
 
 Development-only packages (eslint, typescript, vitest, wrangler and their
-transitive dependencies) never reach a user and are not listed. The WORKS build's
+transitive dependencies) never reach a user and are not listed. The ACW build's
 Pages Functions (`functions/`) are this repository's own code; the owner gate in
 `functions/_owner-gate/` is copied from tsunagi-m3 (MIT, same author).
 
@@ -33,25 +33,25 @@ The app makes **no network calls to any third party at runtime**. The production
 build talks to the vehicle over Web Serial / WebUSB and to nothing else — not even
 to its own origin, beyond loading itself.
 
-**The WORKS build is the one exception, and it is deliberate.** (WORKS is what the
+**The ACW build is the one exception, and it is deliberate.** (ACW is what the
 owner-gated build is called for its users, by the operator's decision of 2026-09-25;
 its variant, host and identifiers still say `preview`.) The operator decided on
-2026-09-23 that owners holding `owner_preview` on m3 (MILE purchasers and the owners
-whose cars were worked on) get per-owner SYNC in the WORKS build: saved sessions
+2026-09-23 that owners holding `owner_preview` on m3 (MOROMI purchasers and the owners
+whose cars were worked on) get per-owner SYNC in the ACW build: saved sessions
 they choose to send, and error records the app sends by itself when an operation
-fails. It overrides, for the WORKS build only, the hashed and opt-in design in
+fails. It overrides, for the ACW build only, the hashed and opt-in design in
 `docs/PLAN.md` §8-1, which records what is sent and why. The requests go only to
-`/api/*` on the WORKS build's own origin, behind the owner gate, and are stored per
-owner in Cloudflare D1. What is sent, and why, is shown in the WORKS build's own
+`/api/*` on the ACW build's own origin, behind the owner gate, and are stored per
+owner in Cloudflare D1. What is sent, and why, is shown in the ACW build's own
 first-run dialog before anything is sent, and nothing is sent until it has been
 acknowledged (`src/lib/previewNotice.ts`). m3's privacy policy
 (<https://m3.tsunagi.app/privacy-policy#preview>) says the same at length, including
-for how long it is kept, and the WORKS build links it from that dialog and from its
+for how long it is kept, and the ACW build links it from that dialog and from its
 header. `src/lib/features.ts` keeps all of it (`sessionSync`, `preview-only`) out of
 the production build, and its test pins that.
 
 Since 2026-10-28 (v2 of that notice, which every owner is asked to acknowledge
-again), the WORKS build also sends, by itself and to the same `/api/*`: read
+again), the ACW build also sends, by itself and to the same `/api/*`: read
 records — each kind of read it sent to the car and what came back, at most once a
 minute (`src/lib/sync/readRecords.ts`) — and, for an investigation the owner handed
 over and only while it is handed over, its CO-WORK record and PROBE runs
@@ -59,7 +59,7 @@ over and only while it is handed over, its CO-WORK record and PROBE runs
 latter through its own Worker (`workers/desk/`), which serves only what a standing
 mandate covers and gives out neither the owner's account nor the VIN.
 
-The WORKS build has one more, off until the owner switches it on, on each device:
+The ACW build has one more, off until the owner switches it on, on each device:
 ASSISTANT (2026-10-27). The tab then holds a WebSocket to `/api/bridge/socket` on its
 own origin, which passes it through to the TSUNAGI///Matrix relay (the operator's own
 Cloudflare Worker, `matrix-mcp.tsunagi.app`), so that the AI assistant the owner
@@ -169,25 +169,30 @@ arrangement is stated here as it actually is rather than as a plan.
 - The **repository is public and carries code only**. `public/ecu-data/`,
   `tools/terms/` and the SGBD dumps are not committed and are **not in the published
   history** — they were removed from every commit, not merely gitignored. What a
-  clone gets, and what it cannot do without them, is in `README.md`.
+  clone gets, and what it cannot do without them, is in `README.md` and `docs/OVERVIEW.md`.
 - The **deployment is not code-only**. Cloudflare Pages is deployed from the
-  maintainer's machine, so the uploaded `out/` contains the generated tables and
-  anyone with the URL can fetch them. This is a deliberate, accepted trade-off: it is
-  what lets the app be usable by someone who does not own an EDIABAS installation.
-  **The exposure is therefore the deployment, not the repository.**
-- **The one deployment made from this repository now is the WORKS build**,
-  `e46m3-monitoring-preview.pages.dev`, and every path on it — the tables included —
-  is behind the owner gate (`functions/_middleware.ts`): only an account m3 says holds
-  `owner_preview` gets past it, and a deployment hash or branch alias answers 404. The
-  manifest and its icons are the only files it serves without a session, because a
-  browser fetches those without cookies when it installs the app. `npm run deploy`
-  refuses to ship without the gate.
+  maintainer's machine, so the uploaded `out/` contains the generated tables. They are
+  served only to a signed-in owner (next bullet). This is a deliberate, accepted
+  trade-off: it is what lets the app be usable by an owner who does not own an EDIABAS
+  installation. **The exposure is therefore the deployment, not the repository.**
+- **The one deployment made from this repository now is the ACW build**,
+  `e46m3-monitoring-preview.pages.dev`. Since 0.7.0 (operator 2026-12-02, m3 ledger §3a
+  decision 18) the app itself is open to everyone — the owner gate
+  (`functions/_middleware.ts`) runs with `GATE_MODE=open` — but the BMW-derived data is
+  not: `/ecu-data/` and `/review/` (the name tables' review pages), and the API, are
+  served only to an account m3 says holds `owner_preview`, and answer 401 to anyone else,
+  however the path is spelled (escaped bytes, backslashes, doubled slashes, case;
+  `OWNER_ONLY` in the middleware, `src/lib/sync/ownerOnly.test.ts`). The page does not ask
+  for the tables when the gate says nobody is signed in (`src/lib/ecuDataAccess.ts`),
+  and the Service Worker caches them only when the first one comes back genuine
+  (`scripts/sw.template.js`). A deployment hash or branch alias still answers 404.
+  `npm run deploy` refuses to ship without the gate.
 - **The deployments that used to sit outside the gate are gone.** The old production
   project `e46m3-monitoring.pages.dev` was behind Cloudflare Access with
   `ALLOW include: everyone` (a one-time PIN to any email address), and the staging
   project `e46m3-diagnosis.pages.dev` had no Access application at all. Both are
   deleted (production on 2026-10-02), so the tables are served only from
-  `e46m3-monitoring-preview.pages.dev`, behind the owner gate above.
+  `e46m3-monitoring-preview.pages.dev`, to signed-in owners, as above.
 - `X-Robots-Tag: noindex` and `robots.txt` are also set, but those only **ask** search
   engines. They are not access control and are not counted as mitigation here.
 - The end state the second bullet still falls short of is for each user to generate
@@ -206,7 +211,7 @@ are never committed, and each has a reason that is not tidiness:
 | the karter16 tool, its source or binary | its licence is the author's, not this project's to extend (§3.2) |
 | `recordings/`, `*.trc` | real-car sessions: the vehicle's identifiers and its fault history. Privacy, not licensing |
 | ECU/EEPROM dumps, calibrations, third-party XDFs | not ours, and a dump identifies a car |
-| `.dev.vars`, `.env*`, tokens, `.wrangler/` | secrets and local database state for the WORKS build's functions |
+| `.dev.vars`, `.env*`, tokens, `.wrangler/` | secrets and local database state for the ACW build's functions |
 
 `.gitignore` keeps them out of `git add`. `scripts/check-public-tree.mjs` refuses
 them by what they are — the extensions `.bin .0da .0pa .prg .xdf .sqlite`, the
@@ -242,7 +247,7 @@ Re-evaluate if any of these becomes true: the app gains a server or middleware,
 `images.unoptimized` is removed, or a stable Next.js release lands above the
 advisory range.
 
-The WORKS build's Pages Functions (`functions/`) do not change this: they are Cloudflare
+The ACW build's Pages Functions (`functions/`) do not change this: they are Cloudflare
 Pages middleware and handlers written against the Workers runtime, not Next.js
 Middleware or a Next.js server, and the export is still static. Next's advisories
 concern code this deployment still does not run.

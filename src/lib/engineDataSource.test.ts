@@ -116,11 +116,32 @@ describe('engineDataSource', () => {
 
 describe('the /ecu-data/<file> route', async () => {
     const { onRequestGet } = await import('../../functions/ecu-data/[[path]]');
-    const ctx = (env: Record<string, string>, file: string, headers: Record<string, string> = {}) => ({
+    const OWNER = { owner: { id: 'acct-00000001', label: '#T0' } };
+    const ctx = (env: Record<string, string>, file: string, headers: Record<string, string> = {}, data: Record<string, unknown> = OWNER) => ({
         request: new Request(`https://w.test/ecu-data/${file}`, { headers }),
         env,
         params: { path: file.split('/') },
+        data,
         next: async () => new Response('the build\'s own copy', { status: 200 }),
+    });
+
+    it('answers 401 without an owner, and neither the build\'s copy nor the platform is asked (ACW, decision 18)', async () => {
+        const real = globalThis.fetch;
+        let asked = 0;
+        globalThis.fetch = (async () => {
+            asked++;
+            return new Response(V1, { status: 200 });
+        }) as typeof fetch;
+        try {
+            for (const env of [{}, { ...ENV, M_ENGINE_DATA_URL: 'https://route-a.test/engine/data' }]) {
+                const res = await onRequestGet(ctx(env, 'index.json', {}, {}));
+                expect(res.status).toBe(401);
+                expect(await res.text()).not.toContain('own copy');
+            }
+            expect(asked).toBe(0);
+        } finally {
+            globalThis.fetch = real;
+        }
     });
 
     it('hands the request to the build\'s own copy until the door is configured', async () => {

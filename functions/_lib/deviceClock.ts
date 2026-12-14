@@ -23,7 +23,7 @@ export function clockShift(clientNow: unknown, now: number): number {
 }
 
 /**
- * Entries still dated before the WORKS build existed once the batch's shift is applied, and how one
+ * Entries still dated before the ACW build existed once the batch's shift is applied, and how one
  * entry's times move: the device puts its own copy right by the same two (packages/monitoring-engine/src/notebook/clock.ts).
  * Those here were written in a page that never heard the server's time and sent from a later one that
  * had (lib/clock): the batch's `clientNow` is right, and theirs is not, by an amount nobody recorded.

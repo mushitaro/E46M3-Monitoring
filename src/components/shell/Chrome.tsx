@@ -126,7 +126,7 @@ export function ModuleRow({
     practiceArmed: boolean;
     /** The host can fix the connection mode when only a practice car is available. */
     practiceLocked?: boolean;
-    /** WORKS uses its English instrument chrome. An embedding shop can choose Japanese readouts. */
+    /** ACW uses its English instrument chrome. An embedding shop can choose Japanese readouts. */
     readoutLanguage?: Lang;
     onPractice: (v: boolean) => void;
     onDisconnect: () => void;

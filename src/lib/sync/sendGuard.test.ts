@@ -267,8 +267,11 @@ describe('the preview, before its notice is acknowledged', () => {
         // Sent, then the outbox flushed behind it — which is where /_gate/status is asked.
         await vi.waitFor(() => expect(fetch.mock.calls.map(([url]) => route(url))).toContain('/_gate/status'));
         await new Promise((r) => setTimeout(r, 20));
+        // Every send asks the gate first (ownerApi, ACW open gate), and the outbox flush behind it asks once more.
         expect(fetch.mock.calls.map(([url, init]) => `${init?.method ?? 'GET'} ${route(url)}`)).toEqual([
+            'GET /_gate/status',
             'POST /api/sessions',
+            'GET /_gate/status',
             'POST /api/diagnostics',
             'GET /_gate/status',
         ]);

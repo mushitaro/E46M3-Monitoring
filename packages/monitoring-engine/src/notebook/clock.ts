@@ -9,7 +9,7 @@
  *
  *   - an entry written in this page before the server's time was heard moves by the step the page's
  *     clock then took, which is exactly how far off it was;
- *   - an entry still dated before the WORKS build existed (written in a page that closed before it
+ *   - an entry still dated before the ACW build existed (written in a page that closed before it
  *     heard the server) moves with the others like it so the last of them is now — the order and a
  *     mandate's length kept, as the account does.
  *
@@ -26,7 +26,7 @@ export function shiftEntry(e: NotebookEntry, shift: number): NotebookEntry {
 }
 
 /**
- * Entries dated before the WORKS build existed, moved together so the last of them is now: their
+ * Entries dated before the ACW build existed, moved together so the last of them is now: their
  * order and a mandate's length kept, rather than kept twenty years in the past, where a mandate given
  * today has long ended.
  */

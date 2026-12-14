@@ -19,7 +19,7 @@
  * rather than recognise.
  */
 export const CHROME = {
-    /** The header's button while a newer build waits (WORKS). */
+    /** The header's button while a newer build waits (ACW). */
     update_now: 'UPDATE',
     // The product name's second half (tsunagi-m-release §3: <target> /// <function word>). The
     // function word is MONITORING — it is also the M ICON mark this app wears — and the tab that
@@ -172,6 +172,8 @@ export const CHROME = {
     sync_done: 'Synced',
     sync_offline: 'Offline',
     sync_signedOut: 'Signed out',
+    // SYNC on a device where nobody has ever signed in: an ACW visitor (lib/sync/status `needsSignIn`).
+    sync_needsSignIn: 'Not signed in',
     sync_unreachable: 'Unreachable',
     // The assistant bridge's switch (hooks/useAssistantBridge). TUNER's word for it too.
     assistant: 'ASSISTANT',
@@ -187,6 +189,8 @@ export const CHROME = {
     // The repository's name for itself, in the header's group and the sheet's strip.
     github: 'GitHub',
     reauth: 'Sign in again',
+    // The first sign-in, where a visitor meets something that needs one (components/AcwSignIn).
+    signIn: 'Sign in',
     pill_synced: 'Synced',
     pill_local: 'Local',
     // The two modes (lib/tabs `Mode`) and the corner that switches them, bottom-left of HUB — TUNER's

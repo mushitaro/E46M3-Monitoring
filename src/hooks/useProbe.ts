@@ -44,7 +44,7 @@ const RESUME_AFTER_MS = [3_000, 10_000, 30_000];
  * the car is moving is taken at the next start, which is a person pressing PROBE, parked. The
  * ledger is read through a ref, so a kill list that lands mid-run applies to the next frame.
  *
- * WORKS only (lib/features.ts `probe`): disabled, it reads no record and offers nothing.
+ * ACW only (lib/features.ts `probe`): disabled, it reads no record and offers nothing.
  */
 export function useProbe(input: {
     enabled: boolean;

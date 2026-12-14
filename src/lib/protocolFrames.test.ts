@@ -20,7 +20,7 @@ const opt = <T,>(f: string): T | null => (existsSync(path.join(DATA, f)) ? read<
 /**
  * The module's own protocol frames (IDENT, FS_LESEN, FS_LOESCHEN, the heartbeat) survive the agreed
  * frames (PR 2 lost them: the MSS54's FS_LESEN has no agreed frame, so the table the link loads held none,
- * and the engine's and the other DMEs' fault reads were never sent — the WORKS demo test caught it).
+ * and the engine's and the other DMEs' fault reads were never sent — the ACW demo test caught it).
  * The table's own frames, by exact bytes, as before; the agreed ones only where the table holds none.
  */
 describe('the protocol frames, after the agreed frames', () => {

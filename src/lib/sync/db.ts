@@ -1,5 +1,5 @@
 /**
- * The one IndexedDB database the WORKS build keeps on the device, and its stores.
+ * The one IndexedDB database the ACW build keeps on the device, and its stores.
  *
  * One `open`, so every store is created by the same upgrade: a second module opening the database
  * at an older version would fail with VersionError the moment this one had upgraded it.
@@ -12,7 +12,7 @@
  *     (journalStore.ts). Version 3.
  *   - `journalMeta` — which episodes were joined and which were kept as which session. Version 3.
  *
- * WORKS-only, like everything under lib/sync (lib/features.ts): a production build never opens it.
+ * ACW-only, like everything under lib/sync (lib/features.ts): a production build never opens it.
  */
 export const DB = 'e46m3-monitoring';
 export const VERSION = 3;

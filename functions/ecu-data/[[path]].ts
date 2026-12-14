@@ -1,5 +1,8 @@
 /**
- * /ecu-data/<file> — the module data, behind the owner gate (functions/_middleware.ts runs first).
+ * /ecu-data/<file> — the module data, for signed-in owners only, behind the owner gate
+ * (functions/_middleware.ts runs first and refuses it without an owner; this route asks again, so the
+ * platform's door is never asked on behalf of someone the gate did not name — its day is the
+ * Mainstay's, not the visitor's).
  *
  * Read from M's platform (functions/_lib/engineData.ts) once this deployment is configured for it;
  * until then the request goes on to the build's own copy, exactly as before (operator, 2026-11-14:
@@ -12,11 +15,13 @@
  * per-version cache, behind the gate.
  */
 import { ENGINE_DATA_VERSION_HEADER, engineDataSource, type EngineDataEnv, type EngineDataSource } from '../_lib/engineData';
+import { ownerOf, unauthorized } from '../_owner-gate/owner';
 
 interface Context {
     request: Request;
     env: EngineDataEnv;
     params: { path?: string | string[] };
+    data: Record<string, unknown>;
     next(): Promise<Response>;
 }
 
@@ -39,6 +44,7 @@ const json = (status: number, body: unknown, extra: Record<string, string> = {})
     new Response(JSON.stringify(body), { status, headers: { ...BASE_HEADERS, 'content-type': 'application/json', ...extra } });
 
 export const onRequestGet = async (context: Context): Promise<Response> => {
+    if (!ownerOf(context.data ?? {})) return unauthorized();
     const data = sourceFor(context.env);
     if (!data.configured) return context.next();
 

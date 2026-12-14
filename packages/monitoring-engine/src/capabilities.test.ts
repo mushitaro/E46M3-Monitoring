@@ -6,7 +6,7 @@ import type { EcuIndex } from './ecuCatalog.ts';
 
 /**
  * What another app (GREN BLUE SUITE) builds its own capabilities answer from (GREN BLUE's asks 2-1 and
- * 2-2, 2026-11-27). WORKS's answer and docs/CAPABILITIES.md are held by src/lib/bridge/capabilities.test.ts.
+ * 2-2, 2026-11-27). ACW's answer and docs/CAPABILITIES.md are held by src/lib/bridge/capabilities.test.ts.
  */
 describe('the capabilities parts the engine hands out', () => {
     it('speaks of the app’s own tools, never of one app’s', () => {

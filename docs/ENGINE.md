@@ -87,7 +87,7 @@ MSS54 の表と解読は `packages/ds2-mss54`。エンジンはこの二つに�
 | 電文 | `loadTelegrams`、`loadProtocolTelegrams`、`otherAddressFor`、`otherAddressesOf`、`othersOf`、`bestTelegram`、`moduleProtocol`、`noProtocol`、`hasIdent`、`hasFaultRead`、`mayTryFaultRead`、`kwpFrameOf`、`kwpExchange`、`parseDtcsByStatus` |
 | 送るかの判断 | `mayRun`、`mayRunProtocolRead`、`mayJobSend`、`telegramBytes`、`clearFaultsCommand`、`READ_ONLY_CONTROLS`、`isReadOnlyControl`、`ownReadControls`、`learnReadControls`、`frameReadsInJob`、`mayActuate`、`whyNotSendable`、`permitFor`、`stopPermit`、`permitCovers`、`actuationTerms` |
 | 運営者の決定 | `OWNER_DECISION`、`OWNER_RULES`、`natureOf`、`decisionFor`、`isReadNature`、`NATURES`、`MIN_RUN_VOLTAGE`、`DEFAULT_RUN_TIMEOUT_S` |
-| 能力の答えと断り（2026-11-27、GREN BLUE の頼み 2-1・2-2） | `moduleRoster`・型 `ModuleCapability`（`chosenBy`：`ident`・`profile-default`・`owner`・`ident-only`）、`ownerRules({ stopTool, wordsArg })`、`assistantMay`・`assistantLine`・`assistantLineJa`・`ownerTable(toolsFor)`、`stopList`・`refusalKinds`、`refusal`・型 `Refusal`・`RefusalKind`。道具の名前は持たず、使う側が渡す（WORKS は `monitoring_*`、SUITE は `maintenance_*`）。WORKS の `monitoring_capabilities` と `docs/CAPABILITIES.md` はこれで組む |
+| 能力の答えと断り（2026-11-27、GREN BLUE の頼み 2-1・2-2） | `moduleRoster`・型 `ModuleCapability`（`chosenBy`：`ident`・`profile-default`・`owner`・`ident-only`）、`ownerRules({ stopTool, wordsArg })`、`assistantMay`・`assistantLine`・`assistantLineJa`・`ownerTable(toolsFor)`、`stopList`・`refusalKinds`、`refusal`・型 `Refusal`・`RefusalKind`。道具の名前は持たず、使う側が渡す（ACW は `monitoring_*`、SUITE は `maintenance_*`）。ACW の `monitoring_capabilities` と `docs/CAPABILITIES.md` はこれで組む |
 | SGBD のジョブ | `loadSgbdResults`、`runSgbdJob`、`decodeRead`、`decodeFaultRead`（ジョブのコードで故障の答えを読む）、`readFaultsByJob`、`hasFaultJob`、`moduleLogReads`・`moduleChannels`・`moduleLogGate` |
 | 台帳 | `EMPTY_LEDGER`、`recordParkedObservation`、`recordClear`、`grantMovingOk`、`mayReadWhileMoving`、`applyKillList`、`fetchKillList`、`mayRunOnVehicle`、`recordPracticeRun`、`hasPracticed`、`recordVehicleRun` |
 | 車の状態 | `vehicleStateFrom`、`motionOf`、`VEHICLE_STATE_MAX_AGE_MS` |
@@ -205,7 +205,7 @@ GREN BLUE のリポジトリにもビルドにも写さない。
 
 読み口は、このリポジトリには無い。**M の土台（`m.tsunagi.app`、リポジトリ `tsunagi-m-platform`）のエンジンの口**が持つ
 （運営者 2026-11-12。エンジンは M、アプリは Mainstay。ハブの Skill `tsunagi-m-mainstay` §3）。MESH の道具である
-E46M3 /// MONITORING の WORKS の配信や不具合が、店の流れに効かないようにするため。
+E46M3 /// MONITORING の ACW の配信や不具合が、店の流れに効かないようにするため。
 
 前は、このリポジトリに `workers/engine-gateway`（`tsunagi-engine-gateway`）として置く計画だった。配信する前に、
 同じ役目を土台の `m-engine` に置き直したので、ゲートウェイは消した（`feat/desk-inbox`）。
@@ -227,14 +227,14 @@ E46M3 /// MONITORING の WORKS の配信や不具合が、店の流れに効か�
 - エンジンの報告は、店のサーバー → 土台の `POST /engine/report` → このリポジトリの机の受け箱
   （`workers/desk`、`POST /inbox/engine-report`）の順に届く。机と自律ループはここに残る（`docs/AUTONOMY.md` §7）。
 
-### このアプリ（m3 の WORKS）も、同じ口から読む（運営者 2026-11-14）
+### このアプリ（m3 の ACW）も、同じ口から読む（運営者 2026-11-14）
 
-m3 も GREN BLUE と同じ、土台の上の Mainstay で、特別な入口を持たない。だから E46M3 /// MONITORING の WORKS も、
+m3 も GREN BLUE と同じ、土台の上の Mainstay で、特別な入口を持たない。だから E46M3 /// MONITORING の ACW も、
 モジュールのデータ（エンジンが読むものと、画面が読む `<id>.jobtext.json`・`<id>.hydraulics.json`・`<id>.results.json`・
 `smg2-workflows.json`）を土台のエンジンの口から読み、ビルドとリポジトリに入れない。
 
 ```
- MONITORING WORKS（ブラウザ）── ./ecu-data/<file>（今までと同じ道。エンジンも画面も設定を変えない）
+ MONITORING ACW（ブラウザ）── ./ecu-data/<file>（今までと同じ道。エンジンも画面も設定を変えない）
    └ Service Worker：ecu-data-<版> のキャッシュ。車の中で電波が無くても開ける
         ▼ オーナーのゲート（functions/_middleware.ts）
  functions/ecu-data/[[path]].ts ── functions/_lib/engineData.ts（束を isolate のメモリにだけ、版が同じ間）

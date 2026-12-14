@@ -280,7 +280,7 @@ PRACTICE (車両不要)  STEUERN_STELLGLIED          10 秒でこのアプリが
 | 画面 | アプリヘッダの同一性の読み値 |
 | 見つけたもの | 全画面（D2-1 ×）`S01-faults.jpg` `S05-saved.jpg` `S02-probe-parked.jpg`：「IDENT 39 39 39 39 39 39 39 31 42… LEN 42」、無いときは「IDENT — LEN —」。切断後も前のバイトが残る枚、接続中でも「—」の枚 |
 | 案 | 消す。生のバイトはオーナーの問いに答えない。同一性は MENU の VEHICLE（ナビ幅に既にある）と、DIAGNOSIS の詳細／COMMS LOG に一つだけ |
-| 前と後 | 前：`● E46M3 /// MONITORING WORKS PRACTICE AI 0.1.0 │ IDENT 39 39 39 … LEN 42` → 後：`● E46M3 /// MONITORING WORKS PRACTICE AI 0.1.0` |
+| 前と後 | 前：`● E46M3 /// MONITORING ACW PRACTICE AI 0.1.0 │ IDENT 39 39 39 … LEN 42` → 後：`● E46M3 /// MONITORING ACW PRACTICE AI 0.1.0` |
 | 効き目 | ヘッダの要素 11 → 9。mono の 16 進 約 30 字 → 0 |
 | 影響 | （開発が埋める） |
 | 大きさ | 小 |

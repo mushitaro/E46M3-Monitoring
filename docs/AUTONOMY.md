@@ -2,7 +2,7 @@
 
 > **開発者向けの文書。** 車の操作で AI ができること・止める理由は、`monitoring_capabilities`（＝[`docs/CAPABILITIES.md`](CAPABILITIES.md)、コードから生成）が答える。ここと食い違ったら、そちらが正しい。
 
-ヘッドユニットの MONITORING WORKS に K+DCAN を挿したまま運営者が用事で走る間に、ドライバーの問い
+ヘッドユニットの MONITORING ACW に K+DCAN を挿したまま運営者が用事で走る間に、ドライバーの問い
 （「低速カーブで DSC が早く効く気がする。原因と対策を」）を燃料に、**診断**と**道具の開発**が勝手に
 進む仕組み。Matrix↔TUNER（CO-WORK・OBSERVE・`tuner_*`）の延長に置く。運営者の依頼は 2026-10-23、
 計画の承認は 2026-10-27。
@@ -13,16 +13,16 @@
 
 ```
  例題（scenarios/）──► 机（Claude Code の定期セッション）──► 計画 v+1 ──┐
-        ▲                 │ 道具の穴 → PR → CI → 自動マージ/人の承認 → WORKS 配信
+        ▲                 │ 道具の穴 → PR → CI → 自動マージ/人の承認 → ACW 配信
         │                 ▼                                              │
    完成度の表 ◄── 所見・台帳 ◄── 走行・停車の記録（D1）◄── タブ（PROBE 実行）◄┘
-                                   ▲  ヘッドユニットの MONITORING WORKS（オフライン先行）
+                                   ▲  ヘッドユニットの MONITORING ACW（オフライン先行）
                     Matrix MONITORING（monitoring_*）: 運転中の会話と机の両方が使う口
 ```
 
 - **タブ**は、机が置いた計画の「起きたら取る」項目を自分で捕まえる。読取だけ。運転を指示しない。
   ネットが切れても走り、記録は後で上がる。
-- **机**は Claude Code の自律ループ。頼まれた瞬間に起きる：WORKS が委任・机への問い・問いへの答え・PROBE の
+- **机**は Claude Code の自律ループ。頼まれた瞬間に起きる：ACW が委任・机への問い・問いへの答え・PROBE の
   実行を D1 に入れると、`functions/_lib/wake.ts` がループの定期実行を API で起こす（合図は記録の id だけ。
   一つの記録は 10 分に 1 回、全体で 1 時間に 20 回まで）。定期の巡回は取りこぼしと CI・レビュー・例題の穴を
   拾う予備。記録を読み、仮説を確定・否定し、次の計画（再試験・別モジュール）か、道具の穴（拒否・未知の
@@ -167,7 +167,7 @@ CI が通れば、どの変更も自動で取り込まれる。人の承認が�
 
 済んだもの（2026-10-28）：ポリシーの公開（tsunagi-m3 #29）、段 0–4 のマージ（#1）、`.prg` と SIM（データ
 repo #1）、中継 0.11.0 の配備と MONITORING 用の秘密、定期実行（専用セッション「MONITORING 自律ループ」）。
-段 2 と机（#4・#5）：D1 の `0002`、WORKS の配信（build 143.c0d3826）、机（`https://monitoring-desk.pages.dev`、
+段 2 と机（#4・#5）：D1 の `0002`、ACW の配信（build 143.c0d3826）、机（`https://monitoring-desk.pages.dev`、
 Pages の別プロジェクト。Worker の `workers.dev` はアカウント名が URL に出るので使わない）、机のトークン
 （`loop`、2026-11-27 まで）とクラウド環境の `MONITORING_DESK_URL`・`MONITORING_DESK_TOKEN`・ネットワークの許可。
 GitHub のラベル・自動マージ・ブランチ保護は `autonomy.yml` と `autonomy-merge.yml` が要らなくした。
@@ -176,13 +176,13 @@ GitHub のラベル・自動マージ・ブランチ保護は `autonomy.yml` と
 差し替えてから、古いものを `revoke` する。Cloudflare の鍵はクラウドのセッションに置かない（運営者、2026-10-28）。
 
 机の受け口は、main に入った変更のうち受け口が取り込むもの（`workers/desk/`、計画と記録の決まり）があるとき、
-`deploy-desk.yml` が WORKS と同じ `works` 環境の鍵で配り直す（2026-11-12。それまでは手で `npm run desk:deploy`
+`deploy-desk.yml` が ACW と同じ `works` 環境の鍵で配り直す（2026-11-12。それまでは手で `npm run desk:deploy`
 していて、受け口が計画の `adapt` の手順も知らないほど遅れていた）。手で回すのは Actions の Deploy desk。
 
 残るもの：
 
 1. この変更（起こす口・すぐの配信・机の分け方）のレビュー（人の承認クラス）。
-2. ヘッドユニットで MONITORING WORKS を開き直し（新しいビルド）、お知らせ v2 に同意、ヘッダの AI で ASSISTANT を
+2. ヘッドユニットで MONITORING ACW を開き直し（新しいビルド）、お知らせ v2 に同意、ヘッダの AI で ASSISTANT を
    オン、SESSION SYNC で端末に名前を付ける。走る前に CONNECT、計画があれば PROBE。
 3. 頼まれた瞬間に起こす口（`functions/_lib/wake.ts`）。この順に。トークンは会話には貼らない：
    1. PC で `npx wrangler d1 migrations apply tsunagi-m-preview-runs --remote`（`0003`、起こした記録の表）。
@@ -230,7 +230,7 @@ claude.ai の会話の GitHub のコネクタで、直接 GitHub に話す。手
 - **進み具合と取り込み**：会話が開いている PR を日本語で読み上げ、運営者が一件ずつ「マージOK」と言ったものを
   運営者の GitHub のアカウントで取り込む。運営者のアカウントなので、ほかの人の会話からは取り込めない。
   `.github/autonomy.json` の `human` の PR を取り込むのは、これまでどおり運営者本人で、ループではない。
-  配信は、取り込みのあとの Deploy WORKS がデモテストを通ったときだけ。
+  配信は、取り込みのあとの Deploy ACW がデモテストを通ったときだけ。
 - **頼みごと**：非公開の `mushitaro/E46M3-Monitoring-data` に、タイトルが `[chat] ` で始まる Issue。ループが
   拾い（`monitoring-loop` §1）、同じ Issue に日本語で返す。
 - 報告は全部日本語（PR、記録、Issue）。開発のセッションは消さない。
@@ -241,7 +241,7 @@ claude.ai の標準の GitHub 連携は Issue を作れなかったので、Matr
 タブが無くても答える道具を二つ足した（中継の側は matrix-tsunagi の bridge）。
 
 ```
- 会話 ── monitoring_dev_request / monitoring_dev_status ──► 中継 ──Bearer（一度きりの札）──► /api/bridge/dev-*（WORKS）──► D1
+ 会話 ── monitoring_dev_request / monitoring_dev_status ──► 中継 ──Bearer（一度きりの札）──► /api/bridge/dev-*（ACW）──► D1
 ```
 
 - **札**：`v1.<payload>.<sig>`、payload は `{o: m3 の account_id, a: 'monitoring-dev', e: 発行 + 60 秒, n}`、署名は
@@ -259,8 +259,8 @@ claude.ai の標準の GitHub 連携は Issue を作れなかったので、Matr
 - 本番の順番（どれも運営者が）：
   1. PC で `npx wrangler d1 migrations apply tsunagi-m-preview-runs --remote`（`0004`、使った札の表）。
   2. 中継のデプロイと `node scripts/setup-secrets.mjs --monitoring-dev --owner <account_id>`（matrix-tsunagi。
-     中継と WORKS の両方に `RELAY_DEV_SECRET` と `DEV_REQUEST_OWNERS` を、値を出さずに入れる）。
-  3. MONITORING WORKS の再デプロイ（秘密を読み直すため）。
+     中継と ACW の両方に `RELAY_DEV_SECRET` と `DEV_REQUEST_OWNERS` を、値を出さずに入れる）。
+  3. MONITORING ACW の再デプロイ（秘密を読み直すため）。
 
 ### 店の SUITE から：エンジンの報告（運営者、2026-11-11）と机の受け箱（2026-11-12）
 
@@ -280,7 +280,7 @@ Cloudflare 経由で運営者に届き、このループが受けて直す。直
 ```
 
 - **置き場所**：`workers/desk/src/inbox.ts`。机と同じ Pages プロジェクト `monitoring-desk` の一つの道。
-  WORKS の Pages は、この道を持たない（`functions/_middleware.ts` がゲートの外に通すのは、上の中継の二つの道だけ）。
+  ACW の Pages は、この道を持たない（`functions/_middleware.ts` がゲートの外に通すのは、上の中継の二つの道だけ）。
 - **誰が呼べるか**：土台のエンジンの口だけ。札は `v2.<payload>.<sig>`、payload は `{s: 'm', a: 'desk-deliver',
   e: 発行 + 60 秒, n, h: 「POST <道>\n<本文>」の SHA-256}`。署名は、土台と机が同じ値を持つ鍵の HMAC-SHA256
   （机の側の名前は `DESK_DELIVER_KEY`、土台の側は `M_DESK_KEY`。`workers/desk/src/platformTicket.ts`）。
@@ -300,7 +300,7 @@ Cloudflare 経由で運営者に届き、このループが受けて直す。直
 - 本番の順番（どれも運営者が。土台の側の手順は、土台の `docs/runbook-s5.md`）：
   1. PC で `npx wrangler d1 migrations apply tsunagi-m-preview-runs --remote`（`0005`）。
   2. 机の鍵を、値を出さずに入れる：`npx wrangler pages secret put DESK_DELIVER_KEY --project-name monitoring-desk`
-     （土台の `m-engine` の `M_DESK_KEY` と同じ値）。机を起こすなら、WORKS と同じ `LOOP_FIRE_TOKEN` も。
+     （土台の `m-engine` の `M_DESK_KEY` と同じ値）。机を起こすなら、ACW と同じ `LOOP_FIRE_TOKEN` も。
   3. 机の受け口を配り直す。main に入れば `deploy-desk.yml` が配る（手で回すなら Actions の Deploy desk か `npm run desk:deploy`）。
   4. 土台の `m-engine` の `DESK_URL` に、`https://monitoring-desk.pages.dev/inbox/engine-report` を入れて配信する（土台の側の作業）。
 

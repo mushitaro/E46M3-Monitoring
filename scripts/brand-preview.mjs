@@ -21,7 +21,7 @@
  *                            apple-mobile-web-app-title rewritten where one is present
  *
  * LABEL is not an argument. It is looked up by the variant in scripts/brand-label.mjs
- * (`preview` → WORKS, `staging` → STAGING).
+ * (`preview` → ACW, `staging` → STAGING).
  *
  * theme_color and background_color are the app's ground and stay as they are.
  * <title> is not rewritten, on purpose: tsunagi-m-release §4.2 leaves it as the production name.
@@ -42,8 +42,8 @@
  * computed from the other.
  *
  * They used to be one value: the argument was the label and the variant was its lower case. The
- * operator renamed the owner build from PREVIEW to WORKS for its users (2026-09-25), and passing
- * WORKS would have stamped `works` and closed every preview-only feature without a word
+ * operator renamed the owner build from PREVIEW to WORKS for its users (2026-09-25), and to ACW
+ * (2026-12-02); passing WORKS would have stamped `works` and closed every preview-only feature without a word
  * (tsunagi-m-release §5.7). The name changed; the variant, and everything that compares it, did not.
  *
  * ## Why the .txt files too

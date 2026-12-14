@@ -38,6 +38,8 @@ export function useHub(input: {
     selectedJob: CatalogJob | null;
     runVerdict: RunVerdict | null;
     catalogError: string | null;
+    /** The module tables are not this page's (lib/ecuDataAccess): say what a sign-in adds instead of the error. */
+    tablesLocked?: boolean;
     /** Present when the selected job is an SMG II procedure. Opens its wizard. */
     openProcedure?: () => void;
     /** A job that drives something: confirmed on the screen first (the owner's rule), then sent with its permit. */
@@ -150,6 +152,7 @@ export function useHub(input: {
     const notice = hubNoticeFor({
         // A refusal for the module at the address said in the reader's words (SC10); any other error as the link gives it.
         linkError: link.error ? (variantRefusalLine(link.error, t) ?? link.error) : undefined,
+        tablesLocked: input.tablesLocked ? t.tables_signIn : undefined,
         catalogError: input.catalogError ?? undefined,
         viewNotice: hub.notice,
     });

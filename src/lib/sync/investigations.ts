@@ -13,14 +13,16 @@
  * Nothing is kept about what was sent: the account's own copy is the list, read at the start of
  * each round, so a round interrupted halfway is finished by the next. Entries never change, so the
  * same entry twice is the same entry. Never throws; best effort, like every send this build makes
- * by itself, and nothing at all before the notice is acknowledged (`canSync`).
+ * by itself, and nothing at all before the notice is acknowledged (`canSync`). The gate is asked once
+ * per round, and only when the device holds a record worth one (lib/sync/ownerApi `asOwner`): for an
+ * ACW visitor who never handed an investigation over, the two-minute round asks nothing of anyone.
  */
 import { mergeEntries, STALE_PLAN, type NotebookEntry } from '@tsunagi/monitoring-engine';
 import { addEntries, dropStalePlans, listAllEntries, listEntries } from '@/lib/notebook/store';
 import { sendableEntry, sendableRun } from '@/lib/investigation/share';
 import { listRuns, type StoredRun } from '@/lib/probe/runStore';
-import { canSync } from './cloud';
-import { api, gzipB64 } from './owner-sync';
+import { gzipB64 } from './owner-sync';
+import { asOwner, canSync, type OwnerCall } from './ownerApi';
 import { appNow } from '@tsunagi/monitoring-engine';
 
 export interface InvestigationSync {
@@ -122,7 +124,7 @@ async function pull(local: readonly NotebookEntry[], remote: readonly NotebookEn
     return n;
 }
 
-async function round(record: string, local: NotebookEntry[], out: InvestigationSync): Promise<void> {
+async function round(api: OwnerCall, record: string, local: NotebookEntry[], out: InvestigationSync): Promise<void> {
     const got = await api<{ entries: NotebookEntry[] }>(`/api/notebook?record=${encodeURIComponent(record)}`);
     if (!got.ok || !got.data) return;
     const remote = got.data.entries ?? [];
@@ -191,9 +193,11 @@ export function syncInvestigations(): Promise<InvestigationSync> {
         const out: InvestigationSync = { pulled: 0, sent: 0, refused: [], dropped: [] };
         try {
             const all = await listAllEntries();
-            for (const record of delegatedRecords(all, appNow())) {
-                await round(record, all.filter((e) => e.sessionId === record), out);
-            }
+            const records = delegatedRecords(all, appNow());
+            if (records.length === 0) return out;
+            await asOwner(async (api) => {
+                for (const record of records) await round(api, record, all.filter((e) => e.sessionId === record), out);
+            });
         } catch {
             /* the next round finishes it */
         }

@@ -1,4 +1,8 @@
+import { ACW_COPY } from '../acwCopy';
+import { consentCan, consentCannot } from '../bridge/capabilities';
 import type { Localised } from './catalog';
+
+const AI_FEATURES = 'the AI assistant connection, SYNC and sending records';
 
 /**
  * English. Also the language the SGBD's German is translated INTO first, so a term that reads oddly here usually reads oddly in ja.ts too.
@@ -109,7 +113,10 @@ export const en: Localised = {
     disclaimer_agreeNote:
         'Pressing “Agree & Continue” is taken as your acceptance of the above.',
     disclaimer_preview: {
-        lead: 'So that what you save opens on your other devices, so that faults can be investigated, and so that an investigation you hand over can go ahead, this WORKS build sends the following to our server.',
+        open: ACW_COPY.en.open,
+        who: ACW_COPY.en.ai(AI_FEATURES),
+        tables: 'The module and job tables are made from BMW’s material, so they go only to those who are signed in.',
+        lead: 'While you are signed in, so that what you save opens on your other devices, so that faults can be investigated, and so that an investigation you hand over can go ahead, it sends the following to our server.',
         sessionsTitle: 'Sessions you save',
         sessions: 'fault-memory reads, datalogs, the communication log and the ECU identification (including the VIN)',
         sessionsWhen: 'Sent when you press SYNC to save one.',
@@ -236,7 +243,7 @@ export const en: Localised = {
     credits_meshTail: '.',
     credits_supportersLead: 'Carried by',
     credits_supportersOthers: '…and others who chose not to be named',
-    credits_supportersAsOf: (date: string) => `As of ${date}, most MILE first`,
+    credits_supportersAsOf: (date: string) => `As of ${date}, most MOROMI first`,
     gate_verified: 'Confirmed on a car',
     stop_nothingOn: 'Nothing is on.',
     stop_notAJob: "This stop frame is the app's construction, not a job of the DSC's own SGBD, so it is not sent. What you started stops with its row's STOP, its time-out, or the assistant's monitoring_stop_outputs.",
@@ -743,20 +750,25 @@ export const en: Localised = {
             },
             {
                 title: 'What it can do',
-                body: 'Read, every module\'s faults included; parked, after reading back what will move or be cleared and hearing your OK, run an actuator test, a procedure, an adjustment or a fault clear (stopping one any time, moving too); start and stop a recording, and an observation (PROBE) of an investigation you handed over (stopping after you confirm); change the module on the screen; write to CO-WORK; change the screen; put a procedure on the screen; save (choosing an episode not kept yet, too) and send when you ask; connect again to, and let go of, a cable connected on the screen before; switch to TUNER.',
+                body: consentCan('en'),
             },
             {
                 title: 'What it cannot do',
-                body: 'Allow a new device, write, or deploy a safety device. Move a part while driving.',
+                body: consentCannot('en'),
             },
         ],
         off: 'Turn it off at any time with AI in the header.',
     },
     ai_pressToTurnOn: 'Press to turn it on (what it sends is shown first)',
     ai_pressToTurnOff: 'Press to turn it off',
-    assistant_whereSwitch: 'It is turned on and off with AI, right of WORKS at the top of the screen.',
+    assistant_whereSwitch: 'It is turned on and off with AI, right of ACW at the top of the screen.',
     assistant_turnOff: 'Turn off',
-    assistant_unavailable: 'Available once the WORKS notice has been confirmed.',
+    assistant_unavailable: 'Available once the ACW notice has been confirmed.',
+    acw_features: AI_FEATURES,
+    assistant_needsSignIn: 'Sign in to connect your AI assistant.',
+    tables_signIn: 'Sign in to use the module and job tables.',
+    tables_why:
+        'Sign in to use the module and job tables. They are made from BMW’s material, so they go only to those who are signed in. When you are not signed in, nothing is sent.',
     assistant_state: {
         off: 'Off',
         connecting: 'Connecting',
@@ -791,6 +803,7 @@ export const en: Localised = {
     },
     sync_title: {
         signedOut: 'Signed out. Everything on this device stays.',
+        needsSignIn: ACW_COPY.en.signInToUse(AI_FEATURES),
         unreachable: 'The account could not be confirmed. Press to try sending again.',
         offline: 'Offline. Everything on this device stays, and can be sent where there is signal.',
         busy: 'Sending to your account.',
@@ -815,7 +828,7 @@ export const en: Localised = {
     sessions_inAccount: 'In your account',
     sessions_errors: 'Error records',
     sessions_errors_info:
-        'When a read or a recording fails, this WORKS build sends the ECU, the job, the error text and the comms log just before it, by itself. Anything it could not send waits on this device and goes with the next send that succeeds.',
+        'When a read or a recording fails, this ACW build sends the ECU, the job, the error text and the comms log just before it, by itself. Anything it could not send waits on this device and goes with the next send that succeeds.',
     sessions_account: (label) => `Saving to account ${label}`,
     sessions_account_unknown: 'Saving to account — cannot confirm (open this again where there is signal)',
     sessions_account_expired: 'Saving to account — your sign-in has expired',

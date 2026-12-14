@@ -56,6 +56,9 @@ const PRODUCTION = [
 
 /** Every sentence of the notice, in the order the section says them. */
 const noticeText = (n: (typeof STRINGS)['ja']['disclaimer_preview']) => [
+    n.open,
+    n.who,
+    n.tables,
     n.lead,
     n.sessionsTitle,
     n.sessions,

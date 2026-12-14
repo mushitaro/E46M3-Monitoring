@@ -42,7 +42,7 @@ const sw = existsSync(swPath) ? readFileSync(swPath, 'utf8') : '';
 const bypassAt = sw.indexOf("url.pathname.startsWith('/_gate/')");
 check('sw.js lets /_gate/* and /api/* through to the network, ahead of navigations',
     bypassAt > 0 && sw.includes("url.pathname.startsWith('/api/')") && bypassAt < sw.indexOf("request.mode === 'navigate'"), '');
-for (const placeholder of ['__CACHE_NAME__', '__ASSETS__', '__DOCUMENTS__']) {
+for (const placeholder of ['__CACHE_NAME__', '__ASSETS__', '__OWNER_ASSETS__', '__DOCUMENTS__']) {
     // A surviving placeholder produces a worker that throws on load. The page then simply has no
     // offline cache, and nothing in the UI distinguishes that from "not installed yet".
     check(`sw.js has no ${placeholder}`, sw && !sw.includes(placeholder), '');
@@ -74,6 +74,24 @@ check('every document is fetched from its extensionless URL',
     assets.filter((a) => a.url.endsWith('.html')).map((a) => `${a.url}←${a.fetch}`).join(', '));
 check('ASSETS excludes Pages configuration', !assets.some((a) => ['/_headers', '/_routes.json', '/_redirects'].includes(a.url)),
     'the host never serves these, and one unanswerable entry fails the whole install');
+// ACW (operator 2026-12-02): the gate refuses a visitor anything with an owner-only folder anywhere in
+// its address (functions/_middleware.ts `OWNER_ONLY`, read with `includes`). The app's own list must
+// hold none of them — one refusal fails every visitor's install — and the tables are a list of their
+// own, cached only when the first is let in (sw.template.js `cacheOwnerAssets`).
+let ownerAssets = [];
+try {
+    ownerAssets = JSON.parse((sw.match(/const OWNER_ASSETS = (\[[\s\S]*?\n\]);/) || [])[1] || '[]');
+} catch { /* reported by the checks below */ }
+const OWNER_DIRS = ['/ecu-data/', '/review/'];
+const underOwnerDir = (url) => OWNER_DIRS.some((dir) => url.toLowerCase().includes(dir));
+const appUnderOwnerDir = assets.filter((a) => underOwnerDir(a.url));
+check('ASSETS holds nothing the gate keeps for owners', appUnderOwnerDir.length === 0,
+    appUnderOwnerDir.length ? appUnderOwnerDir.map((a) => a.url).join(', ') : `0 of ${assets.length}`);
+const exportedTables = urls.filter((u) => u.startsWith('/ecu-data/'));
+check('OWNER_ASSETS is every table in the export, and only those',
+    ownerAssets.length === exportedTables.length && ownerAssets.every((a) => a.url.startsWith('/ecu-data/') && urls.includes(a.url)),
+    `${ownerAssets.length} of ${exportedTables.length}`);
+check('sw.js cancels the body of a refused table before going on', sw.includes('probe.body?.cancel()'), '');
 check('every ASSETS entry carries its byte size',
     assets.every((a) => Number.isInteger(a.bytes) && a.bytes >= 0),
     'the install progress bar is fed from these, not from content-length');

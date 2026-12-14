@@ -21,16 +21,21 @@
  * transport, the build id and the PRACTICE flag — a list mixing simulated failures with real ones
  * would be worse than no list.
  *
- * Preview only: production and `next dev` carry no app-variant tag, and then this does nothing at
+ * ACW only: production and `next dev` carry no app-variant tag, and then this does nothing at
  * all — no request, no IndexedDB.
  *
- * And not before the notice: until the owner has acknowledged what this preview sends (its
- * first-run dialog, lib/previewNotice.ts), `canSync()` is false, nothing is sent and the outbox is
- * not flushed — which would first ask /_gate/status. A failure in that window is kept the way one
- * without signal is kept, in the outbox, and goes with the first send that succeeds after it.
+ * And only for a device that has been signed in (`signedInBefore`, lib/sync/ownerApi). The ACW build
+ * is open to everyone (operator, 2026-12-02), and for someone who has never signed in here nothing is
+ * sent and nothing is kept for later: no record is written, the outbox is not opened. A lapsed owner's
+ * failure waits in the outbox for their next sign-in, as before.
+ *
+ * And not before the notice: until the owner has acknowledged what this build sends (its first-run
+ * dialog, lib/previewNotice.ts), `canSync()` is false, nothing is sent and the outbox is not flushed —
+ * which would first ask /_gate/status. A failure in that window is kept the way one without signal is
+ * kept, in the outbox, and goes with the first send that succeeds after it.
  */
-import { api, gzipB64, isPreviewBuild, outbox } from './owner-sync';
-import { canSync } from './cloud';
+import { gzipB64, isPreviewBuild, outbox } from './owner-sync';
+import { canSync, flushed, ownerApi, signedInBefore, type OwnerCall } from './ownerApi';
 
 const box = outbox('monitoring-outbox');
 
@@ -56,20 +61,26 @@ function appBuild(): string | null {
  * leaves the queue rather than blocking every record behind it; only "could not reach it" and
  * "not signed in" keep it waiting.
  */
-async function send(body: unknown): Promise<boolean> {
-    // The last door before the network, whoever calls: not acknowledged is "not sent", and the
-    // record stays where it is.
-    if (!canSync()) return false;
-    const r = await api('/api/diagnostics', { method: 'POST', body });
+async function post(call: OwnerCall, body: unknown): Promise<boolean> {
+    const r = await call('/api/diagnostics', { method: 'POST', body });
     if (r.ok) return true;
     return r.status === 400 || r.status === 409 || r.status === 413;
 }
 
+/**
+ * The last door before the network, whoever calls: not acknowledged, or not signed in, is "not sent",
+ * and the record stays where it is (ownerApi asks the gate before anything goes).
+ */
+const send = (body: unknown) => post(ownerApi, body);
+
+/** Inside `outbox.flush`, which has just asked the gate itself. */
+const sendWaiting = (body: unknown) => post(flushed, body);
+
 /** Fire and forget. Returns immediately; nothing it does can reach the caller. */
 export function reportFailure(report: FailureReport): void {
     // `isPreviewBuild`, not `canSync`: before the notice is acknowledged the record is still kept
-    // (below), only not sent.
-    if (!isPreviewBuild()) return;
+    // (below), only not sent. Never signed in on this device: nothing is made at all.
+    if (!isPreviewBuild() || !signedInBefore()) return;
     void (async () => {
         try {
             const body = {
@@ -84,7 +95,7 @@ export function reportFailure(report: FailureReport): void {
                 appBuild: appBuild(),
                 payloadGz: await gzipB64(JSON.stringify({ ident: report.ident, excerpt: report.excerpt })),
             };
-            if (await send(body)) await box.flush(send);
+            if (await send(body)) await box.flush(sendWaiting);
             else await box.add(body);
         } catch {
             // Nowhere to put it. The operation already failed; this must not add a second failure.
@@ -99,7 +110,7 @@ export function reportFailure(report: FailureReport): void {
  */
 export async function flushErrorRecords(): Promise<number> {
     if (!canSync()) return 0;
-    return box.flush(send);
+    return box.flush(sendWaiting);
 }
 
 /** How many records are waiting on this device. */

@@ -1,6 +1,7 @@
 "use client";
 
 import { SyncCopies } from "./SyncCopies";
+import { signedInBefore } from "@/lib/sync/ownerApi";
 import { useState } from "react";
 import { CloudDownload, CloudUpload, Trash2 } from "lucide-react";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
@@ -42,7 +43,7 @@ const kb = (bytes: number) =>
 
 /**
  * SESSION SYNC — TUNER's panel behind SYNC (operator, 2026-11-02: SYNC, the error records and
- * ASSISTANT where TUNER has them, and the reads cleared for a moving car with them). One place for everything this WORKS build does with the owner's account and on the
+ * ASSISTANT where TUNER has them, and the reads cleared for a moving car with them). One place for everything this ACW build does with the owner's account and on the
  * owner's say-so, rather than a tab that mixed the records with the settings:
  *
  *   - the send itself, first, with where it goes and what is waiting;
@@ -79,10 +80,15 @@ export function SyncPanel({
   const [confirm, setConfirm] = useState<Confirm | null>(null);
   const busy = s.busy !== null;
 
+  // An ACW visitor — nobody has signed in on this device — is told what a sign-in adds instead of an
+  // account line about an account there is not. The one line about MOROMI is at ASSISTANT, below.
+  const visitor = s.cloudEnabled && s.gate?.state === "expired" && !signedInBefore();
   const account =
     !s.cloudEnabled || s.gate === null
       ? null
-      : s.gate.state === "active"
+      : visitor
+        ? t.sync_title.needsSignIn
+        : s.gate.state === "active"
         ? t.sessions_account(s.gate.label || "—")
         : s.gate.state === "expired"
           ? t.sessions_account_expired

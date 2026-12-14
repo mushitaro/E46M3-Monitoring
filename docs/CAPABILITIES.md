@@ -121,7 +121,7 @@
 | `monitoring_sync_upload` | control | Save, then send every session the owner's account does not have yet (the screen's SYNC). |
 | `monitoring_connect` | control | Connect again to the car through the cable this device has already been allowed — the one a person connected on the screen before (operator, 2026-10-28). |
 | `monitoring_disconnect` | control | Let the cable go (the screen's DISCONNECT). |
-| `monitoring_open_tuner` | control | Move this tab to TUNER WORKS (MAPPING: |
+| `monitoring_open_tuner` | control | Move this tab to TUNER ACW (MAPPING: |
 | `monitoring_guide` | read | The procedure for the conversation (held by the relay, there while the tab sleeps; so is this answer). |
 | `monitoring_dev_request` | control | The operator's words to MONITORING's development, without the tab. |
 | `monitoring_dev_status` | control | Development's answers to the operator's requests. |

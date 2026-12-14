@@ -4,19 +4,20 @@
 # NO network requests of its own at runtime, which is what lets the policy below
 # be this tight: connect-src is 'self' purely so the page can fetch its own assets.
 #
-# The WORKS build (variant `preview`) is the one exception, decided by the operator
-# on 2026-09-23 (docs/PLAN.md §8-1): owners holding `owner_preview` get per-owner
+# The ACW build (variant `preview`; WORKS until 2026-12-02) is the one exception, decided
+# by the operator on 2026-09-23 (docs/PLAN.md §8-1): owners holding `owner_preview` get per-owner
 # SYNC — sessions they choose to send; error records, read records and the
 # investigations they hand over, which the app sends by itself —
-# shown in the WORKS build's own first-run dialog before anything is sent, and in
-# m3's privacy policy (#preview). Those requests go to /api/* on THIS origin,
-# behind the owner gate (functions/), so 'self' already covers them and connect-src
+# shown in the ACW build's own first-run dialog before anything is sent, and in
+# m3's privacy policy (#preview). Someone not signed in sends nothing. Those requests
+# go to /api/* on THIS origin, which the owner gate (functions/) answers only for a
+# signed-in owner, so 'self' already covers them and connect-src
 # did not widen. Keep it that way: widening it to https: would give away the one
 # property that makes a diagnostic tool safe to leave open in a garage. The assistant
 # bridge's socket is the same: the tab opens /api/bridge/socket on this origin, and
 # the function passes it through to the relay (functions/api/bridge/socket.ts).
 #
-# The same file serves both builds. The WORKS build's responses also pass through
+# The same file serves both builds. The ACW build's responses also pass through
 # functions/_middleware.ts, which keeps these headers and makes caching private.
 
 /*
@@ -42,11 +43,12 @@
   #
   # It used to be `/*.json` and `/ecu-data/*`, because those are the files with
   # a provenance question attached (THIRD-PARTY-NOTICES.md §3). But the pages
-  # that LINK them are just as findable, and this whole deployment is meant to
-  # sit behind a gate — a crawler reaching the index at all is a symptom worth
-  # not having. It costs one header on assets nobody would index anyway.
+  # that LINK them are just as findable. Since 0.7.0 the ACW build's app is open
+  # to everyone, but it is still not meant to be found by search: people come to
+  # it from m3. It costs one header on assets nobody would index anyway.
   #
   # This is a REQUEST, not access control. The gate is what actually keeps the
-  # tables private — the owner gate on the WORKS build, Cloudflare Access on the
-  # production project — and `noindex` and `robots.txt` only ask politely.
+  # tables private — the owner gate on the ACW build, which serves /ecu-data/ only
+  # to a signed-in owner (functions/_middleware.ts OWNER_ONLY) — and `noindex` and
+  # `robots.txt` only ask politely.
   X-Robots-Tag: noindex

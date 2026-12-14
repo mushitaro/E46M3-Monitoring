@@ -137,6 +137,10 @@ function Item({ children }: { children: React.ReactNode }) {
 export function PreviewNotice({ copy: n, policyHref }: { copy: Localised['disclaimer_preview']; policyHref: string }) {
     return (
         <section className="space-y-2 border-t border-slate-800 pt-3">
+            {/* ACW (operator 2026-12-02): who may use it first, then what a sign-in adds, then what it sends. */}
+            <p>{n.open}</p>
+            <p>{n.who}</p>
+            <p>{n.tables}</p>
             <p>{n.lead}</p>
             <ul className="space-y-2">
                 <Sent title={n.sessionsTitle} when={n.sessionsWhen}>

@@ -11,7 +11,7 @@
  * (`dropStalePlans`). Removing a whole record goes with removing what it belongs to, and
  * is not offered yet.
  *
- * WORKS-only, like lib/sync.
+ * ACW-only, like lib/sync.
  */
 import { appNow, isAnchored, onAnchor } from '@tsunagi/monitoring-engine';
 import { inTransaction, NOTEBOOK } from '../sync/db';
@@ -100,7 +100,7 @@ export function addEntries(entries: readonly NotebookEntry[], opts: { fromAccoun
 /**
  * Put CO-WORK's times right when this page first hears the server's time (./clock `retimed`), and
  * call `changed` when any moved. Where the time was heard before this was called, the entries still
- * dated before the WORKS build are settled at once. Returns the unsubscribe.
+ * dated before the ACW build are settled at once. Returns the unsubscribe.
  */
 export function watchNotebookClock(changed: () => void): () => void {
     const run = async (step: number) => {

@@ -1,5 +1,5 @@
 /**
- * A read record: one read the WORKS build sent to the car, and what came back — the policy's
+ * A read record: one read the ACW build sent to the car, and what came back — the policy's
  * 「読み取りの記録」. Sent by the app itself, success or failure, so the operator can see which reads
  * a module answers, parked or moving, and fix the tool where it does not.
  *

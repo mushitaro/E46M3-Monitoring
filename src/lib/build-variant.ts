@@ -36,7 +36,7 @@ export function useBuildVariant(): string {
     return useSyncExternalStore(subscribeNever, readTag, () => '');
 }
 
-/** WORKS | STAGING | '' (production). Display only — brand-preview writes it from scripts/brand-label.mjs. */
+/** ACW | STAGING | '' (production). Display only — brand-preview writes it from scripts/brand-label.mjs. */
 export function useBuildLabel(): string {
     return useSyncExternalStore(subscribeNever, readLabel, () => '');
 }

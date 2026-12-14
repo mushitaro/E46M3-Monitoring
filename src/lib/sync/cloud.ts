@@ -2,30 +2,21 @@
  * The account half of SYNC: this app's own /api/sessions and /api/diagnostics, through the owner
  * gate, with the cookie the gate set when the owner arrived from m3.
  *
- * Every call here first asks `canSync()`, and a build that answers no makes NO request — not a
- * failed one, none. That is the property production depends on (THIRD-PARTY-NOTICES §1): it has
- * no `app-variant` tag, so `isPreviewBuild()` is false, and neither is the dev server, which never
- * carries the tag and has no /api to talk to.
- *
- * The preview answers no as well until the owner has acknowledged what it sends — the notice in its
- * first-run dialog (lib/previewNotice.ts). Until then it is production as far as the network is
- * concerned: nothing is sent, listed or asked, not even whether the owner is signed in.
+ * Every call here goes through `ownerApi` (lib/sync/ownerApi): nothing at all unless `canSync()` —
+ * the ACW build (app-variant=preview), once its notice is acknowledged; production and `next dev`
+ * make no request, not a failed one, none (THIRD-PARTY-NOTICES §1) — and then nothing unless the
+ * gate says this browser is signed in with the right. The ACW build is open to everyone (operator,
+ * 2026-12-02), and for someone not signed in nothing is sent, listed or asked beyond that question.
  *
  * No token, no settings: the requests are same-origin and the gate knows who is asking. Nothing
  * here sends an owner id — the server takes the owner from the gate, never from the body.
  */
-import { previewNoticeAcknowledged } from '@/lib/previewNotice';
-import { api, gunzipB64, gzipB64, isPreviewBuild, type ApiResult } from './owner-sync';
+import { gunzipB64, gzipB64, type ApiResult } from './owner-sync';
+import { canSync, ownerApi } from './ownerApi';
 import { isSavedSession, summarise, type SavedSession } from '@tsunagi/monitoring-engine';
 
-/**
- * Whether the account half may make a request: the preview build, once its notice has been
- * acknowledged. Asked at the moment of each call rather than once, so an acknowledgement opens it
- * and nothing before one can.
- */
-export const canSync = (): boolean => isPreviewBuild() && previewNoticeAcknowledged();
-
-const notSent = <T>(): ApiResult<T> => ({ ok: false, status: 0, data: null, expired: false, tooLarge: false });
+/** Re-exported where the callers have always found it (lib/sync/ownerApi holds it now). */
+export { canSync };
 
 /** A cloud session as the list shows it — every column but the blob. */
 export interface CloudSessionRow {
@@ -57,9 +48,8 @@ export interface CloudDiagnosticRow {
 }
 
 export async function sendSession(s: SavedSession): Promise<ApiResult<{ id: string; storedBytes: number }>> {
-    if (!canSync()) return notSent();
     const sum = summarise(s);
-    return api('/api/sessions', {
+    return ownerApi('/api/sessions', {
         method: 'POST',
         body: {
             id: s.id,
@@ -77,8 +67,7 @@ export async function sendSession(s: SavedSession): Promise<ApiResult<{ id: stri
 }
 
 export async function listCloudSessions(): Promise<ApiResult<{ sessions: CloudSessionRow[] }>> {
-    if (!canSync()) return notSent();
-    return api('/api/sessions');
+    return ownerApi('/api/sessions');
 }
 
 /**
@@ -86,8 +75,7 @@ export async function listCloudSessions(): Promise<ApiResult<{ sessions: CloudSe
  * when it could not be fetched or is not a session this build can read.
  */
 export async function fetchCloudSession(id: string): Promise<{ session: SavedSession | null; result: ApiResult<unknown> }> {
-    if (!canSync()) return { session: null, result: notSent() };
-    const r = await api<{ sessionGz: string | null }>(`/api/sessions/${encodeURIComponent(id)}`);
+    const r = await ownerApi<{ sessionGz: string | null }>(`/api/sessions/${encodeURIComponent(id)}`);
     if (!r.ok || !r.data?.sessionGz) return { session: null, result: r };
     try {
         const parsed: unknown = JSON.parse(new TextDecoder().decode(await gunzipB64(r.data.sessionGz)));
@@ -98,16 +86,13 @@ export async function fetchCloudSession(id: string): Promise<{ session: SavedSes
 }
 
 export async function deleteCloudSession(id: string): Promise<ApiResult<unknown>> {
-    if (!canSync()) return notSent();
-    return api(`/api/sessions/${encodeURIComponent(id)}`, { method: 'DELETE' });
+    return ownerApi(`/api/sessions/${encodeURIComponent(id)}`, { method: 'DELETE' });
 }
 
 export async function listDiagnostics(): Promise<ApiResult<{ diagnostics: CloudDiagnosticRow[] }>> {
-    if (!canSync()) return notSent();
-    return api('/api/diagnostics');
+    return ownerApi('/api/diagnostics');
 }
 
 export async function deleteDiagnostic(id: string): Promise<ApiResult<unknown>> {
-    if (!canSync()) return notSent();
-    return api(`/api/diagnostics/${encodeURIComponent(id)}`, { method: 'DELETE' });
+    return ownerApi(`/api/diagnostics/${encodeURIComponent(id)}`, { method: 'DELETE' });
 }

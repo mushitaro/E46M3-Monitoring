@@ -9,27 +9,29 @@
  * in, the AI switch says it needs a sign-in, and nothing goes to the API.
  */
 const NOTICE = 'サインインすると使えます';
+// The pane names the dictionary with what it is, once (operator 2026-12-14: 「モジュールの表」 was not understood).
+const DICTIONARY = '診断の辞書（車両の各モジュールに何を問い、返ってきた答えをどう読むかを定めたデータ）は、';
 
 const textOf = (page) => page.evaluate(() => document.body.innerText);
 
 const scenario = {
     id: 'S37',
-    title: 'ACW 版をサインインせずに開く：表と AI はサインインすると使えると言い、何も送らない',
+    title: 'ACW 版をサインインせずに開く：診断の辞書と AI はサインインすると使えると言い、何も送らない',
     story:
-        'サインインしていない人が ACW 版を開く。モジュールとジョブの表は BMW の資料から作ったものなので、サインインした方にだけ渡す。' +
-        '画面は、表を求めて断られ続けるのではなく、サインインすると使えることと、MESH とサインインへの道を言う。AI のボタンもサインインが要ると言う。' +
-        'PRACTICE を押して CONNECT しても、表と API へは一度も問い合わせない。',
+        'サインインしていない人が ACW 版を開く。診断の辞書は BMW の資料から作ったものなので、サインインした方にだけ渡す。' +
+        '画面は、診断の辞書を求めて断られ続けるのではなく、サインインすると使えることと、MESH とサインインへの道を言う。AI のボタンもサインインが要ると言う。' +
+        'PRACTICE を押して CONNECT しても、診断の辞書と API へは一度も問い合わせない。',
     gate: 'visitor',
     steps: [
         {
             check: {
-                desc: 'MAIN が「表はサインインすると使えます」と言い、MESH とサインインへの道がある（HTTP 401 の文字は出ない）',
+                desc: 'MAIN が「診断の辞書（…）は、サインインすると使えます」と言い、MESH とサインインへの道がある（HTTP 401 の文字は出ない）',
                 run: async (page) => {
                     await page.waitForTimeout(1500);
                     const text = await textOf(page);
                     const mesh = await page.locator('a[href^="https://m3.tsunagi.app/mesh"]:visible').count();
                     const signIn = await page.locator('button:visible:has-text("Sign in")').count();
-                    const ok = text.includes(`モジュールとジョブの表は、${NOTICE}`) && mesh > 0 && signIn > 0 && !/HTTP 401|Could not load/.test(text);
+                    const ok = text.includes(`${DICTIONARY}${NOTICE}`) && mesh > 0 && signIn > 0 && !/HTTP 401|Could not load/.test(text);
                     return ok ? true : JSON.stringify({ notice: text.includes(NOTICE), mesh, signIn, error: /HTTP 401|Could not load/.test(text) });
                 },
             },
@@ -46,10 +48,10 @@ const scenario = {
             },
         },
         { ui: 'practice', means: 'PRACTICE に印が付く' },
-        { ui: 'click', text: 'CONNECT', settle: 2500, means: '模擬の車につなぐ（表が無いので、読むものは出ない）' },
+        { ui: 'click', text: 'CONNECT', settle: 2500, means: '模擬の車につなぐ（診断の辞書が無いので、読むものは出ない）' },
         {
             check: {
-                desc: '表と API へは一度も問い合わせない。サインインの問い合わせ（/_gate/status）は 2 回まで',
+                desc: '診断の辞書と API へは一度も問い合わせない。サインインの問い合わせ（/_gate/status）は 2 回まで',
                 run: async (page, st) => {
                     await page.waitForTimeout(1000);
                     const r = st.requests ?? [];

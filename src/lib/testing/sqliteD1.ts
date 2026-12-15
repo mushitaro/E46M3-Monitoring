@@ -40,11 +40,27 @@ function statement(db: Database, sql: string, values: unknown[] = []): D1Prepare
     };
 }
 
+const migrationFiles = () => readdirSync(MIGRATIONS).filter((n) => n.endsWith('.sql')).sort();
+const applyFiles = (db: Database, files: string[]) => {
+    for (const f of files) db.exec(readFileSync(path.join(MIGRATIONS, f), 'utf-8'));
+};
+
 /** A fresh database with every migration applied, and the raw handle for a test's own queries. */
 export function sqliteD1(): { d1: D1Database; db: Database } {
     const db = new DatabaseSync(':memory:');
-    for (const f of readdirSync(MIGRATIONS).filter((n) => n.endsWith('.sql')).sort()) {
-        db.exec(readFileSync(path.join(MIGRATIONS, f), 'utf-8'));
-    }
+    applyFiles(db, migrationFiles());
     return { d1: { prepare: (sql) => statement(db, sql) }, db };
+}
+
+/**
+ * The store as it stood before a migration: every file named before `first` applied, so a test can
+ * fill it as the real store was, then `applyRest()` runs `first` and whatever follows it (a data
+ * migration is tested against rows, not against an empty schema). `rest` lists those files.
+ */
+export function sqliteD1Before(first: string): { d1: D1Database; db: Database; rest: string[]; applyRest: () => void } {
+    const db = new DatabaseSync(':memory:');
+    const files = migrationFiles();
+    applyFiles(db, files.filter((f) => f < first));
+    const rest = files.filter((f) => f >= first);
+    return { d1: { prepare: (sql) => statement(db, sql) }, db, rest, applyRest: () => applyFiles(db, rest) };
 }

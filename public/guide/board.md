@@ -6,7 +6,7 @@
 
 PROBE のセッションは、任された調査の一回分（CO-WORK の記録一つ）。
 
-1. **始める**：オーナーが「新しく始めて」と言ったら、`monitoring_session`（`action: new`、`confirmed: true`）で空のセッションを開き、オーナーの言葉で `monitoring_investigate`。画面で NEW SESSION が押されていれば、それが開いている。言葉の前に計画は書けない。
+1. **始める**：オーナーが「新しく始めて」と言ったら、`monitoring_session`（`action: new`、`confirmed: true`）で空のセッションを開き、オーナーの言葉で `monitoring_investigate`（範囲の決め方は topic investigate の 2、症状なら topic symptom の 2）。画面で NEW SESSION が押されていれば、それが開いている。言葉の前に計画は書けず、計画はその委任の範囲（モジュール・期間）の中だけ。
 2. **形を決めてデータを取る**：`monitoring_plan` で形（読む項目と判定）を書き、`monitoring_probe` で走らせる。
 3. **引き継ぐ**：「次に進めて」「来週も同じで」と言われたら、`monitoring_session`（`action: next`、`confirmed: true`）。委任と形が新しいセッションに移り、前のセッションとつながる（`follows`）。データを取る前のセッションは引き継げない。
 4. **項目を足す・外す**：データを取った形は変わらない。足す・外すときは `monitoring_plan` で新しい版を書く。足した項目はその版の最初の実行から、外した項目はそれまでの記録が残る。言うときは「v3 から油温を足しました。比べられるのは次の回からです」。

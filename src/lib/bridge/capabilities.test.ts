@@ -90,7 +90,7 @@ const SCANNED_DIRS = ['docs', 'public/guide', 'src', 'packages/monitoring-engine
 const SKIP = new Set(['docs/PLAN.md', 'docs/NO-STOP.md', 'src/lib/bridge/capabilities.test.ts']);
 
 function files(): string[] {
-    const out = ['README.md', 'CLAUDE.md'];
+    const out = ['README.md', 'AGENTS.md', 'CLAUDE.md'];
     const walk = (rel: string) => {
         for (const e of readdirSync(path.join(ROOT, rel), { withFileTypes: true })) {
             const r = `${rel}/${e.name}`;
@@ -204,7 +204,7 @@ describe.skipIf(!HAVE_DATA)('monitoring_capabilities: the modules, from the cata
         // 0x56: ASC MK20 early, DSC late, no rule — the owner says which (monitoring_variant).
         expect(by.get('ascmk20')?.chosenBy).toBe('owner');
         expect(by.get('dsc_e46')?.chosenBy).toBe('owner');
-        // MK60 is read on an M3 (KWP on the DS2 line, CLAUDE.md).
+        // MK60 is read on an M3 (KWP on the DS2 line, AGENTS.md).
         expect(by.get('dsc_mk60')?.chosenBy).toBe('profile-default');
         expect(by.get('lws5')?.chosenBy).toBe('profile-default');
     });

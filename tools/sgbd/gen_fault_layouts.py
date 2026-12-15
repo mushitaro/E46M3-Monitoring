@@ -3,7 +3,7 @@
 """Where each module's fault read puts its fault codes — read off the module's own SGBD, run by EdiabasLib.
 
 `public/ecu-data/fault-layouts.json`. The app decodes the MSS54's fault memory with a decoder of its own
-(`packages/ds2-mss54`); every other module's answer used to stay bytes (CLAUDE.md). The bytes are not
+(`packages/ds2-mss54`); every other module's answer used to stay bytes (AGENTS.md). The bytes are not
 private to the SGBD, though: its FS_LESEN job reads them, and EdiabasLib runs that job. So, for each
 module here, this
 

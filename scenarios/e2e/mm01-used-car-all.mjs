@@ -98,7 +98,7 @@ const scenario = {
                             bad.push(`${name}：故障が読めない（生のバイトだけ）`);
                             continue;
                         }
-                        // A location its SGBD gives no name: said honestly as such, never shown as a name (CLAUDE.md, provenance).
+                        // A location its SGBD gives no name: said honestly as such, never shown as a name (AGENTS.md, provenance).
                         if (f.unnamed && f.textJa === 'この場所の名前は SGBD に無い') {
                             /* honest */
                         } else if (!f.text || /unbekannt|reserviert/i.test(f.text)) bad.push(`${name}：名前が無い（「${f.text}」）`);

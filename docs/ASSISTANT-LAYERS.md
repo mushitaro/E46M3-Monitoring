@@ -54,7 +54,7 @@
    │ C2 ナレッジ           │ R2 アプリの指示  mcp-hello.ts                  │ M2 guide 17 本      public/guide/*.md
    │   （repo の写し）     │ R3 monitoring_guide の殻（中継が答える）         │ M3 capabilities     src/lib/bridge/capabilities.ts
    │ C3 上げた Skill       │ R4 説明の切り詰め（1,024 字）works.ts           │ M4 答えと断りの文    facade・i18n・notSentText
-   │   monitoring-drive    │ R5 同意の画面    index.ts                       │ M5 repo の文書      README・CLAUDE.md・docs/
+   │   monitoring-drive    │ R5 同意の画面    index.ts                       │ M5 repo の文書      README・AGENTS.md・docs/
    │                      │ R6 Skill の原本   plugin/skills/                 │ M6 机の Skill       .claude/skills/
    │                      │ R7 配布の文書     INSTALL.md・plugin/README・    │ M7 評価の例題       scenarios/cases.json・capabilities.json
    │                      │                  src/guide.ts（公開 howToUse） │
@@ -85,7 +85,7 @@ hello：タブが ASSISTANT をオンにすると、M1 の道具の一覧と M2 
 | **M2 guide** | `public/guide/index.md`＋16 トピック（合計 58 KB） | index：前提・できること・三つのモード・診断のサイクル・話し方・言わないこと・トピック表。トピック：場面ごとの手順と例 | hello。中継が持つ | R3 |
 | **M3 capabilities** | `src/lib/bridge/capabilities.ts`（#97） | 道具の一覧・運営者の表（性質ごとの いつ・どこまで・誰が・道具）・決まり・止める理由 S1〜S7 と次の手・断り→S の表・画面の人だけのこと | `monitoring_capabilities`（**タブが答える**）と、生成文書 `docs/CAPABILITIES.md` | 24 KB（検査） |
 | **M4 答えと断りの文** | `src/lib/i18n/{ja,en}.ts` の `runBlock`、`src/lib/notSentText.ts`、`src/lib/actuation.ts`、`src/hooks/useMonitoringFacade.ts` の中の英文（`reason:` が 33 か所） | 道具が断ったときに AI が言い換える文 | 道具の答えの中 | — |
-| **M5 repo の文書** | `README.md`、`CLAUDE.md`、`docs/*.md`（AUTONOMY・ENGINE・FITMENT・NO-STOP ほか） | 開発者向け。Chat のナレッジに repo が入っていると Chat も読む | C2 経由 | — |
+| **M5 repo の文書** | `README.md`、`AGENTS.md`、`docs/*.md`（AUTONOMY・ENGINE・FITMENT・NO-STOP ほか） | 開発者向け。Chat のナレッジに repo が入っていると Chat も読む | C2 経由 | — |
 | **M6 机の Skill** | `.claude/skills/monitoring-desk`・`monitoring-loop` | 机の側の一周、道具の穴の直し方 | 開発のセッション | — |
 | **M7 評価の例題** | `scenarios/cases.json`（39 件と `nevers` 15 個）、`scenarios/capabilities.json` | 「この頼みにはこのトピック・道具・してはいけないこと」 | 机と自律ループが開発の順を決めるのに使う。AI には届かない | — |
 

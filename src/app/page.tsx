@@ -1384,7 +1384,7 @@ export default function Home() {
                   k,
                   k === 'memory' || panes[k] === null ? panes[k] : (
                       <div className="py-2">
-                          <AcwSignIn line={t.tables_why} onSignIn={signInFromPane} />
+                          <AcwSignIn line={t.tables_why} onSignIn={signInFromPane} moromi={false} />
                       </div>
                   ),
               ]),

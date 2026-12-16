@@ -5,10 +5,14 @@
  * was refused each time, and showed "Could not load the catalogue for mss54 (HTTP 401)"; PRACTICE and
  * READ did nothing (measured on `wrangler pages dev`, 2026-12-14).
  *
- * Now: the tables are not asked for, the panes say what a sign-in adds with the way to MESH and to sign
- * in, the AI switch says it needs a sign-in, and nothing goes to the API.
+ * Now: the tables are not asked for, the panes say what a sign-in adds with the way to sign in, the AI
+ * switch says it needs a sign-in, and nothing goes to the API. The one line about MOROMI and MESH is where
+ * the AI is connected, not in the panes (2026-12-16). READ pressed in PRACTICE says, under the ring, why
+ * nothing comes back.
  */
 const NOTICE = 'サインインすると使えます';
+// The hub's line once READ is pressed without the tables (2026-12-16: before, the press showed nothing).
+const REFUSED = 'BMW 由来の診断データが無いため、読めません。';
 // The pane names the data with what it is, once (operator 2026-12-14: 「モジュールの表」 was not understood).
 const DATA = 'BMW 由来の診断データ（車両の各モジュールに何を問い、返ってきた答えをどう読むかを定めたデータ。車両から読み取った結果のことではありません）は、';
 
@@ -25,14 +29,14 @@ const scenario = {
     steps: [
         {
             check: {
-                desc: 'MAIN が「BMW 由来の診断データ（…）は、サインインすると使えます」と言い、MESH とサインインへの道がある（HTTP 401 の文字は出ない）',
+                desc: 'MAIN が「BMW 由来の診断データ（…）は、サインインすると使えます」と言い、サインインへの道がある。MOROMI と MESH の案内は MAIN に無い（AI をつなぐ所だけ）。HTTP 401 の文字は出ない',
                 run: async (page) => {
                     await page.waitForTimeout(1500);
                     const text = await textOf(page);
                     const mesh = await page.locator('a[href^="https://m3.tsunagi.app/mesh"]:visible').count();
                     const signIn = await page.locator('button:visible:has-text("Sign in")').count();
-                    const ok = text.includes(`${DATA}${NOTICE}`) && mesh > 0 && signIn > 0 && !/HTTP 401|Could not load/.test(text);
-                    return ok ? true : JSON.stringify({ notice: text.includes(NOTICE), mesh, signIn, error: /HTTP 401|Could not load/.test(text) });
+                    const ok = text.includes(`${DATA}${NOTICE}`) && mesh === 0 && !text.includes('MOROMI') && signIn > 0 && !/HTTP 401|Could not load/.test(text);
+                    return ok ? true : JSON.stringify({ notice: text.includes(NOTICE), mesh, moromi: text.includes('MOROMI'), signIn, error: /HTTP 401|Could not load/.test(text) });
                 },
             },
         },
@@ -49,6 +53,16 @@ const scenario = {
         },
         { ui: 'practice', means: 'PRACTICE に印が付く' },
         { ui: 'click', text: 'CONNECT', settle: 2500, means: '模擬の車につなぐ（BMW 由来の診断データが無いので、読むものは出ない）' },
+        { ui: 'click', text: 'READ', settle: 1500, means: 'READ を押す（読むものは出ない）' },
+        {
+            check: {
+                desc: '押したハブの上の一行が、なぜ何も出ないかを言う（「BMW 由来の診断データが無いため、読めません。」）',
+                run: async (page) => {
+                    const text = await textOf(page);
+                    return text.includes(REFUSED) ? true : `無い：${REFUSED}`;
+                },
+            },
+        },
         {
             check: {
                 desc: 'BMW 由来の診断データと API へは一度も問い合わせない。サインインの問い合わせ（/_gate/status）は 2 回まで',

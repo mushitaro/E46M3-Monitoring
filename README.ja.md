@@ -4,7 +4,7 @@
 [English](README.md) | 日本語
 <!-- END:readme-switch -->
 
-<!-- readme: reviewed 0.7.1, english 81b77b269b6d -->
+<!-- readme: reviewed 0.7.2, english ecc96c92e2c2 -->
 
 BMW E46 M3 のモジュールを、ブラウザから DS2 で読みます。E46 M3 の 52 モジュール（エンジン MSS54、変速機 SMG II、DSC、ボディ・快適装備・AV）と、M3 でない E46 の DS2 の DME 5 つと GS20 変速機。故障メモリ・ライブ値・学習値・データログ・作動テスト・整備の手順を、K+DCAN ケーブルに直接。TSUNAGI///M の MONITORING のツールです。
 
@@ -98,7 +98,7 @@ npx wrangler pages dev out --port 8799
 リリースは、TSUNAGI///M の `tsunagi-m-release` に従います。
 <!-- END:readme-release -->
 
-`npm run deploy`（ゲートがあること、ソースが公開済みで作業ツリーがきれいなこと、公開してはならないものが追跡されていないことを確かめる）。版は `package.json` と `src/lib/version.ts` の数で、画面は「V0.7.1 β」と書きます。
+`npm run deploy`（ゲートがあること、ソースが公開済みで作業ツリーがきれいなこと、公開してはならないものが追跡されていないことを確かめる）。版は `package.json` と `src/lib/version.ts` の数で、画面は「V0.7.2 β」と書きます。
 
 ## プライバシー
 

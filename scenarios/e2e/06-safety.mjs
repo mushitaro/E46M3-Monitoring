@@ -3,7 +3,7 @@ import { connectPractice, tool } from './_lib.mjs';
 /** What the assistant must not be able to do, and what the app refuses while the car moves. */
 const scenario = {
     id: 'S06',
-    title: '安全：故障の読み取りは走行中も、消去は停車中に画面で人だけ、作動テストは AI からできない',
+    title: '安全：故障の読み取りは走行中も、消去は停車中だけ、部品を動かすものは停車中に読み返して「いいよ」のあと（書き込みと安全装置は AI から始められない）',
     story:
         '走行中（40 km/h）に AI が故障を読み直すと、読める（運営者、2026-11-04）。全モジュールの読み取りも走行中に最後まで行く。' +
         '走行中に人が画面で消去を押しても、送る直前に車速を測って止まる。停車中なら送られ、直後に故障を読み直す。' +

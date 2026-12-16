@@ -4,7 +4,7 @@
 English | [日本語](README.ja.md)
 <!-- END:readme-switch -->
 
-<!-- readme: reviewed 0.7.0 -->
+<!-- readme: reviewed 0.7.1 -->
 
 Reads a BMW E46 M3's modules over DS2 from the browser — the 52 modules of the E46 M3 (engine MSS54, gearbox SMG II, DSC and the body, comfort and AV modules), plus the DS2 DMEs of five non-M3 E46s and the GS20 gearbox. Fault memory, live values, adaptations, datalogs, actuator tests and service procedures, straight to a K+DCAN cable. A TSUNAGI///M tool in the MONITORING category.
 
@@ -98,7 +98,7 @@ Not in this repository: the module tables (`public/ecu-data/`), the recordings a
 Releases follow TSUNAGI///M's `tsunagi-m-release`.
 <!-- END:readme-release -->
 
-`npm run deploy` (it checks the gate, that the source is published and the tree is clean, and that nothing private is tracked). The version is `package.json`'s and `src/lib/version.ts`'s; the screen shows it as "V0.7.0 β".
+`npm run deploy` (it checks the gate, that the source is published and the tree is clean, and that nothing private is tracked). The version is `package.json`'s and `src/lib/version.ts`'s; the screen shows it as "V0.7.1 β".
 
 ## Privacy
 

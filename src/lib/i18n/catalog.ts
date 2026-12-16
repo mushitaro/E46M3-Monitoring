@@ -354,6 +354,8 @@ export interface Localised {
     assistant_needsSignIn: string;
     /** The notice line, when the module tables are not this page's (lib/ecuDataAccess). */
     tables_signIn: string;
+    /** The hub's line once the ring is pressed while the tables are locked: why nothing came. */
+    tables_readRefused: string;
     /** In the panes, the same at more length: why, and that nothing is sent. */
     tables_why: string;
     assistant_state: Record<'off' | 'connecting' | 'live' | 'retrying' | 'held' | 'offline' | 'stopped', string>;

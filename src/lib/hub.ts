@@ -126,11 +126,14 @@ export function hubNoticeFor(input: {
     linkError?: string;
     /** The module tables are for a signed-in owner, and nobody is (lib/ecuDataAccess): what a sign-in adds, not an error. */
     tablesLocked?: string;
+    /** The ring was pressed while the tables are locked: why nothing came back, where it was pressed. */
+    tablesRefused?: string;
     catalogError?: string;
     busyLabel?: string;
     viewNotice?: string;
 }): { text?: string; tone: NoticeTone } {
     if (input.linkError) return { text: input.linkError, tone: 'error' };
+    if (input.tablesRefused) return { text: input.tablesRefused, tone: 'warn' };
     if (input.tablesLocked) return { text: input.tablesLocked, tone: 'info' };
     if (input.catalogError) return { text: input.catalogError, tone: 'warn' };
     if (input.busyLabel) return { text: input.busyLabel, tone: 'info' };

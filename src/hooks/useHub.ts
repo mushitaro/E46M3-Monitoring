@@ -1,5 +1,6 @@
 'use client';
 
+import { useState } from 'react';
 import { CircleDot, Database, Play, PlayCircle, Radar, Radio, Square, Zap } from 'lucide-react';
 import type { HubConfig, NoticeTone } from '@/components/Hub';
 import type { useDs2Link } from '@/hooks/useDs2Link';
@@ -149,15 +150,27 @@ export function useHub(input: {
     // One line, one precedence: a link error outranks a catalog error outranks
     // whatever the hub wanted to say about cost or progress. The hub's own
     // notice is never urgent, so it always loses.
+    // An ACW visitor in PRACTICE pressed READ (or any ring that reads) and nothing came — the tables it
+    // stands on are not this page's (lib/ecuDataAccess), and the press looked unheard (2026-12-16). The
+    // press still goes where it went; the line it was pressed under now says why nothing comes back, in
+    // the warning's colour, for as long as the link is up. The tables are not handed out for it.
+    const [lockedPress, setLockedPress] = useState(false);
+    const lockedHere = !!input.tablesLocked && input.tab !== 'memory' && link.state !== 'disconnected';
+    const shown: HubConfig =
+        lockedHere && hub.onClick && !hub.disabled
+            ? { ...hub, onClick: () => { setLockedPress(true); hub.onClick?.(); } }
+            : hub;
+
     const notice = hubNoticeFor({
         // A refusal for the module at the address said in the reader's words (SC10); any other error as the link gives it.
         linkError: link.error ? (variantRefusalLine(link.error, t) ?? link.error) : undefined,
+        tablesRefused: lockedHere && lockedPress ? t.tables_readRefused : undefined,
         tablesLocked: input.tablesLocked ? t.tables_signIn : undefined,
         catalogError: input.catalogError ?? undefined,
         viewNotice: hub.notice,
     });
 
-    return { hub, notice };
+    return { hub: shown, notice };
 }
 
 /** The hub's line while a recording runs: 記録中 m:ss · rpm · km/h · samples, from the latest sample. */

@@ -96,6 +96,11 @@ export function TabBar(props: Omit<Parameters<typeof MonitoringTabBar>[0], 'labe
  * mode and DISCONNECT (or PRACTICE) at the right end of the second. Still one
  * reserved height, only a taller one; the query is page.tsx's NARROW_GRID.
  *
+ * Held upright too, from 2026-12-16: a phone's HUB is the screen's width, and one
+ * line connected in PRACTICE left the chip 87px at 390 and 57 at 360 — "ALL
+ * MODUL…", when the name is what the chip is for. So the two lines hold below 900
+ * in both orientations; HUB is 32px taller on a phone, and MAIN gives it.
+ *
  * Before this, nothing yielded. The chip was pushed out past the column's edge
  * and clipped there: at 360x800 it ran to x=413, the row overflowed by 73px
  * disconnected and by 222 connected, and the control panel scrolled 53px
@@ -142,15 +147,15 @@ export function ModuleRow({
 }) {
     const { t } = useLang();
     return (
-        <div className="flex h-[32px] items-center gap-3 px-2 [@media(max-width:899px)_and_(orientation:landscape)]:h-16 [@media(max-width:899px)_and_(orientation:landscape)]:flex-wrap [@media(max-width:899px)_and_(orientation:landscape)]:gap-y-0">
-            <div className="flex min-w-0 items-center gap-3 [@media(max-width:899px)_and_(orientation:landscape)]:h-8 [@media(max-width:899px)_and_(orientation:landscape)]:basis-full">
+        <div className="flex h-[32px] items-center gap-3 px-2 [@media(max-width:899px)]:h-16 [@media(max-width:899px)]:flex-wrap [@media(max-width:899px)]:gap-y-0">
+            <div className="flex min-w-0 items-center gap-3 [@media(max-width:899px)]:h-8 [@media(max-width:899px)]:basis-full">
                 {/* MODULE, the word only (canvas v20). Where the row is short it yields and stays for a reader. */}
                 <span className={`shrink-0 ${LABEL} text-slate-500`}>
                     <span className="sr-only min-[1280px]:not-sr-only">{t.module}</span>
                 </span>
                 <EcuSelect index={index} value={all && allowAll ? ALL_MODULES : ecuId} module={ecuId} connected={connected} allowAll={allowAll} onChange={onChangeEcu} hidden={hidden} language={readoutLanguage} />
             </div>
-            <div className="ml-auto flex shrink-0 items-center gap-3 [@media(max-width:899px)_and_(orientation:landscape)]:h-8">
+            <div className="ml-auto flex shrink-0 items-center gap-3 [@media(max-width:899px)]:h-8">
                 {!connected ? (
                     <PracticeToggle checked={practiceArmed} disabled={practiceLocked} onChange={onPractice} />
                 ) : (

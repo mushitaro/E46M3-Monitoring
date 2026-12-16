@@ -130,33 +130,44 @@ export function AppHeader({
                 }}
             />
 
-            <div className="flex min-w-0 flex-1 items-center gap-3">
+            <div className="flex min-w-0 flex-1 items-center gap-2 min-[900px]:gap-3">
                 <StatusLed state={state} mode={mode} hasError={hasError} showLabel={false} />
 
                 {/* WORDMARK, not LABEL. This shipped at 10px — the app's own
                     name set at tab-label size, while the reference app's header
                     reads at 14px. Measured side by side at the same viewport:
                     10px/1px tracking here against 14px/1.4px there.
-                    `truncate`, not `shrink-0`: under ~350px the row runs out
-                    even at 11px, and something has to give. The badge cannot —
-                    it is the build's identity — and a covered name is worse
-                    than a shortened one. At 320 it reads E46M3 /// MONI…, which
-                    still says which tool has the cable. */}
-                <h1 className={`min-w-0 truncate ${WORDMARK} text-slate-200`}>
-                    E46M3
-                    <MMark className="mx-1.5" />
-                    {t.appRole}
+                    Under ~400px the row runs out even at 11px, and something has
+                    to give. The badge cannot — it is the build's identity — and a
+                    covered name is worse than a shortened one. */}
+                {/* What gives way is the front, never the role (2026-12-16, the family's one answer — TUNER
+                    and BOOT the same): `/// MONITORING` is `shrink-0` and E46M3 truncates first. It used to
+                    be the role that went — "E46M3 /// M…" at 390 connected in PRACTICE, the one word that
+                    says which tool has the cable. The role at 11px wants ~100px; 390 gave the whole name 91
+                    and 360 gave it 61 (measured), so the badges stack below 900 (next) and the row's gaps
+                    are 8 there. */}
+                <h1 className={`flex min-w-0 items-baseline whitespace-nowrap ${WORDMARK} text-slate-200`}>
+                    <span className="min-w-0 truncate">E46M3</span>
+                    <span className="shrink-0">
+                        <MMark className="mx-1.5" />
+                        {t.appRole}
+                    </span>
                 </h1>
 
-                {buildLabel && <Pill tone="caution">{buildLabel}</Pill>}
-                {/* PRACTICE in words, at every width, while the practice car is what is connected (SC01
-                    step 2): the dot's hue alone says it only to someone who knows the hue. Never a
-                    shade of "connected" (StatusLed). */}
-                {mode === 'practice' && state !== 'disconnected' && (
-                    <Pill tone="secondary" title={t.mode_practice}>
-                        {t.practice}
-                    </Pill>
-                )}
+                {/* ACW over PRACTICE below 900, as BOOT's header carries them on a phone: side by side the
+                    two took 122px of a 342px row, and the role above had no room left (360: 61px). One
+                    column is the wider of the two, 70px. A row again from 900. */}
+                <div className="flex shrink-0 flex-col items-start gap-0.5 min-[900px]:flex-row min-[900px]:items-center min-[900px]:gap-3">
+                    {buildLabel && <Pill tone="caution">{buildLabel}</Pill>}
+                    {/* PRACTICE in words, at every width, while the practice car is what is connected (SC01
+                        step 2): the dot's hue alone says it only to someone who knows the hue. Never a
+                        shade of "connected" (StatusLed). */}
+                    {mode === 'practice' && state !== 'disconnected' && (
+                        <Pill tone="secondary" title={t.mode_practice}>
+                            {t.practice}
+                        </Pill>
+                    )}
+                </div>
                 {assistant && <AiSwitch assistant={assistant} />}
 
                 {/* As TUNER writes and places it (owner, 2026-11-29): at every width, `ml-auto` below 900px so

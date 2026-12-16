@@ -153,6 +153,15 @@ describe('the notice line picks one text, in a fixed order', () => {
         expect(hubNoticeFor({ viewNotice: 'v' })).toEqual({ text: 'v', tone: 'info' });
     });
 
+    it('a press without the tables says why nothing came, in the warning, over the sign-in line', () => {
+        expect(hubNoticeFor({ tablesRefused: 'why', tablesLocked: 'sign in', catalogError: 'c', viewNotice: 'v' })).toEqual({
+            text: 'why',
+            tone: 'warn',
+        });
+        expect(hubNoticeFor({ tablesLocked: 'sign in', viewNotice: 'v' })).toEqual({ text: 'sign in', tone: 'info' });
+        expect(hubNoticeFor({ linkError: 'no reply', tablesRefused: 'why' })).toEqual({ text: 'no reply', tone: 'error' });
+    });
+
     it('returns a tone even with nothing to say, so the row keeps its height', () => {
         expect(hubNoticeFor({})).toEqual({ text: undefined, tone: 'info' });
     });

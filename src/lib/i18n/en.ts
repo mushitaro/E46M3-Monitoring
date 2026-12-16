@@ -767,8 +767,9 @@ export const en: Localised = {
     acw_features: AI_FEATURES,
     assistant_needsSignIn: 'Sign in to connect your AI assistant.',
     tables_signIn: 'Sign in to use the BMW-derived diagnostic data.',
+    tables_readRefused: 'Cannot read without the BMW-derived diagnostic data.',
     tables_why:
-        'Sign in to use the BMW-derived diagnostic data (the data that defines what to ask each module of the car and how to read the answer; it is not what is read from your car). It goes only to those who have bought MOROMI, and to owners of cars TSUNAGI has worked on who already hold the right to use it, when they are signed in. Without a sign-in, the reads that use it (fault and value reads, which is almost every read) are not available; nothing is sent then either.',
+        'Sign in to use the BMW-derived diagnostic data (the data that defines what to ask each module of the car and how to read the answer; it is not what is read from your car). Without a sign-in, the reads that use it (fault and value reads, which is almost every read) are not available; nothing is sent then either.',
     assistant_state: {
         off: 'Off',
         connecting: 'Connecting',

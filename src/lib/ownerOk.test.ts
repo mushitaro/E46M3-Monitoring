@@ -46,6 +46,7 @@ describe('the owner’s spoken OK', () => {
             '.github/workflows/autonomy-merge.yml',
             '.claude/skills/monitoring-loop/SKILL.md',
             'CLAUDE.md',
+            'AGENTS.md',
             'scripts/owner-ok.mjs',
             'scripts/autonomy-class.mjs',
             'packages/monitoring-engine/src/runGate.ts',

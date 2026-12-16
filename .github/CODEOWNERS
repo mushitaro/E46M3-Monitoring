@@ -3,6 +3,7 @@
 /.github/                         @mushitaro
 /.claude/                         @mushitaro
 /CLAUDE.md                        @mushitaro
+/AGENTS.md                        @mushitaro
 /scripts/autonomy-class.mjs       @mushitaro
 /scripts/owner-ok.mjs             @mushitaro
 /scripts/desk.mjs                 @mushitaro

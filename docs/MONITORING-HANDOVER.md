@@ -9,7 +9,7 @@
 
 ## 1. 何のためのものか
 
-BMW E46 M3 を DS2 で読むブラウザだけの診断ツール（`README.md`、`CLAUDE.md`）。対象は E46 M3 の 52 モジュールと、
+BMW E46 M3 を DS2 で読むブラウザだけの診断ツール（`README.md`、`AGENTS.md`）。対象は E46 M3 の 52 モジュールと、
 M3 でない DS2 の E46 の DME 5 つと GS20。全部で 82 モジュール・4,705 ジョブ。
 
 目的は、**全モジュールの全ジョブを運営者の表のとおりに止めずに送れるようにし、画面の人と AI が同じ行・同じ門を使い、
@@ -30,7 +30,7 @@ TSUNAGI///M の中では、カテゴリ `monitoring` のアプリ。TUNER は `m
 開発の PC には、この repo の clone、中継の clone、EDIABAS（`docs/REFERENCES.md`）がある。PC の clone は古いブランチの
 ままになっていることがあるので、使う前に `git checkout main && git pull`。
 
-読む順：`CLAUDE.md` → この文書 → `docs/NO-STOP.md` → `docs/ENGINE.md` → `docs/AUTONOMY.md` → `docs/PLAN.md`。
+読む順：`AGENTS.md` → この文書 → `docs/NO-STOP.md` → `docs/ENGINE.md` → `docs/AUTONOMY.md` → `docs/PLAN.md`。
 TSUNAGI///M の意匠と規範の正本は、非公開の `tsunagi-m` リポジトリの Skill（`tsunagi-m-design`・`tsunagi-m-ux` ほか）。
 
 ## 3. 配信と動かし方
@@ -48,10 +48,10 @@ TSUNAGI///M の意匠と規範の正本は、非公開の `tsunagi-m` リポジ�
   `wrangler.jsonc` の `LOOP_TRIGGER_ID` が指す定期実行を起こす。その定期実行は閉じるアカウントにあったので、続けるなら
   新しいアカウントで作り直し、二つを差し替える。机のトークンも `npm run desk:token -- issue loop` で出し直す。
   トークンが無いうちは、起こす口は何もしない。
-- **試験**：`CLAUDE.md` の「検査」。長い実行（デモテスト全部など）は、ブランチを push して GitHub のチェックで回す。
+- **試験**：`AGENTS.md` の「検査」。長い実行（デモテスト全部など）は、ブランチを push して GitHub のチェックで回す。
   ただし PR の CI はデータのトークンを持たずデモテストを回せないので、エンジン・門・電文の表を変える PR は、合流の前に
   クラウドのセッションで `M_SUPPORTERS=off npm run build:e2e && npm run e2e` を回す。
-- **版**：TUNER と同じ（`CLAUDE.md` の「デプロイ」）。アプリが変わる配信のたびに上げ、PR の題は版で始める。
+- **版**：TUNER と同じ（`AGENTS.md` の「デプロイ」）。アプリが変わる配信のたびに上げ、PR の題は版で始める。
 - **合流**：`.github/autonomy.json` の表。CI が通れば自動で合流し、決まり・門・ワークフローは人の承認クラス。
   開発のスレッドは自分の PR を CI が通ったら自分で合流し、Deploy WORKS が通るまで見る（運営者 2026-11-27）。
 
@@ -66,7 +66,7 @@ TSUNAGI///M の意匠と規範の正本は、非公開の `tsunagi-m` リポジ�
 
 ## 5. 運営者の決まり（守ること）
 
-`CLAUDE.md` に入っているものは繰り返さず、そこに無い働き方の決まりを残す。
+`AGENTS.md` に入っているものは繰り返さず、そこに無い働き方の決まりを残す。
 
 1. **「実車未確認」で止めない**（2026-11-26、`docs/NO-STOP.md`）。止めてよいのは §2 の S1〜S7 だけ。止めたら同じ番で次の手を出す。
 2. **できる・できないはコードから言う**（`monitoring_capabilities`、`docs/CAPABILITIES.md`）。

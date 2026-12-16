@@ -34,6 +34,7 @@ describe('the autonomy class', () => {
             '.github/workflows/autonomy-merge.yml',
             '.claude/skills/monitoring-loop/SKILL.md',
             'CLAUDE.md',
+            'AGENTS.md',
             'scripts/autonomy-class.mjs',
         ]) {
             expect(cls(p), p).toBe('human');

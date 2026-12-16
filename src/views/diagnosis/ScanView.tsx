@@ -104,7 +104,7 @@ function rowName(r: ScanResult, nameOf: (id: string) => string, t: ReturnType<ty
     const chosen = r.variant?.moduleId;
     if (chosen && r.modules.includes(chosen) && r.variant?.basis !== 'm3-fitment') return nameOf(chosen);
     if (r.modules.length === 1) return nameOf(r.modules[0]);
-    // 0x56: the early cars' ASC MK20 and the late cars' DSC share it, and no group file chooses (CLAUDE.md).
+    // 0x56: the early cars' ASC MK20 and the late cars' DSC share it, and no group file chooses (AGENTS.md).
     const byYear = r.modules.includes('ascmk20') && r.modules.includes('dsc_e46');
     return t.scan_undecided(r.modules.map(nameOf), byYear);
 }

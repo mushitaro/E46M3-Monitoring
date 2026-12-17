@@ -980,6 +980,7 @@ export default function Home() {
         facade,
         hello: { build: buildId || null, variant: preview ? 'preview' : null },
         defaultDevice: t.assistant_defaultDevice,
+        carLinked: link.state !== 'disconnected' && link.state !== 'connecting',
     });
 
     /**

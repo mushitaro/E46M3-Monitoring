@@ -5,7 +5,8 @@
  * For each CO-WORK record on the device that holds a mandate, one round:
  *
  *   1. take the record as the account holds it, and add here what the desk wrote — through the
- *      device store, so the rules check it again (lib/notebook/store `addEntries`);
+ *      device store, which checks its shape; the account already held it to the record's rules, and
+ *      its plan line is the one the device follows (lib/notebook/store `pullProblem`);
  *   2. send what the device wrote that the account does not have, if it was written while the
  *      record was delegated (lib/investigation/share `sendableEntry`);
  *   3. send each finished PROBE run the account does not have, if a mandate stood as it started.

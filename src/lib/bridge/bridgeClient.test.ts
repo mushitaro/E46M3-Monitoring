@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { BRIDGE_PROTOCOL, BridgeClient, MISSED_PONGS, toSocketUrl, type BridgeStatus, type Hello, type Net } from './bridgeClient';
+import { BRIDGE_PROTOCOL, BridgeClient, CLAIM_RETRY_S, MISSED_PONGS, toSocketUrl, type BridgeStatus, type Hello, type Net } from './bridgeClient';
 
 /**
  * The client against a fake socket and a fake ticket endpoint: what it offers, what it says first,
@@ -56,7 +56,7 @@ function fakeNet(initially = true) {
     return { net, set: (o: boolean) => { online = o; listeners.forEach((cb) => cb(o)); } };
 }
 
-function client(handlers: Record<string, (a: Record<string, unknown>) => Promise<unknown>> = {}, extra: { net?: Net; device?: () => { id: string; nav: boolean } } = {}) {
+function client(handlers: Record<string, (a: Record<string, unknown>) => Promise<unknown>> = {}, extra: { net?: Net; device?: () => { id: string; nav: boolean }; claims?: () => boolean } = {}) {
     const statuses: BridgeStatus[] = [];
     const c = new BridgeClient({
         ticketUrl: '/api/bridge/ticket',
@@ -68,6 +68,7 @@ function client(handlers: Record<string, (a: Record<string, unknown>) => Promise
         WebSocket: FakeSocket as unknown as typeof WebSocket,
         net: extra.net ?? fakeNet().net,
         device: extra.device,
+        claims: extra.claims,
     });
     return { c, statuses };
 }
@@ -219,6 +220,61 @@ describe('a tab of the same device replaced', () => {
         c.takeover();
         await vi.advanceTimersByTimeAsync(0);
         expect(FakeSocket.last).not.toBe(first);
+        c.stop();
+    });
+});
+
+describe('the head unit on the car', () => {
+    // A drive (2026-12-17): the head unit's page stalled, a laptop at home with no cable took the
+    // assistant, and the head unit sat held behind it — asking each minute never won a live laptop.
+    it('takes the assistant back within seconds, with takeover, while it claims it', async () => {
+        vi.useFakeTimers();
+        let linked = true;
+        const { c, statuses } = client({}, { device: () => ({ id: 'n'.repeat(22), nav: true }), claims: () => linked });
+        c.start();
+        await vi.advanceTimersByTimeAsync(0);
+        const first = FakeSocket.last!;
+        first.open();
+        first.onclose?.({ code: 4000, reason: 'taken' });
+        expect(statuses.at(-1)).toMatchObject({ state: 'held' });
+        await vi.advanceTimersByTimeAsync(CLAIM_RETRY_S * 1000);
+        const second = FakeSocket.last!;
+        expect(second).not.toBe(first);
+        expect(new URL(second.url).searchParams.get('takeover')).toBe('1');
+        // The cable pulled while held by another device's live tab: back to asking each minute, without takeover.
+        linked = false;
+        second.onclose?.({ code: 4002, reason: 'held:ラップトップ' });
+        await vi.advanceTimersByTimeAsync(CLAIM_RETRY_S * 1000);
+        expect(FakeSocket.last).toBe(second);
+        await vi.advanceTimersByTimeAsync(60_000);
+        expect(new URL(FakeSocket.last!.url).searchParams.get('takeover')).toBeNull();
+        c.stop();
+    });
+
+    it('asks no sooner, and takes nothing, when it does not claim it', async () => {
+        vi.useFakeTimers();
+        const { c } = client({}, { device: () => ({ id: 'p'.repeat(22), nav: false }), claims: () => false });
+        c.start();
+        await vi.advanceTimersByTimeAsync(0);
+        const first = FakeSocket.last!;
+        first.onclose?.({ code: 4002, reason: 'held:ナビ' });
+        await vi.advanceTimersByTimeAsync(59_000);
+        expect(FakeSocket.last).toBe(first);
+        await vi.advanceTimersByTimeAsync(1_000);
+        expect(new URL(FakeSocket.last!.url).searchParams.get('takeover')).toBeNull();
+        c.stop();
+    });
+
+    it('still waits for "switch here" when another tab of the same device replaced it', async () => {
+        vi.useFakeTimers();
+        const { c } = client({}, { device: () => ({ id: 'n'.repeat(22), nav: true }), claims: () => true });
+        c.start();
+        await vi.advanceTimersByTimeAsync(0);
+        const first = FakeSocket.last!;
+        first.open();
+        first.onclose?.({ code: 4003, reason: 'replaced' });
+        await vi.advanceTimersByTimeAsync(10 * 60_000);
+        expect(FakeSocket.last).toBe(first);
         c.stop();
     });
 });

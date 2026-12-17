@@ -141,6 +141,9 @@ export function useAssistantBridge(input: {
     hello: Pick<Hello, 'build' | 'variant'>;
     /** The names a device answers as when the owner has given it none (i18n). */
     defaultDevice: Record<DeviceKind, string>;
+    /** A link to the car is open on this tab: the head unit then takes the assistant back from
+     *  another device that has it (bridgeClient `claims`, owner 2026-12-17). */
+    carLinked?: boolean;
 }) {
     const { allowed, facade, hello } = input;
     // Stores rather than state set from an effect: read only while allowed, never during the
@@ -152,7 +155,9 @@ export function useAssistantBridge(input: {
     const facadeRef = useRef(facade);
     const helloRef = useRef(hello);
     const defaultsRef = useRef(input.defaultDevice);
+    const carLinkedRef = useRef(input.carLinked === true);
     useEffect(() => {
+        carLinkedRef.current = input.carLinked === true;
         facadeRef.current = facade;
         helloRef.current = hello;
         defaultsRef.current = input.defaultDevice;
@@ -194,6 +199,7 @@ export function useAssistantBridge(input: {
                 return { ...helloRef.current, tools: helloTools(), guide: await guide, capabilities: await capabilitiesNow(), device: deviceLabel(defaultsRef.current) };
             },
             device: () => ({ id: deviceId(), nav: isHeadUnit() }),
+            claims: () => carLinkedRef.current && isHeadUnit(),
             onStatus: setStatus,
         });
         clientRef.current = client;

@@ -35,6 +35,13 @@
  * its device — a random id kept per device, and whether this is the head unit — so the relay can
  * replace this device's own stale socket at once rather than refuse it as another device's, and
  * give the head unit the bridge (`did`, `nav`; matrix-tsunagi's relay keeps one tab per device).
+ *
+ * The car's device comes first (owner, 2026-12-17). A head unit whose page stalled long enough to
+ * miss its pongs lost the assistant to a laptop at home that had no cable, and then sat held behind
+ * it for the rest of the drive: the laptop was live, so asking again each minute never won. A tab
+ * that `claims` the assistant — the head unit with a link to the car open — now asks again within
+ * seconds and with takeover when another device has it. Only the head unit claims, so two devices
+ * never trade it; another tab of the same device (4003) still waits for "switch here".
  */
 import type { Handler } from './handlers';
 import type { HelloGuide } from './guide';
@@ -91,6 +98,9 @@ export interface BridgeClientOptions {
     base?: string;
     /** This device: a random id it keeps, and whether it is the head unit. Read for each socket. */
     device?: () => { id: string; nav: boolean } | null;
+    /** Whether this tab should have the assistant over another device's: the head unit with a link
+     *  to the car open. Read each time it is held. */
+    claims?: () => boolean;
     /** Injectable for the tests; the browser's own otherwise. */
     fetch?: typeof fetch;
     WebSocket?: typeof WebSocket;
@@ -127,6 +137,8 @@ const BACKOFF_S = [1, 2, 5, 10, 30];
 /** How often a held tab asks again: long enough not to churn, short enough that the head unit has
  *  the assistant back within a minute of the laptop going to sleep. */
 const HELD_RETRY_S = 60;
+/** How soon a tab that claims the assistant (the head unit on the car) takes it back. */
+export const CLAIM_RETRY_S = 5;
 /** The relay's refusal: another device's live tab has the assistant. */
 export const HELD_CLOSE_CODE = 4002;
 /** The relay's replacement: a newer socket from this same device (another tab of it) took over. */
@@ -230,7 +242,22 @@ export class BridgeClient {
         if (!this.running) return;
         this.status = { ...this.status, state: 'held', detail, holder };
         this.emit();
-        if (again) this.timer = setTimeout(() => { this.timer = null; void this.connect(); }, HELD_RETRY_S * 1000);
+        if (!again) return;
+        const claim = this.claims();
+        this.timer = setTimeout(() => {
+            this.timer = null;
+            // Read again when the time comes: the cable may have been pulled meanwhile.
+            if (claim && this.claims()) this.takeoverNext = true;
+            void this.connect();
+        }, (claim ? CLAIM_RETRY_S : HELD_RETRY_S) * 1000);
+    }
+
+    private claims(): boolean {
+        try {
+            return this.o.claims?.() === true;
+        } catch {
+            return false;
+        }
     }
 
     private emit() {

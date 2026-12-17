@@ -1,10 +1,11 @@
 /**
  * CO-WORK kept on this device, in IndexedDB (lib/sync/db.ts, store `notebook`).
  *
- * Every write goes through `addProblem` inside the transaction that writes it, so the record on the
- * device can only hold what the rules allow, whichever writer — the assistant through the bridge, a
- * plan brought down from the account, the owner on the screen — reached it, and two writers cannot
- * both pass the check against a record that changes between them.
+ * Every write this device makes goes through `addProblem` inside the transaction that writes it, so
+ * what the assistant through the bridge or the owner on the screen writes can only be what the rules
+ * allow, and two writers cannot both pass the check against a record that changes between them. An
+ * entry brought down from the account was held to the rules there, and is checked here for its shape
+ * only (`pullProblem`): the account's record is the one the device follows.
  *
  * Entries are only added: a finding is withdrawn by a `status` entry (rules.ts). The two exceptions
  * are the clock's (`retimeEntries`) and the account's refusal of a plan written on an older version
@@ -16,7 +17,7 @@
 import { appNow, isAnchored, onAnchor } from '@tsunagi/monitoring-engine';
 import { inTransaction, NOTEBOOK } from '../sync/db';
 import { retimed } from '@tsunagi/monitoring-engine';
-import { addProblem, mergeEntries, type NotebookEntry } from '@tsunagi/monitoring-engine';
+import { addProblem, entryProblem, mergeEntries, type NotebookEntry } from '@tsunagi/monitoring-engine';
 
 /** Entries this page wrote before it heard the server's time: their `at` is the head unit's clock (./clock). */
 const writtenBeforeAnchor = new Set<string>();
@@ -63,9 +64,23 @@ export function retimeEntries(entries: readonly NotebookEntry[]): Promise<void> 
 }
 
 /**
+ * The rule an entry meets to be added here. One this device writes is checked against the record as
+ * the device holds it (`addProblem`). One brought down from the owner's account was checked there
+ * against the account's record when it was written, and the account's record is the one line of
+ * versions (#15): checking it again here only against the shape (`entryProblem`) keeps the device
+ * level with it. A drive (2026-12-17): the device's copy of a record differed from the account's
+ * (its plan line stopped at v4 under a mandate long ended), so it refused the desk's v5 and v6, and
+ * every plan the tab wrote on its v4 was refused by the account as stale and taken off again — the
+ * assistant's plan never stood and PROBE could not start.
+ */
+export function pullProblem(e: unknown, record: readonly NotebookEntry[], fromAccount: boolean): string | null {
+    return fromAccount ? entryProblem(e) : addProblem(e, record);
+}
+
+/**
  * Add entries to their records, each checked against the record as it stands with the ones before
- * it in this call. All or nothing: the first refusal aborts the transaction and rejects with the
- * rule's sentence, which the caller relays to the writer unchanged.
+ * it in this call (`pullProblem`). All or nothing: the first refusal aborts the transaction and
+ * rejects with the rule's sentence, which the caller relays to the writer unchanged.
  */
 export function addEntries(entries: readonly NotebookEntry[], opts: { fromAccount?: boolean } = {}): Promise<void> {
     const sessions = [...new Set(entries.map((e) => e.sessionId))];
@@ -75,7 +90,7 @@ export function addEntries(entries: readonly NotebookEntry[], opts: { fromAccoun
         const write = () => {
             for (const e of entries) {
                 const record = records.get(e.sessionId) ?? [];
-                const problem = addProblem(e, record);
+                const problem = pullProblem(e, record, opts.fromAccount === true);
                 if (problem) return fail(new Error(problem));
                 if (!record.some((y) => y.id === e.id)) {
                     s.put(e);

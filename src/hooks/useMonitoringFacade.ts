@@ -700,6 +700,9 @@ export function useMonitoringFacade(input: {
             if (!jr) return null;
             const which = ask.tab && isJobTab(ask.tab) ? ask.tab : isJobTab(tab) ? tab : null;
             if (!which) return { tab: null, note: 'The screen is not on a job tab (memory, startup and probe hold no job rows). Ask with tab to read one.' };
+            // The module's rows wait for its jobs to be agreed, a slice at a time (SMG II's take seconds on a head
+            // unit): none yet is not "none at all".
+            if (!jr.all) return { tab: which, loading: true, note: `The rows of ${moduleName(ecuId)} are still being prepared (its jobs are agreed a moment at a time). Ask again in a few seconds.` };
             const filter = ask.filter ?? jr.filter;
             const list = rowsOn(jr.all, which, filter);
             const counts = tabCounts(jr.all, filter);

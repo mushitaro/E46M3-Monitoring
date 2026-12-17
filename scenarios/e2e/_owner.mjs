@@ -35,13 +35,16 @@ export const PRACTICE_VIN = 'JR12345';
 /** The module on the screen, connected (the same door as DISCONNECT and CONNECT). Null when it is; why not otherwise. */
 export async function onModule(page, module) {
     const s = await tool(page, 'monitoring_status');
-    if (s?.module?.id === module && s.link === 'connected') return null;
-    const r = await tool(page, 'monitoring_module', { module });
-    if (r?.switched === false || r?.error) return `monitoring_module ${module}: ${r.reason ?? r.error}`;
+    if (s?.module?.id === module && s.link === 'connected' && !s.rows?.loading) return null;
+    if (s?.module?.id !== module || s.link !== 'connected') {
+        const r = await tool(page, 'monitoring_module', { module });
+        if (r?.switched === false || r?.error) return `monitoring_module ${module}: ${r.reason ?? r.error}`;
+    }
+    // Connected, and its rows ready: they wait for the module's jobs to be agreed, a slice at a time.
     const ok = await until(page, async () => {
         const t = await tool(page, 'monitoring_status');
-        return t?.module?.id === module && t.link === 'connected';
-    }, 12000, 300);
+        return t?.module?.id === module && t.link === 'connected' && !t.rows?.loading;
+    }, 20000, 300);
     return ok ? null : `${module} did not connect`;
 }
 

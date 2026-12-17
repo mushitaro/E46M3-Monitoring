@@ -33,13 +33,13 @@ export const armedOnScreen = async (page) => /残り\s*\d+\s*秒/.test(await scr
 /** The module on the screen, connected (the same door as DISCONNECT and CONNECT). Null when done. */
 export const onModule = async (page, module) => {
     const s = await tool(page, 'monitoring_status');
-    if (s?.module?.id === module && s.link === 'connected') return null;
+    if (s?.module?.id === module && s.link === 'connected' && !s.rows?.loading) return null;
     const r = await tool(page, 'monitoring_module', { module });
     if (r?.switched === false) return `monitoring_module ${module}: ${r.reason}`;
     for (let i = 0; i < 40; i++) {
         await page.waitForTimeout(300);
         const t = await tool(page, 'monitoring_status');
-        if (t?.linkModule?.id === module && t.link === 'connected') return null;
+        if (t?.linkModule?.id === module && t.link === 'connected' && !t.rows?.loading) return null;
     }
     return `${module} did not connect`;
 };

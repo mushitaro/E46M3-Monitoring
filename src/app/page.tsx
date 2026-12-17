@@ -74,7 +74,7 @@ import { loadSmg2Workflows, type Smg2Workflows } from '@/lib/smg2Workflows';
 import { MODE_HOME, TAB_MODE, TAB_ORDER, type Mode, type Tab } from '@/lib/tabs';
 import { addEntries, watchNotebookClock } from '@/lib/notebook/store';
 import { currentPlan, type NotebookEntry } from '@tsunagi/monitoring-engine';
-import { bestTelegram, loadTelegrams, type TelegramTable } from '@tsunagi/monitoring-engine';
+import { bestTelegram, loadAgreedTelegrams, loadTelegrams, type TelegramTable } from '@tsunagi/monitoring-engine';
 import { moduleProtocol, noProtocol } from '@tsunagi/monitoring-engine';
 import { recordRead } from '@/lib/sync/readRecords';
 import { ActuatorView } from '@/views/actuator/ActuatorView';
@@ -263,6 +263,9 @@ export default function Home() {
 
     const [ecuIndex, setEcuIndex] = useState<EcuIndex | null>(null);
     const [telegrams, setTelegrams] = useState<TelegramTable | null>(null);
+    // Which module `telegrams` was loaded for (null for a module with no table is a load too): the rows wait
+    // for it, its jobs agreed a slice at a time, rather than read the last module's table or none.
+    const [telegramsOf, setTelegramsOf] = useState<string | null>(null);
 
     // What the link may send to the module in session, from that module's own telegram table. The
     // table must be THIS module's: the state still holds the previous module's until the new one
@@ -373,8 +376,11 @@ export default function Home() {
     // A job that takes values, split into the items a person runs (design v20, M7: 「油圧ポンプを入れる」).
     const actuatorItems = useActuatorItems(catalog && catalog.id === ecuId ? catalog : null, telegrams, workflows);
     const moduleRows = useMemo(
-        () => (catalog && catalog.id === ecuId ? rowsOf({ profile: catalog, telegrams, ledger, motion: link.motion, mode: link.mode, items: actuatorItems }) : null),
-        [catalog, ecuId, telegrams, ledger, link.motion, link.mode, actuatorItems],
+        () =>
+            catalog && catalog.id === ecuId && telegramsOf === ecuId
+                ? rowsOf({ profile: catalog, telegrams, ledger, motion: link.motion, mode: link.mode, items: actuatorItems })
+                : null,
+        [catalog, ecuId, telegrams, telegramsOf, ledger, link.motion, link.mode, actuatorItems],
     );
     // What each row last read, by job: its first value, or how many bytes came back (no hex on the row).
     const [rowValues, setRowValues] = useState<ReadonlyMap<string, RowValue>>(new Map());
@@ -755,9 +761,19 @@ export default function Home() {
     const [hydraulics, setHydraulics] = useState<DscHydraulics | null>(null);
 
     useEffect(() => {
-        void loadTelegrams(ecuId).then(setTelegrams);
+        // Every job agreed ahead, a slice at a time (SMG II's took the head unit silent for more than 20 s
+        // when its rows agreed them all at once, 2026-12-17).
+        let live = true;
+        void loadAgreedTelegrams(ecuId).then((t) => {
+            if (!live) return;
+            setTelegrams(t);
+            setTelegramsOf(ecuId);
+        });
         void loadJobText(ecuId).then(setJobText);
         void loadDscHydraulics(ecuId).then(setHydraulics);
+        return () => {
+            live = false;
+        };
     }, [ecuId]);
 
     useEffect(() => {

@@ -24,7 +24,7 @@
 import { readEcuData } from '../ecuData.ts';
 import { finishFrame, initialShm, jobFrameFrom } from './jobFrame.ts';
 import { loadSgbdResults, type SgbdResultsTable } from './results.ts';
-import { traceSgbdJob, type SgbdTables } from './vm.ts';
+import { drain, traceSgbdJobSteps, type SgbdTables } from './vm.ts';
 import type { CatalogJob } from '../ecuCatalog.ts';
 import { framesOfModule, learnReadControls, ownReadControls } from '../runGate.ts';
 import { otherAddressesOf } from '../otherAddress.ts';
@@ -109,8 +109,27 @@ export function ownFrames(oracle: JobFramesOracle | null, moduleId: string, jobI
     return { ...c, sends: c.sends.slice(init.length), answers: c.answers?.slice(init.length) };
 }
 
+/**
+ * How many of the interpreter's steps go between two of its pauses when a job is agreed in slices
+ * (`agreeInSlices`): a few milliseconds on a desk, some tens on a head unit.
+ */
+const PAUSE_EVERY = 4096;
+
 /** The case EdiabasLib was run with for exactly these values, agreed or not. */
 function exactAgreement(entry: OracleEntry, table: SgbdResultsTable | null, moduleId: string, address: number, jobId: string, whole: OracleCase, oracle: JobFramesOracle | null = null): AgreedResult {
+    return drain(exactAgreementSteps(entry, table, moduleId, address, jobId, whole, oracle));
+}
+
+/** `exactAgreement`, pausing inside the job's run (vm `PAUSE`): the same comparison, across several moments. */
+function* exactAgreementSteps(
+    entry: OracleEntry,
+    table: SgbdResultsTable | null,
+    moduleId: string,
+    address: number,
+    jobId: string,
+    whole: OracleCase,
+    oracle: JobFramesOracle | null = null,
+): Generator<Uint8Array, AgreedResult, unknown> {
     let c = ownFrames(oracle, moduleId, jobId, whole);
     // Another module's address this module's own jobs send to, only as D1 lists it (otherAddress).
     const also = otherAddressesOf(moduleId);
@@ -138,9 +157,10 @@ function exactAgreement(entry: OracleEntry, table: SgbdResultsTable | null, modu
     let mismatch: string | null = null;
     let traced;
     try {
-        traced = traceSgbdJob(
+        traced = yield* traceSgbdJobSteps(
             { code: fromBase64(code.code), base: code.base },
             {
+                pauseEvery: PAUSE_EVERY,
                 args: c.args,
                 tables: table.tables as SgbdTables,
                 shm: initialShm(table),
@@ -300,15 +320,25 @@ const LOCAL: Telegram = { hex: '', cmd: -1, cmdName: 'nothing sent: the app runs
  * what it sets up is the line, and the link does that itself.
  */
 export function answersLocally(oracle: JobFramesOracle | null, results: SgbdResultsTable | null, moduleId: string, jobId: string, whole: OracleCase): boolean {
+    return drain(answersLocallySteps(oracle, results, moduleId, jobId, whole));
+}
+
+function* answersLocallySteps(
+    oracle: JobFramesOracle | null,
+    results: SgbdResultsTable | null,
+    moduleId: string,
+    jobId: string,
+    whole: OracleCase,
+): Generator<Uint8Array, boolean, unknown> {
     if (jobId === 'INITIALISIERUNG') return false;
     const c = ownFrames(oracle, moduleId, jobId, whole);
     if (c.sends.length > 0 || (c.jobStatus && c.jobStatus !== 'OKAY')) return false;
     const code = results?.jobs[jobId];
     if (!results || !code) return false;
     try {
-        const traced = traceSgbdJob(
+        const traced = yield* traceSgbdJobSteps(
             { code: fromBase64(code.code), base: code.base },
-            { args: [], tables: results.tables as SgbdTables, shm: initialShm(results), padAnswers: true, maxSends: 1, reply: () => null },
+            { pauseEvery: PAUSE_EVERY, args: [], tables: results.tables as SgbdTables, shm: initialShm(results), padAnswers: true, maxSends: 1, reply: () => null },
         );
         return traced.requests.length === 0 && !traced.run.stopped && !traced.run.usedClock;
     } catch {
@@ -333,6 +363,7 @@ export function withAgreedFrames(
     if (catalog) learnReadControls(table.module, ownReadControls(table.module, catalog, undefined, framesOfModule(table.module, table.jobs, oracle)));
     if (!oracle) return table;
     const jobs: Record<string, Telegram[]> = { ...table.jobs };
+    const steppers = new Map<string, (until: number) => boolean>();
     const prefix = `${table.module}:`;
     for (const [k, entry] of Object.entries(oracle.jobs)) {
         if (!k.startsWith(prefix) || entry.values.length !== 0) continue;
@@ -343,22 +374,79 @@ export function withAgreedFrames(
         // frame carries the clock), the scraped frame is not what the job sends either: none is kept.
         // A job that sends nothing on either side and ends without an error is the app's to answer.
         // Agreed when first asked for: each runs the job's own code, and a module's every job at once
-        // (SMG II's take seconds) would hold up a connect and the page's first seconds.
-        const agree = (): Telegram[] => {
-            const r = exactAgreement(entry, results, table.module, table.address, jobId, c, oracle);
-            return r.ok ? [telegramOfAgreed(r.frame)] : answersLocally(oracle, results, table.module, jobId, c) ? [LOCAL] : [];
+        // (SMG II's take seconds) would hold up a connect and the page's first seconds. `agreeInSlices`
+        // agrees them all ahead, a few milliseconds at a time, through the same stepper.
+        const agree = function* (): Generator<Uint8Array, Telegram[], unknown> {
+            const r = yield* exactAgreementSteps(entry, results, table.module, table.address, jobId, c, oracle);
+            if (r.ok) return [telegramOfAgreed(r.frame)];
+            return (yield* answersLocallySteps(oracle, results, table.module, jobId, c)) ? [LOCAL] : [];
         };
         let held: Telegram[] | null = null;
+        let going: Generator<Uint8Array, Telegram[], unknown> | null = null;
+        const step = (until: number): boolean => {
+            if (held !== null) return true;
+            going ??= agree();
+            for (;;) {
+                const r = going.next();
+                if (r.done) {
+                    held = r.value;
+                    going = null;
+                    return true;
+                }
+                if (now() >= until) return false;
+            }
+        };
+        steppers.set(jobId, step);
         Object.defineProperty(jobs, jobId, {
             enumerable: true,
             configurable: true,
-            get: () => (held ??= agree()),
+            get: () => {
+                step(Infinity);
+                return held as Telegram[];
+            },
             set: (v: Telegram[]) => {
                 held = v;
+                going = null;
             },
         });
     }
+    if (steppers.size) pending.set(jobs, steppers);
     return { ...table, jobs, scraped: table.scraped ?? table.jobs };
+}
+
+/** How long the page is held at a time while jobs are agreed ahead. */
+const SLICE_MS = 25;
+/** The page's turn: setTimeout, not scheduler.yield, as the link's own loop yields (link/session `yieldToEventLoop`). */
+const pauseOnce = (): Promise<void> => new Promise<void>((r) => setTimeout(r, 0));
+
+const now = (): number => (typeof performance !== 'undefined' ? performance.now() : Date.now());
+
+/** The steppers of a table's jobs not yet agreed, by the table's `jobs` (withAgreedFrames). */
+const pending = new WeakMap<object, Map<string, (until: number) => boolean>>();
+
+/**
+ * Agrees every job of a table `withAgreedFrames` made, ahead of the first read of its rows, `sliceMs` at a
+ * time with `pause` between: the same agreement its jobs make when first asked for, spread so that the
+ * page keeps answering (a head unit went silent for more than 20 s when SMG II's rows asked for all of its
+ * jobs at once, 2026-12-17). A job already asked for is not agreed again. Resolves when every one is.
+ */
+export async function agreeInSlices(table: TelegramTable | null, opts: { sliceMs?: number; pause?: () => Promise<void> } = {}): Promise<void> {
+    const steppers = table ? pending.get(table.jobs) : undefined;
+    if (!steppers) return;
+    const sliceMs = opts.sliceMs ?? SLICE_MS;
+    const pause = opts.pause ?? pauseOnce;
+    let until = now() + sliceMs;
+    for (const step of steppers.values()) {
+        while (!step(until)) {
+            await pause();
+            until = now() + sliceMs;
+        }
+        if (now() >= until) {
+            await pause();
+            until = now() + sliceMs;
+        }
+    }
+    pending.delete(table!.jobs);
 }
 
 /**
@@ -394,5 +482,37 @@ export async function agreedFrame(moduleId: string, address: number, jobId: stri
 /** Every set of values the app may send for this job. */
 export async function agreedCases(moduleId: string, address: number, jobId: string): Promise<AgreedFrame[]> {
     const [oracle, table] = await Promise.all([loadJobFramesOracle(), loadSgbdResults(moduleId)]);
-    return agreedCasesFrom(oracle, table, moduleId, address, jobId);
+    return agreedCasesInSlices(oracle, table, moduleId, address, jobId);
+}
+
+/**
+ * `agreedCasesFrom`, a slice at a time: a job with many values compared runs its code once for each
+ * (ACTUATOR's items ask for every one of a module's jobs at once). The same frames, in the same order.
+ */
+export async function agreedCasesInSlices(
+    oracle: JobFramesOracle | null,
+    table: SgbdResultsTable | null,
+    moduleId: string,
+    address: number,
+    jobId: string,
+    pause: () => Promise<void> = pauseOnce,
+): Promise<AgreedFrame[]> {
+    const entry = oracle?.jobs[key(moduleId, jobId)];
+    if (!entry) return [];
+    const out: AgreedFrame[] = [];
+    let until = now() + SLICE_MS;
+    for (const c of entry.cases) {
+        const g = exactAgreementSteps(entry, table, moduleId, address, jobId, c, oracle);
+        let r = g.next();
+        for (;;) {
+            if (now() >= until) {
+                await pause();
+                until = now() + SLICE_MS;
+            }
+            if (r.done) break;
+            r = g.next();
+        }
+        if (r.value.ok) out.push(r.value.frame);
+    }
+    return out;
 }

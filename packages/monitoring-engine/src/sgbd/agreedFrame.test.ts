@@ -5,7 +5,7 @@ import { EMPTY_LEDGER } from '../ledger.ts';
 import { mayRun, readFramesOf } from '../runGate.ts';
 import { bestTelegram, type TelegramTable } from '../telegrams.ts';
 import { HAVE_SHIPPED_DATA, readShipped } from '../testing/shipped.ts';
-import { agreedCasesFrom, agreedFrameFrom, isAgreedFor, runName, telegramOfAgreed, withAgreedFrames, type JobFramesOracle } from './agreedFrame.ts';
+import { agreeInSlices, agreedCasesFrom, agreedCasesInSlices, agreedFrameFrom, isAgreedFor, runName, telegramOfAgreed, withAgreedFrames, type JobFramesOracle } from './agreedFrame.ts';
 import type { SgbdResultsTable } from './results.ts';
 
 describe('the name a run of a job that takes values goes by', () => {
@@ -109,4 +109,59 @@ describe.skipIf(!HAVE_SHIPPED_DATA)('a job that sends nothing: the app answers i
         const local = { hex: '', cmd: -1, cmdName: '', occurrences: 0, confidence: 'single', basis: 'agreed', local: true } as const;
         expect(mayRun(job('EDIC_RESET'), local, EMPTY_LEDGER, { moduleId: 'mss54', motion: 'parked', group: 'D_0012' })).toEqual({ allowed: false, reason: 'run_block_noTelegram' });
     });
+});
+
+describe.skipIf(!HAVE_SHIPPED_DATA)('jobs agreed ahead, a slice at a time (2026-12-17: the head unit went silent on SMG II)', () => {
+    const oracle = () => readShipped<JobFramesOracle>('job-frames.oracle.json');
+    const load = (id: string) => ({
+        raw: readShipped<TelegramTable>(`${id}.telegrams.json`),
+        results: readShipped<SgbdResultsTable>(`${id}.results.json`),
+        jobs: readShipped<EcuProfile>(`${id}.jobs.json`).jobs,
+    });
+
+    it('agrees every job of SMG II as asking each would, handing the page back many times on the way', async () => {
+        const o = oracle();
+        const { raw, results, jobs } = load('smg2');
+        const ahead = withAgreedFrames(raw, o, results, jobs);
+        let pauses = 0;
+        let longest = 0;
+        let since = performance.now();
+        await agreeInSlices(ahead, {
+            sliceMs: 10,
+            pause: async () => {
+                pauses++;
+                longest = Math.max(longest, performance.now() - since);
+                await new Promise((r) => setTimeout(r, 0));
+                since = performance.now();
+            },
+        });
+        // FS_LESEN and FS_SHADOW_LESEN run millions of steps each: they are agreed across many slices,
+        // none of them much longer than asked (a pause comes every PAUSE_EVERY steps).
+        expect(pauses).toBeGreaterThan(20);
+        expect(longest).toBeLessThan(500);
+        const asked = withAgreedFrames(raw, o, results, jobs);
+        for (const id of Object.keys(asked.jobs)) expect(ahead.jobs[id], id).toEqual(asked.jobs[id]);
+        expect(bestTelegram(ahead, 'FS_LESEN')).toEqual(bestTelegram(asked, 'FS_LESEN'));
+    }, 60_000);
+
+    it('agrees nothing twice: a job already asked for is kept, and a table agreed ahead resolves at once', async () => {
+        const { raw, results, jobs } = load('smg2');
+        const t = withAgreedFrames(raw, oracle(), results, jobs);
+        const first = t.jobs['FS_LESEN'];
+        let pauses = 0;
+        await agreeInSlices(t, { pause: async () => void pauses++ });
+        expect(t.jobs['FS_LESEN']).toBe(first);
+        const before = pauses;
+        await agreeInSlices(t, { pause: async () => void pauses++ });
+        expect(pauses).toBe(before);
+        await agreeInSlices(null);
+    }, 60_000);
+
+    it('a job that takes values: the same cases in slices as at once', async () => {
+        const o = oracle();
+        const results = readShipped<SgbdResultsTable>('smg2.results.json');
+        const sliced = await agreedCasesInSlices(o, results, 'smg2', 0x32, 'STEUERN_STELLGLIED', () => new Promise((r) => setTimeout(r, 0)));
+        expect(sliced.length).toBeGreaterThan(0);
+        expect(sliced).toEqual(agreedCasesFrom(o, results, 'smg2', 0x32, 'STEUERN_STELLGLIED'));
+    }, 60_000);
 });

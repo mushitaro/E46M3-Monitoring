@@ -35,7 +35,7 @@
 
 import { loadEcuCatalog } from './ecuCatalog.ts';
 import { readEcuData } from './ecuData.ts';
-import { loadJobFramesOracle, withAgreedFrames } from './sgbd/agreedFrame.ts';
+import { agreeInSlices, loadJobFramesOracle, withAgreedFrames } from './sgbd/agreedFrame.ts';
 import { loadSgbdResults } from './sgbd/results.ts';
 
 export type TelegramConfidence = 'single' | 'multiple' | 'shared';
@@ -113,6 +113,17 @@ export async function loadTelegrams(moduleId: string): Promise<TelegramTable | n
         cache.set(moduleId, null);
         return null;
     }
+}
+
+/**
+ * `loadTelegrams`, with every job agreed ahead (sgbd/agreedFrame `agreeInSlices`) a few milliseconds at a
+ * time: for what reads every job's frame at once (the rows of the screen and the assistant's status, the
+ * catalogue), so that the page keeps answering while SMG II's take seconds. The same table.
+ */
+export async function loadAgreedTelegrams(moduleId: string): Promise<TelegramTable | null> {
+    const table = await loadTelegrams(moduleId);
+    await agreeInSlices(table);
+    return table;
 }
 
 const rawOnce = new Map<string, Promise<TelegramTable | null>>();

@@ -84,7 +84,7 @@ MSS54 の表と解読は `packages/ds2-mss54`。エンジンはこの二つに�
 | React（`/react`） | `useLinkSession({ target, onFailure?, onObserved?, onRead? })` → `{ session, snapshot }` |
 | 非公開データ | `configureEcuData`、`readEcuData`、`fetchEcuDataFromPage`、型 `EcuDataLoader`・`EcuDataResponse` |
 | カタログ | `loadEcuIndex`、`loadEcuCatalog`、`label`（名前の無いもの〈J4 の未訳〉は SGBD の名前で呼ぶ。2026-11-29）・`nameStatus`・型 `NameStatus`・`NameSource`（`CatalogJob.names`・`CatalogResult.ja/en/names`：名前の出所。`confirmed` 運営者の言葉・`draft` 開発の AI の訳案・`machine` 辞書・`none` 未訳。J4、PR 7）・`text`・`description`、`jobIndex`、`jobRiskOf`、`verdictFor`、`facetCounts`、`humanName` |
-| 電文 | `loadTelegrams`、`loadProtocolTelegrams`、`otherAddressFor`、`otherAddressesOf`、`othersOf`、`bestTelegram`、`moduleProtocol`、`noProtocol`、`hasIdent`、`hasFaultRead`、`mayTryFaultRead`、`kwpFrameOf`、`kwpExchange`、`parseDtcsByStatus` |
+| 電文 | `loadTelegrams`、`loadAgreedTelegrams`、`loadProtocolTelegrams`、`otherAddressFor`、`otherAddressesOf`、`othersOf`、`bestTelegram`、`moduleProtocol`、`noProtocol`、`hasIdent`、`hasFaultRead`、`mayTryFaultRead`、`kwpFrameOf`、`kwpExchange`、`parseDtcsByStatus` |
 | 送るかの判断 | `mayRun`、`mayRunProtocolRead`、`mayJobSend`、`telegramBytes`、`clearFaultsCommand`、`READ_ONLY_CONTROLS`、`isReadOnlyControl`、`ownReadControls`、`learnReadControls`、`frameReadsInJob`、`mayActuate`、`whyNotSendable`、`permitFor`、`stopPermit`、`permitCovers`、`actuationTerms` |
 | 運営者の決定 | `OWNER_DECISION`、`OWNER_RULES`、`natureOf`、`decisionFor`、`isReadNature`、`NATURES`、`MIN_RUN_VOLTAGE`、`DEFAULT_RUN_TIMEOUT_S` |
 | 能力の答えと断り（2026-11-27、GREN BLUE の頼み 2-1・2-2） | `moduleRoster`・型 `ModuleCapability`（`chosenBy`：`ident`・`profile-default`・`owner`・`ident-only`）、`ownerRules({ stopTool, wordsArg })`、`assistantMay`・`assistantLine`・`assistantLineJa`・`ownerTable(toolsFor)`、`stopList`・`refusalKinds`、`refusal`・型 `Refusal`・`RefusalKind`。道具の名前は持たず、使う側が渡す（ACW は `monitoring_*`、SUITE は `maintenance_*`）。ACW の `monitoring_capabilities` と `docs/CAPABILITIES.md` はこれで組む |
@@ -127,7 +127,10 @@ MSS54 の表と解読は `packages/ds2-mss54`。エンジンはこの二つに�
 - **モジュールの決まった電文（IDENT・故障読取・消去・ハートビート・メーターの AIF）は、そのモジュールの表の電文を完全一致で取り、
   表に無いときだけ合意した電文を使う**（`moduleProtocol`。表の写しは `TelegramTable.scraped`）。MSS54 の FS_LESEN は
   合意した電文が無く、専用の解読器で 04 00 と 04 01 を読む。ジョブの電文は、初めて訊かれたときに合意する（`withAgreedFrames`。
-  全ジョブを一度に組み直すと SMG II だけで数秒かかり、つなぐのとページの最初の数秒が待たされる）。全モジュールの決まった電文が
+  全ジョブを一度に組み直すと SMG II だけで数秒かかり、つなぐのとページの最初の数秒が待たされる）。全ジョブの電文を一度に読むところ
+  （画面と AI の行、`monitoring_catalog`）は `loadAgreedTelegrams` で、`agreeInSlices` が前もって全ジョブを数十ミリ秒ずつ合意し、
+  その合間にページを返す（SMG II の FS_LESEN・FS_SHADOW_LESEN はジョブのコードが数百万歩走り、ナビが 20 秒以上黙った。2026-12-17）。
+  インタプリタは `pauseEvery` の歩ごとに止まれる（`traceSgbdJobSteps`）。値を取るジョブの組（`agreedCases`）も同じく少しずつ合意する。全モジュールの決まった電文が
   要るところ（識別・全モジュールの読取）は `loadProtocolTelegrams` で、全モジュールのジョブの一覧までは読まない。
 - **ジョブのコードが別のモジュールのアドレスへ送る電文は、`otherAddress.ts` の表にあるものだけ**（運営者の決定 D1、2026-11-29）。
   DSC の舵角の較正は 0x57 の舵角センサへ、DME の ECU_CONFIG は 0x32 の変速機へ、ナビは 0x3B の表示部へも送る。合意

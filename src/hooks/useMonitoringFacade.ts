@@ -41,7 +41,7 @@ import type { ChannelId } from '@tsunagi/ds2-mss54';
 import { listLocal } from '@/lib/sync/sessionStore';
 import type { Mode, Tab } from '@/lib/tabs';
 import type { ProbeSessions } from '@/views/probe/useProbeSessions';
-import { PROCEDURE_PREFIX, agreedCases, agreedFrame, bestTelegram, decisionFor, isReadNature, isVinResult, loadTelegrams, readFramesOf, telegramOfAgreed, type AgreedFrame, type CatalogJob, type Telegram } from '@tsunagi/monitoring-engine';
+import { PROCEDURE_PREFIX, agreedCases, agreedFrame, bestTelegram, decisionFor, isReadNature, isVinResult, loadAgreedTelegrams, loadTelegrams, readFramesOf, telegramOfAgreed, type AgreedFrame, type CatalogJob, type Telegram } from '@tsunagi/monitoring-engine';
 import { assistantPick, loadChoices } from '@/lib/agreedChoices';
 import { LAUNCHER_QUERY, deviceLabel, isHeadUnit, type DeviceKind } from '@/hooks/useAssistantBridge';
 import type { Datalog } from '@/views/datalog/useDatalog';
@@ -700,6 +700,9 @@ export function useMonitoringFacade(input: {
             if (!jr) return null;
             const which = ask.tab && isJobTab(ask.tab) ? ask.tab : isJobTab(tab) ? tab : null;
             if (!which) return { tab: null, note: 'The screen is not on a job tab (memory, startup and probe hold no job rows). Ask with tab to read one.' };
+            // The module's rows wait for its jobs to be agreed, a slice at a time (SMG II's take seconds on a head
+            // unit): none yet is not "none at all".
+            if (!jr.all) return { tab: which, loading: true, note: `The rows of ${moduleName(ecuId)} are still being prepared (its jobs are agreed a moment at a time). Ask again in a few seconds.` };
             const filter = ask.filter ?? jr.filter;
             const list = rowsOn(jr.all, which, filter);
             const counts = tabCounts(jr.all, filter);

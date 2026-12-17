@@ -191,6 +191,25 @@ export interface SgbdRunOptions {
      * whose simulation answers with bare positive frames; on a car a short answer stops the run.
      */
     padAnswers?: boolean;
+    /**
+     * Every this many steps the interpreter yields `PAUSE` (and takes nothing back), so that a caller with
+     * time to keep can hand the page back mid-job: SMG II's FS_LESEN runs four million steps when compared
+     * with EdiabasLib, seconds on a head unit (traceSgbdJobSteps). Unset, it never pauses.
+     */
+    pauseEvery?: number;
+}
+
+/**
+ * What the interpreter yields at a pause (`pauseEvery`): not a frame, told apart by identity. Every caller
+ * that does not ask for pauses never sees it.
+ */
+export const PAUSE: Uint8Array = new Uint8Array(0);
+
+/** Runs a stepped computation to its end, through its pauses: what a caller with no time to keep does. */
+export function drain<R>(g: Generator<unknown, R, unknown>): R {
+    let r = g.next();
+    while (!r.done) r = g.next();
+    return r.value;
 }
 
 /**
@@ -390,7 +409,9 @@ function* jobSteps(job: SgbdJobCode, opts: SgbdRunOptions): Generator<Uint8Array
     };
 
     try {
+        const pauseEvery = opts.pauseEvery && opts.pauseEvery > 0 ? Math.floor(opts.pauseEvery) : 0;
         for (let steps = 0; steps < MAX_STEPS; steps++) {
+            if (pauseEvery && steps > 0 && steps % pauseEvery === 0) yield PAUSE;
             const at = pc;
             if (pc + 2 > code.length) fail('ran off the job');
             const op = code[pc];
@@ -1077,10 +1098,18 @@ export function stepSgbdJob(job: SgbdJobCode, opts: Omit<SgbdRunOptions, 'sent' 
  * `reply` returning null ends the run there (the job stops as on a silent module); `requests` then
  * holds the frame it was answering for last, so a caller sees what the job wanted to send next.
  */
-export function traceSgbdJob(
-    job: SgbdJobCode,
-    opts: Omit<SgbdRunOptions, 'sent' | 'answer' | 'exchanges'> & { reply(request: Uint8Array, index: number): Uint8Array | null; maxSends?: number },
-): { run: SgbdRun; requests: Uint8Array[] } {
+export function traceSgbdJob(job: SgbdJobCode, opts: TraceOptions): { run: SgbdRun; requests: Uint8Array[] } {
+    return drain(traceSgbdJobSteps(job, opts));
+}
+
+type TraceOptions = Omit<SgbdRunOptions, 'sent' | 'answer' | 'exchanges'> & { reply(request: Uint8Array, index: number): Uint8Array | null; maxSends?: number };
+
+/**
+ * `traceSgbdJob` as a generator that yields `PAUSE` every `pauseEvery` steps, so that a long job can be
+ * traced across several of the page's moments (sgbd/agreedFrame `agreeInSlices`). The same run, the same
+ * answer: `traceSgbdJob` is this, drained.
+ */
+export function* traceSgbdJobSteps(job: SgbdJobCode, opts: TraceOptions): Generator<Uint8Array, { run: SgbdRun; requests: Uint8Array[] }, unknown> {
     const { reply, maxSends, ...rest } = opts;
     const g = jobSteps(job, rest);
     const requests: Uint8Array[] = [];
@@ -1088,6 +1117,11 @@ export function traceSgbdJob(
     let r = g.next();
     while (!r.done) {
         const req = r.value;
+        if (req === PAUSE) {
+            yield PAUSE;
+            r = g.next();
+            continue;
+        }
         requests.push(req.slice());
         if (requests.length > max) {
             r = g.throw(new Stop(`more than ${max} sends`));

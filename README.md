@@ -4,7 +4,7 @@
 English | [日本語](README.ja.md)
 <!-- END:readme-switch -->
 
-<!-- readme: reviewed 0.7.2 -->
+<!-- readme: reviewed 0.7.6 -->
 
 Reads a BMW E46 M3's modules over DS2 from the browser — the 52 modules of the E46 M3 (engine MSS54, gearbox SMG II, DSC and the body, comfort and AV modules), plus the DS2 DMEs of five non-M3 E46s and the GS20 gearbox. Fault memory, live values, adaptations, datalogs, actuator tests and service procedures, straight to a K+DCAN cable. A TSUNAGI///M tool in the MONITORING category.
 
@@ -17,7 +17,7 @@ This file is for developers. What the app and the assistant can do on the car is
 - Anyone can use it, free of charge, without signing in.
 <!-- END:readme-open -->
 
-- One limit: reading the car needs BMW-derived diagnostic data (the data that defines what to ask each module of the car and how to read the answer; it is not what is read from your car). It is made from BMW's SGBD (THIRD-PARTY-NOTICES.md §3), so it goes only to those who have bought MOROMI, and to owners of cars TSUNAGI has worked on who already hold the right to use it, when they are signed in. Without a sign-in the app still opens, but the reads that use it (fault and value reads, which is almost every read) are not available; where they would be, it says that signing in adds them. It sends nothing.
+- Anyone can open and use the app. The features that use AI — the Matrix connector, SYNC and sending records — are for those who have bought MOROMI on MESH and are signed in. Reading the car also needs BMW-derived diagnostic data (the data that defines what to ask each module of the car and how to read the answer; it is not what is read from your car). It is made from BMW's SGBD (THIRD-PARTY-NOTICES.md §3), so it goes only to those signed in with that right: those who have bought MOROMI, and owners of cars TSUNAGI has worked on who already hold it. Without a sign-in the app still opens, PRACTICE connects and MEMORY keeps what this device read, but the reads that use the data (fault and value reads, which is almost every read) are not available; where they would be, it says that signing in adds them. It sends nothing.
 - Runs on: a PC with Chrome or Edge (Web Serial), or Android Chrome (WebUSB). The car's head unit opens it from TSUNAGI///Manifold.
 - Needs: a K+DCAN USB cable on the OBD-II port. PRACTICE answers as a simulated late E46 M3 (SMG II, DSC, navigation), with no car.
 - Signed in or not, the first-run notice (the disclaimer) comes first.
@@ -37,7 +37,7 @@ The full list is generated from the code and held by a test: [`docs/CAPABILITIES
 
 - Identify every module at its address (the IDENT picks the SGBD, as EDIABAS's group files do) and read its fault memory, moving or parked.
 - Live values and datalogs (DATALOG), learnt values (ADAPTATION), service procedures (SERVICE), actuator tests (ACTUATOR).
-- MEMORY: what was read on this device, kept and saved as sessions.
+- MEMORY: what was read on this device, kept and saved as sessions. Signed in, it also says how many sessions your account holds, and SYNC restores them to this device.
 
 With MOROMI: SYNC of saved sessions to your account, the assistant through the Matrix connector, and investigations handed over to it (CO-WORK, PROBE).
 

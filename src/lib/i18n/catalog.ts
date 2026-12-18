@@ -398,6 +398,9 @@ export interface Localised {
     sessions_timeUnsure: string;
     sessions_undated: (days: number | null) => string;
     sessions_inAccount: string;
+    sessions_openSync: string;
+    sessions_accountHow: (total: number, notHere: number) => string;
+    viz_account: string;
     sessions_errors: string;
     sessions_errors_info: string;
     sessions_account: (label: string) => string;

@@ -827,6 +827,10 @@ export const en: Localised = {
     sessions_undated: (days) => (days === null ? 'Date uncertain (not deleted yet)' : `Date uncertain · ${Math.max(0, days)} days left`),
     sessions_expiresIn: (days) => (days <= 0 ? 'Going soon' : `${days} days left`),
     sessions_inAccount: 'In your account',
+    sessions_openSync: 'Open SYNC',
+    sessions_accountHow: (total, notHere) =>
+        `${total} in your account${notHere > 0 ? ` (${notHere} not on this device)` : ''}. Open SYNC and RESTORE one to bring it to this device; VIEW then opens it.`,
+    viz_account: 'In account',
     sessions_errors: 'Error records',
     sessions_errors_info:
         'When a read or a recording fails, this ACW build sends the ECU, the job, the error text and the comms log just before it, by itself. Anything it could not send waits on this device and goes with the next send that succeeds.',

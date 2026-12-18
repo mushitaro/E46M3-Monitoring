@@ -92,7 +92,7 @@ import { WizardDialog } from '@/views/service/WizardDialog';
 import { BoardView, BoardViz } from '@/views/probe/BoardView';
 import { StartupView, StartupViz } from '@/views/probe/StartupView';
 import { useProbeSessions } from '@/views/probe/useProbeSessions';
-import { CrashDetail, SessionsView, SessionsViz } from '@/views/sessions/SessionsView';
+import { CrashDetail, SessionsView, SessionsViz, accountSessions } from '@/views/sessions/SessionsView';
 import { SyncPanel } from '@/views/sessions/SyncPanel';
 import { useJournal } from '@/views/sessions/useJournal';
 import { useE2EDoor } from '@/lib/e2e';
@@ -1386,7 +1386,7 @@ export default function Home() {
         // question and the numbers are about the module, not the tab.
         actuator: <ActuatorViz profile={catalog} arming={arming} workflows={workflows} lastRun={link.lastRun} />,
         // A fault chosen in a saved session's list: its six questions, as on DIAGNOSIS (canvas M3).
-        memory: sessionsEnabled ? faultShown ? <FaultDetailPanel shown={faultShown} /> : crashShown ? <CrashDetail record={crashShown} /> : <SessionsViz count={sessions.local?.length ?? 0} /> : null,
+        memory: sessionsEnabled ? faultShown ? <FaultDetailPanel shown={faultShown} /> : crashShown ? <CrashDetail record={crashShown} /> : <SessionsViz count={sessions.local?.length ?? 0} account={accountSessions(sessions)?.total ?? null} /> : null,
         startup: probeEnabled ? <StartupViz s={probeSessions} /> : null,
         probe: probeEnabled ? <BoardViz s={probeSessions} live={probe.live()} /> : null,
     };

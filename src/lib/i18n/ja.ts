@@ -834,6 +834,10 @@ export const ja: Localised = {
     sessions_undated: (days) => (days === null ? '日付が確かでない（まだ消しません）' : `日付が確かでない・あと ${Math.max(0, days)} 日`),
     sessions_expiresIn: (days) => (days <= 0 ? 'まもなく消えます' : `あと ${days} 日`),
     sessions_inAccount: 'アカウント',
+    sessions_openSync: 'SYNC を開く',
+    sessions_accountHow: (total, notHere) =>
+        `アカウントに ${total} 件${notHere > 0 ? `（この端末に無いもの ${notHere} 件）` : ''}。SYNC を開き、RESTORE でこの端末に戻すと、VIEW で開けます。`,
+    viz_account: 'アカウント',
     sessions_errors: 'エラー記録',
     sessions_errors_info:
         '読み取りや記録が失敗したとき、この ACW 版は ECU・ジョブ・エラー文・直前の通信ログを自動で送ります。送れなかった分はこの端末で待ち、次に送れたときに送ります。',

@@ -145,6 +145,10 @@ for (const file of files) {
     } else {
         await ctx.route('**/_gate/status*', (route) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ state: 'active', account_label: 'e2e-owner' }) }));
     }
+    // `api`: what the account server would answer, for a scenario about the account's side (S38): path → body.
+    for (const [path, body] of Object.entries(scenario.api ?? {})) {
+        await ctx.route(`**${path}`, (route) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(typeof body === 'function' ? body() : body) }));
+    }
     const page = await ctx.newPage();
     const requests = ((scenario.state ??= {}).requests = []);
     page.on('request', (r) => {

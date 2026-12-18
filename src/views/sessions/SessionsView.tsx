@@ -1,7 +1,7 @@
 'use client';
 
 import { memo, useMemo, useState } from 'react';
-import { ArrowLeft, Database, Eye, Link2, Trash2 } from 'lucide-react';
+import { ArrowLeft, CloudDownload, Database, Eye, Link2, Trash2 } from 'lucide-react';
 import { ConfirmDialog } from '../../components/ConfirmDialog';
 import { DataList, DataRow, Field, LABEL, MultiTitle, Pane, Pill, Section, TextButton, Well, humanName } from '../../components/ui';
 import { useShowDetail } from '../../components/shell/ShowDetail';
@@ -26,6 +26,21 @@ export interface MemoryViewState {
     content: boolean; notice: { tone: 'error'|'ok'|'warn'|'info'; text: string } | null;
     unkept: Episode[]; now: number; undatedExpiry(ep: Episode): number | null; episodeNow: Episode | null; cloudEnabled: boolean;
     save(): unknown; keep(start: number): unknown; join(ep: Episode): unknown; removeLocal(id: string): unknown;
+    /** The account's sessions, as SESSION SYNC lists them (null until the account answered: not signed in, or not yet). */
+    cloud: readonly { id: string }[] | null;
+    /** The gate's answer: only `active` (signed in) shows the account's line (nothing is asked for anyone else). */
+    gate: { state: string } | null;
+}
+
+/**
+ * The account's sessions as MEMORY counts them: how many, and how many of them are not on this device. Null
+ * unless the person is signed in and the account answered — someone not signed in is asked nothing and shown
+ * nothing of an account (the list is read only after the gate says `active`, useSessions `readCloud`).
+ */
+export function accountSessions(s: Pick<MemoryViewState, 'cloudEnabled' | 'cloud' | 'gate' | 'local'>): { total: number; notHere: number } | null {
+    if (!s.cloudEnabled || s.gate?.state !== 'active' || s.cloud === null) return null;
+    const here = new Set((s.local ?? []).map((x) => x.id));
+    return { total: s.cloud.length, notHere: s.cloud.filter((x) => !here.has(x.id)).length };
 }
 
 type Confirm = { id: string; label: string; synced: boolean };
@@ -237,6 +252,10 @@ export const SessionsView = memo(function SessionsView({
                 )}
             </Section>
 
+            {/* The account's sessions, for a signed-in person: they are restored in SESSION SYNC, so MEMORY says
+                how many there are and opens it (round 1, 2026-12-17: MEMORY said only 「この端末 0」). */}
+            <AccountSessions s={s} onOpen={onOpenSync} />
+
             <CrashRecords records={crashes} onOpen={onOpenCrash} />
 
             {/* The assistant and the ledger, one line each (canvas M8); they are set in SESSION SYNC. */}
@@ -255,6 +274,30 @@ export const SessionsView = memo(function SessionsView({
         </Pane>
     );
 });
+
+/** 「アカウント」: how many sessions the account holds, how to open them, and the press that opens SYNC. */
+function AccountSessions({ s, onOpen }: { s: MemoryViewState; onOpen?: () => void }) {
+    const { t } = useLang();
+    const a = accountSessions(s);
+    if (!a) return null;
+    return (
+        <Section
+            title={t.sessions_inAccount}
+            count={a.total}
+            actions={
+                onOpen ? (
+                    <TextButton onClick={onOpen} Icon={CloudDownload}>
+                        {t.sessions_openSync}
+                    </TextButton>
+                ) : undefined
+            }
+        >
+            <p className="py-2 text-xs text-slate-400" data-memory-account={a.total}>
+                {a.total === 0 ? t.sessions_emptyCloud : t.sessions_accountHow(a.total, a.notHere)}
+            </p>
+        </Section>
+    );
+}
 
 /** 落ちた記録: newest first, each with when, what was running, and how heavy the page was. */
 function CrashRecords({ records, onOpen }: { records: readonly CrashRecord[]; onOpen?: (r: CrashRecord) => void }) {
@@ -606,14 +649,18 @@ function SessionViewer({
     );
 }
 
-/** The right column on MEMORY: how many sessions this device holds. */
-export function SessionsViz({ count }: { count: number }) {
+/**
+ * The right column on MEMORY: how many sessions this device holds, and, for a signed-in person, how many the
+ * account holds (null: not signed in, or the account has not answered — then only the device's).
+ */
+export function SessionsViz({ count, account = null }: { count: number; account?: number | null }) {
     const { t } = useLang();
     return (
         <div className="flex h-full flex-col p-4">
             <MultiTitle>{t.viz_saved}</MultiTitle>
-            <div className="flex min-h-0 flex-1 items-center justify-center">
+            <div className="flex min-h-0 flex-1 items-center justify-center gap-10">
                 <CountReadout value={count} tone="text-slate-200" caption={t.viz_sessions} />
+                {account !== null && <CountReadout value={account} tone="text-slate-200" caption={t.viz_account} />}
             </div>
         </div>
     );

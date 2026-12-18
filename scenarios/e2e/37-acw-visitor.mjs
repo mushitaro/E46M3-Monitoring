@@ -76,6 +76,18 @@ const scenario = {
                 },
             },
         },
+        { ui: 'tab', name: 'MEMORY', settle: 1500, means: 'MEMORY を開く' },
+        {
+            check: {
+                desc: 'MEMORY にアカウントの行は無く（サインインした方だけ。2026-12-18）、API へは一度も問い合わせない',
+                run: async (page, st) => {
+                    const text = await textOf(page);
+                    const line = await page.locator('[data-memory-account]').count();
+                    const api = (st.requests ?? []).filter((x) => x.includes('/api/')).length;
+                    return line === 0 && !text.includes('アカウントに ') && api === 0 ? true : JSON.stringify({ line, api });
+                },
+            },
+        },
     ],
 };
 

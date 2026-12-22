@@ -10,17 +10,20 @@ import type { BridgeState } from '@/lib/bridge/bridgeClient';
 import { useLang } from '@/lib/i18n';
 
 /**
- * AI — the one switch for the owner's assistant, right of the ACW badge in the header, the same
- * place in every M tool (tsunagi-m-chrome §2, operator 2026-10-28). There is no other: SESSION SYNC
- * shows the device's name and the state, and says where the switch is.
+ * ACW — the one switch for the owner's assistant, in the header, the same in every M tool
+ * (tsunagi-m-chrome §2, operator 2026-12-22). It was an `AI` beside the badge while the badge said
+ * WORKS; ACW is AGENTS Co-WORKS, so the two said one thing twice, and the badge became the switch.
+ * There is no other: SESSION SYNC shows the device's name and the state, and says where it is.
  *
  * A switch, not a link: `role="switch"` and `aria-checked`. Off, a press shows what turning it on
  * sends, and turns it on only when that is agreed; on, a press turns it off. Its look is its state,
- * in tint alone, as the badge beside it — sky when the assistant can reach this tab, a pulse while
+ * in tint alone — sky when the assistant can reach this tab, a pulse while
  * connecting or reconnecting, amber when another device has it, slate when off. No outline in any
- * state (operator, 2026-10-28). Every state keeps the same box, so the header does not move.
+ * state (operator, 2026-10-28). Every state keeps the same word and box, so the header does not move.
+ * Not faded when it cannot be pressed (nobody signed in): it still names the build. `after` widens
+ * what a finger can hit.
  *
- * Not drawn on a build that has no assistant (production).
+ * Not drawn on a build that has no assistant: AppHeader draws the badge as a readout there.
  *
  * The notice is TUNER's (its `toggleAssistant`): the shared dialog frame with the assistant's glyph,
  * titled for what the press will do, CANCEL plain and the answer tinted. What it says is one item
@@ -43,7 +46,7 @@ const LOOK: Record<BridgeState, string> = {
     stopped: OFF,
 };
 
-export function AiSwitch({ assistant: a }: { assistant: AssistantBridge }) {
+export function AiSwitch({ assistant: a, label }: { assistant: AssistantBridge; /** The build's own name (ACW). */ label: string }) {
     const { t } = useLang();
     const [asking, setAsking] = useState(false);
     const state: BridgeState = a.status.state;
@@ -56,13 +59,13 @@ export function AiSwitch({ assistant: a }: { assistant: AssistantBridge }) {
                 type="button"
                 role="switch"
                 aria-checked={a.on}
-                aria-label={t.assistant}
+                aria-label={`${label} ${t.assistant}`}
                 title={title}
                 disabled={!a.allowed}
                 onClick={() => (a.on ? a.setOn(false) : setAsking(true))}
-                className={`shrink-0 rounded px-1.5 py-0.5 transition-colors disabled:cursor-not-allowed disabled:opacity-50 ${LABEL} ${LOOK[a.on ? state : 'off']}`}
+                className={`relative after:absolute after:-inset-2 after:content-[''] shrink-0 rounded px-1.5 py-0.5 transition-colors disabled:cursor-not-allowed ${LABEL} ${LOOK[a.on ? state : 'off']}`}
             >
-                AI
+                {label}
             </button>
             {asking &&
                 createPortal(

@@ -764,11 +764,11 @@ export const ja: Localised = {
                 body: consentCannot('ja'),
             },
         ],
-        off: 'いつでもヘッダーの AI でオフにできます。',
+        off: 'いつでもヘッダーの ACW でオフにできます。',
     },
     ai_pressToTurnOn: '押すとオンにします（先に、送る内容をお知らせします）',
     ai_pressToTurnOff: '押すとオフにします',
-    assistant_whereSwitch: 'オンとオフは、画面上の ACW の右にある AI で。',
+    assistant_whereSwitch: 'オンとオフは、画面の上の ACW で切り替えます。',
     assistant_turnOff: 'オフにする',
     assistant_unavailable: 'ACW 版のお知らせを確認すると使えます。',
     acw_features: AI_FEATURES,
@@ -911,7 +911,7 @@ export const ja: Localised = {
     viewer_noFailures: 'このセッションで失敗した操作はありません。',
     viz_sessions: '端末に保存',
 
-    mode_probeLocked: 'PROBE は AI のモードです。ヘッダの AI をオンにすると選べます。',
+    mode_probeLocked: 'PROBE は AI のモードです。ヘッダーの ACW をオンにすると選べます。',
     startup_sessions: 'PROBE のセッション',
     startup_info:
         'PROBE のセッションは、AI に任せる調査の一回分です。NEW SESSION で開き、AI にあなたの言葉で頼むと始まります。AI が形（読む項目と判定）を決めてデータを取り、NEXT で次のセッションに引き継ぎます。データを取った形は変わりません。項目を足したり外したりすると新しい版になり、次の実行から数えます。比べるのは、両方で測った項目だけです。',

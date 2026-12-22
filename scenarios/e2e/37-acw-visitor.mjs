@@ -42,10 +42,10 @@ const scenario = {
         },
         {
             check: {
-                desc: 'ヘッダの AI は押せず、サインインが要ると言う',
+                desc: 'ヘッダの ACW は押せず、サインインが要ると言う',
                 run: async (page) => {
-                    const ai = page.locator('header button[aria-label="ASSISTANT"]').first();
-                    if (!(await ai.count())) return 'AI のボタンが無い';
+                    const ai = page.locator('header button[role="switch"][aria-label="ACW ASSISTANT"]').first();
+                    if (!(await ai.count())) return 'ACW のボタンが無い';
                     const title = (await ai.getAttribute('title')) ?? '';
                     return (await ai.isDisabled()) && title.includes(NOTICE) ? true : JSON.stringify({ disabled: await ai.isDisabled(), title });
                 },

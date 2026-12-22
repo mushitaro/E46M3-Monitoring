@@ -350,7 +350,7 @@ export interface Localised {
     assistant_unavailable: string;
     /** This app's AI features, for the family's ACW sentences (lib/acwCopy). */
     acw_features: string;
-    /** ASSISTANT and the header's AI, for an ACW visitor (nobody signed in on this device). */
+    /** ASSISTANT and the header's ACW, for an ACW visitor (nobody signed in on this device). */
     assistant_needsSignIn: string;
     /** The notice line, when the module tables are not this page's (lib/ecuDataAccess). */
     tables_signIn: string;
@@ -359,7 +359,7 @@ export interface Localised {
     /** In the panes, the same at more length: why, and that nothing is sent. */
     tables_why: string;
     assistant_state: Record<'off' | 'connecting' | 'live' | 'retrying' | 'held' | 'offline' | 'stopped', string>;
-    /** The header's AI switch: what a press does, for its title. */
+    /** The header's ACW switch: what a press does, for its title. */
     ai_pressToTurnOn: string;
     ai_pressToTurnOff: string;
     /** In SESSION SYNC: where the switch is now that it is not here. */

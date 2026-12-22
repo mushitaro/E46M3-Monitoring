@@ -39,7 +39,7 @@ import { VERSION_LABEL } from '../lib/version';
  *
  * Deliberately NOT in here: anything that is sent to the car, and anything that connects. CONNECT,
  * CLEAR FAULTS, the actuator controls and DISCONNECT stay on HUB, which is always up, and visible
- * together (tsunagi-m-mobile §8). Nor the assistant's switch: that is AI in the header, at every
+ * together (tsunagi-m-mobile §8). Nor the assistant's switch: that is ACW in the header, at every
  * width (components/AiSwitch). Changing VIEW releases an armed output first, exactly as the tab
  * row does — the shell's `changeTab` is what it calls.
  *

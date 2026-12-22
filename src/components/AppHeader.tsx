@@ -104,7 +104,7 @@ export function AppHeader({
     reloading: boolean;
     /** A newer build is downloaded and waiting (ACW). UPDATE is drawn at every width while it is. */
     updateWaiting?: boolean;
-    /** The assistant bridge, on a build that has one; its AI switch sits right of the badge. */
+    /** The assistant bridge, on a build that has one; the badge is its switch. */
     assistant?: AssistantBridge | null;
     /** The sign-in, as the update check last heard it. Never anything but 'ok' in production. */
     signIn?: SignIn;
@@ -158,7 +158,8 @@ export function AppHeader({
                     two took 122px of a 342px row, and the role above had no room left (360: 61px). One
                     column is the wider of the two, 70px. A row again from 900. */}
                 <div className="flex shrink-0 flex-col items-start gap-0.5 min-[900px]:flex-row min-[900px]:items-center min-[900px]:gap-3">
-                    {buildLabel && <Pill tone="caution">{buildLabel}</Pill>}
+                    {/* The build's name. Where there is an assistant the same word is its switch (AiSwitch). */}
+                    {buildLabel && (assistant ? <AiSwitch assistant={assistant} label={buildLabel} /> : <Pill tone="caution">{buildLabel}</Pill>)}
                     {/* PRACTICE in words, at every width, while the practice car is what is connected (SC01
                         step 2): the dot's hue alone says it only to someone who knows the hue. Never a
                         shade of "connected" (StatusLed). */}
@@ -168,7 +169,6 @@ export function AppHeader({
                         </Pill>
                     )}
                 </div>
-                {assistant && <AiSwitch assistant={assistant} />}
 
                 {/* As TUNER writes and places it (owner, 2026-11-29): at every width, `ml-auto` below 900px so
                     it sits in the corner rather than after the badges, and standing down there for UPDATE,

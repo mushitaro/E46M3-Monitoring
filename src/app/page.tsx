@@ -266,6 +266,10 @@ export default function Home() {
     // Which module `telegrams` was loaded for (null for a module with no table is a load too): the rows wait
     // for it, its jobs agreed a slice at a time, rather than read the last module's table or none.
     const [telegramsOf, setTelegramsOf] = useState<string | null>(null);
+    // The same table before its jobs are agreed, for what asks for one job or two (a procedure's START and
+    // STOP, each agreed when asked for). The procedure dialog waited for all of SMG II's jobs: started by
+    // voice right after the switch, it sat on its first step while the assistant had said "started".
+    const [firstTelegrams, setFirstTelegrams] = useState<{ of: string; table: TelegramTable | null } | null>(null);
 
     // What the link may send to the module in session, from that module's own telegram table. The
     // table must be THIS module's: the state still holds the previous module's until the new one
@@ -764,7 +768,10 @@ export default function Home() {
         // Every job agreed ahead, a slice at a time (SMG II's took the head unit silent for more than 20 s
         // when its rows agreed them all at once, 2026-12-17).
         let live = true;
-        void loadAgreedTelegrams(ecuId).then((t) => {
+        void loadTelegrams(ecuId).then(async (table) => {
+            if (!live) return;
+            setFirstTelegrams({ of: ecuId, table });
+            const t = await loadAgreedTelegrams(ecuId);
             if (!live) return;
             setTelegrams(t);
             setTelegramsOf(ecuId);
@@ -1762,7 +1769,7 @@ export default function Home() {
                     procedure={procedure}
                     workflows={workflows}
                     jobs={jobIndex(catalog)}
-                    telegrams={telegrams}
+                    telegrams={firstTelegrams?.of === ecuId ? firstTelegrams.table : null}
                     mode={link.mode}
                     gate={procedureGate}
                     send={link.runRead}

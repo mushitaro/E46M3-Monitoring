@@ -276,7 +276,7 @@ ACW 版（AGENTS Co-WORKS）は購入者向けのビルドの呼び名。2026-09
   権利の無い人・サインインしていない人には、ECU テーブルを含めて何も出さない。
 - **本番との違い**: MEMORY タブ（最後）と SESSION SYNC がある。読み取り結果・データログ・失敗前後の通信ログを
   端末に保存し、SYNC で本人のアカウントへ送り、別の端末へ復元できる。操作が失敗したときは
-  エラー記録を自動で送る。ヘッダの AI で ASSISTANT をオンにすると、本人の AI アシスタントが TSUNAGI///Matrix
+  エラー記録を自動で送る。ヘッダの ACW で ASSISTANT をオンにすると、本人の AI アシスタントが TSUNAGI///Matrix
   の中継を通してこのタブに問い合わせられる（`src/lib/bridge/`）。任された調査の計画は、ハブの下の PROBE で
   走らせる（`docs/AUTONOMY.md`）。本番のビルドはこれらを持たず、セッションを端末に保存せず、ネットワークにも
   何も送らない（`src/lib/features.ts`、`THIRD-PARTY-NOTICES.md` §1）。

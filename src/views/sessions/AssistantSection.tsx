@@ -22,7 +22,7 @@ const STATE_TONE = {
  * the name this device answers as, and how the link to the relay is going.
  *
  * In SESSION SYNC, beside the send: both send to the owner's own services and both are ACW only. The
- * switch is not here: it is AI in the header, the one place in every M tool (components/AiSwitch,
+ * switch is not here: it is ACW in the header, the one place in every M tool (components/AiSwitch,
  * 2026-10-28), which shows the notice the privacy policy promises before it turns it on (m3
  * #preview, アシスタント連携). Here are the state, "switch here", and this device's name.
  *

@@ -1,6 +1,7 @@
 import { readFileSync, readdirSync } from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { ja } from '../i18n/ja';
 import { GUIDE_TOPICS, loadGuide } from './guide';
 import { GUIDE_TOOL, RELAY_DEV_TOOLS, MONITORING_TOOLS, helloTools } from './tools';
 
@@ -99,5 +100,14 @@ describe('the guide names only tools the tab has', () => {
         for (const rule of ['画面で人が', '送ってよいかはタブが決める', '復唱', 'ドライバーの言葉がログに勝つ']) {
             expect(index, rule).toContain(rule);
         }
+    });
+
+    it("calls the assistant's switch by the word the screen draws", () => {
+        // The header's button reads ACW and nothing else (0.7.7, components/AiSwitch). A driver told to
+        // look for "ASSISTANT" or "AI" finds no such button.
+        const where = '画面の上の ACW';
+        expect(ja.assistant_whereSwitch).toContain(where);
+        expect(read('trouble.md')).toContain(where);
+        for (const f of files) expect(read(f), f).not.toMatch(/(ASSISTANT|\bAI) ?(が|を|は)?(オン|オフ)/);
     });
 });

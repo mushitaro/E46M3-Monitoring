@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { channelStats, compareRuns, trend } from './compare.ts';
+import { judge } from './criteria.ts';
 import type { ProbeRun } from './executor.ts';
 
 /** Two observations of the same car, as PROBE keeps them, and what changed between them. */
@@ -43,6 +44,38 @@ describe('comparing two observations', () => {
         const c = compareRuns(a, b);
         expect(c.adaptations).toEqual([{ key: 'adapt:6:lu_adapt', a: 1.2, b: 1.7, delta: 0.5 }]);
         expect(c.faults).toEqual([{ module: 'dsc_e46', what: 'FS_LESEN', a: '00', b: '01 5d 20', same: false }]);
+    });
+});
+
+// What the guide's symptom topic rests on: a value's mean is over the whole run, so two drives differ
+// in it by how they were driven; the same judgement under the same `where` compares one condition.
+describe('comparing two drives under one condition', () => {
+    const where = [{ channel: '3:n', op: '>' as const, value: 3000 }];
+    const form = (w: typeof where) => ({
+        v: 1,
+        steps: [{ n: 1, do: 'x', kind: 'sample' as const, channels: ['3:n', '19:tz1'] }],
+        judge: [{ id: 'J1', channel: '19:tz1', stat: 'mean' as const, where: w, op: '>=' as const, value: 20, provenance: 'authored' as const }],
+    });
+    const drive = (n: number, values: Array<Record<string, number>>, f: ReturnType<typeof form>) => {
+        const r = run(n, values);
+        return { ...r, judges: f.judge.map((j) => judge(j, r.samples)) };
+    };
+    const pulled = { '3:n': 4000, '19:tz1': 25 };
+    const idling = { '3:n': 900, '19:tz1': 10 };
+
+    it('shows no change in the judgement when only the share of idling differs, though the mean moves', () => {
+        const f = form(where);
+        const c = compareRuns(drive(1, [pulled, pulled, idling], f), drive(2, [pulled, idling, idling], f), { forms: { a: f, b: f } });
+        expect(c.channels.find((x) => x.channel === '19:tz1')?.delta).toBe(-5);
+        expect(c.judges).toEqual([{ id: 'J1', a: { value: 25, pass: true }, b: { value: 25, pass: true } }]);
+    });
+
+    it('has no value for a parked run, and no row at all for a different condition', () => {
+        const f = form(where);
+        const parked = compareRuns(drive(1, [idling, idling], f), drive(2, [pulled], f), { forms: { a: f, b: f } });
+        expect(parked.judges).toEqual([{ id: 'J1', a: { value: null, pass: null }, b: { value: 25, pass: true } }]);
+        const g = form([{ channel: '3:n', op: '>' as const, value: 5000 }]);
+        expect(compareRuns(drive(1, [pulled], g), drive(2, [pulled], f), { forms: { a: g, b: f } }).judges).toEqual([]);
     });
 });
 

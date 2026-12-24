@@ -4,7 +4,7 @@
 English | [日本語](README.ja.md)
 <!-- END:readme-switch -->
 
-<!-- readme: reviewed 0.7.8 -->
+<!-- readme: reviewed 0.7.9 -->
 
 Reads a BMW E46 M3's modules over DS2 from the browser — the 52 modules of the E46 M3 (engine MSS54, gearbox SMG II, DSC and the body, comfort and AV modules), plus the DS2 DMEs of five non-M3 E46s and the GS20 gearbox. Fault memory, live values, adaptations, datalogs, actuator tests and service procedures, straight to a K+DCAN cable. A TSUNAGI///M tool in the MONITORING category.
 

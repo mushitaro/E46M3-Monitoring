@@ -223,7 +223,7 @@ export const MONITORING_TOOLS = {
     monitoring_compare: {
         scope: 'read',
         description:
-            "Compare PROBE runs. Default: a record's last run against the run before it. run / against pick runs of the record; baseline {record, run} compares with a run of another record (a symptom against an earlier health check). Per value: count, mean, min, max in each and the change, the values that moved most for their own spread first; learned values; each module's fault answer, same or changed; each judgement in each run. trend: true with channels gives those values across every run of the record, oldest first. The runs' conditions (plan version, length, PRACTICE) are given: compare like with like.",
+            "Compare PROBE runs. Default: a record's last run against the run before it. run / against pick runs of the record; baseline {record, run} compares with a run of another record taken under the same conditions (a health check is parked at idle: no baseline for a complaint felt on the road). Per value: count, mean, min, max in each and the change, the values that moved most for their own spread first; learned values; each module's fault answer, same or changed; each judgement in each run. The values are over the whole run; only a judgement with the same where in both compares one condition. trend: true with channels gives those values across every run of the record, oldest first. The runs' conditions (plan version, length, PRACTICE) are given: compare like with like.",
         inputSchema: obj({
             record: RECORD,
             run: num('The later run (default: the last).'),

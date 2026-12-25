@@ -134,7 +134,7 @@ export interface TabFacade {
      * (`appNow()`) is the newer record.
      */
     datalogMoment(q: { secondsAgo: number; windowS: number; channels?: string[]; after: number | null }): unknown | null;
-    /** DATALOG's channels: find them by words, or choose them (refused while recording). */
+    /** DATALOG's channels: find them by words, or choose them (while recording too: a new segment; refused during a PROBE run). */
     logChannels(q: { query?: string; channels?: string[] }): unknown;
     /** What was stopped, or null when nothing was running. */
     stopLog(): 'recording' | 'probe' | null;

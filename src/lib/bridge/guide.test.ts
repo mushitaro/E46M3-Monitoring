@@ -110,4 +110,16 @@ describe('the guide names only tools the tab has', () => {
         expect(read('trouble.md')).toContain(where);
         for (const f of files) expect(read(f), f).not.toMatch(/(ASSISTANT|\bAI) ?(が|を|は)?(オン|オフ)/);
     });
+
+    it('says the channels can change while a recording runs, as the tab does it', () => {
+        // The tab takes new channels mid-recording as a segment of the same run (useDatalog `retune`,
+        // S10 and SC13). The guide and the tool said "only before", so the assistant told a driver it
+        // could not add a value, or stopped the recording to do it.
+        expect(MONITORING_TOOLS.monitoring_log_channels.description).not.toMatch(/refused while recording/);
+        expect(MONITORING_TOOLS.monitoring_log_channels.description).toMatch(/while recording too/);
+        for (const f of files) expect(read(f), f).not.toMatch(/選び直しは記録の前だけ/);
+        expect(read('drive.md')).toContain('記録中も選び直せる');
+        // The choice replaces the whole selection: adding one value means naming those already there.
+        expect(read('drive.md')).toMatch(/`channels` は全部の差し替え/);
+    });
 });

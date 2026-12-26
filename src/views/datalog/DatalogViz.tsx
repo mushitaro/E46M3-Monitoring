@@ -3,6 +3,7 @@
 import { useMemo } from 'react';
 import { Activity } from 'lucide-react';
 import { MSS54_CHANNELS, type ChannelId } from '@tsunagi/ds2-mss54';
+import { isOutside, judgeByStandards } from '@tsunagi/monitoring-engine';
 import { useLang } from '../../lib/i18n';
 import { TEST_ID, tid } from '../../lib/testIds';
 import { GEAR_CHANNEL, gearAt, nearestSample, sameQuantity } from '../../lib/datalogRun';
@@ -26,6 +27,9 @@ export interface DatalogPlot extends ChannelLabels {
   latest: Partial<Record<string, number | null>>;
   segments: { from: number; why: 'start' | 'channels' | 'part' }[];
   cursor: number | null;
+  /** Recording now: the standards are judged over the graph's window, and over the whole run once it stops. */
+  running: boolean;
+  recorded: string[];
 }
 
 export function useLook(datalog: ChannelLabels) {
@@ -143,6 +147,19 @@ export function DatalogViz({
     return { thin, x, marks, end, cursor: cursorAt === null || ci === null ? null : { x: x(cursorAt), t: cursorAt, i: ci } };
   }, [active, datalog.samples, datalog.segments, datalog.cursor]);
 
+  const judged = useMemo(() => {
+    if (!active || datalog.samples.length < 2) return null;
+    const all = datalog.samples;
+    const from = datalog.running ? Math.max(0, all[all.length - 1].time - WINDOW_S) : 0;
+    const j = judgeByStandards(
+      datalog.recorded.filter((c) => c !== GEAR_CHANNEL),
+      from > 0 ? all.slice(nearestSample(all, from) ?? 0) : all,
+    );
+    const outside = j.results.filter((r) => isOutside(r.verdict));
+    const open = j.results.filter((r) => r.verdict === 'unmeasured' || r.verdict === 'no-samples').length;
+    return { outside, open, within: j.results.length - outside.length - open, none: j.noStandard.length };
+  }, [active, datalog.samples, datalog.running, datalog.recorded]);
+
   if (!view) return <Awaiting icon={Activity} label={t.awaiting_samples} />;
 
   // A few channels share one graph, each line on its own scale (canvas M4: 「記録のグラフ」, two lines and
@@ -197,6 +214,29 @@ export function DatalogViz({
         })}
         {t.datalog_window(Math.round(Math.min(WINDOW_S, view.end)))}
       </p>
+      {/* Reserved: two lines, whether or not anything is outside, so a verdict never moves the graph. */}
+      <div {...tid(TEST_ID.datalogStandards)} className="min-h-[32px] text-[10px] leading-4 text-slate-400">
+        {judged && (
+          <>
+            <p className="truncate">
+              {t.datalog_standards(judged.outside.length, judged.within, judged.open, judged.none)}
+              {" · "}
+              {datalog.running ? t.datalog_window(Math.round(Math.min(WINDOW_S, view.end))) : t.datalog_wholeRun}
+            </p>
+            <p className="truncate text-slate-100">
+              {judged.outside
+                .map((r) => {
+                  const l = look(r.channel);
+                  const side = r.verdict === "low" ? "low" : "high";
+                  const limit = (side === "low" ? r.low : r.high) ?? null;
+                  const name = r.minus ? `${l.name} − ${look(r.minus).name}` : l.name;
+                  return t.datalog_standardOut(name, `${formatValue(r.value, l.unit)} ${l.unit}`.trim(), side, formatValue(limit, l.unit));
+                })
+                .join(" · ")}
+            </p>
+          </>
+        )}
+      </div>
     </div>
   );
 }

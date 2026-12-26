@@ -4,7 +4,7 @@
 [English](README.md) | 日本語
 <!-- END:readme-switch -->
 
-<!-- readme: reviewed 0.7.10, english b8df7d655d65 -->
+<!-- readme: reviewed 0.8.0, english b8df7d655d65 -->
 
 BMW E46 M3 のモジュールを、ブラウザから DS2 で読みます。E46 M3 の 52 モジュール（エンジン MSS54、変速機 SMG II、DSC、ボディ・快適装備・AV）と、M3 でない E46 の DS2 の DME 5 つと GS20 変速機。故障メモリ・ライブ値・学習値・データログ・作動テスト・整備の手順を、K+DCAN ケーブルに直接。TSUNAGI///M の MONITORING のツールです。
 

@@ -17,6 +17,7 @@ import { jobReturnsVin } from '../vin.ts';
 import { mayRun, telegramBytes } from '../runGate.ts';
 import { bestTelegram, loadTelegrams, telegramIsCertain, type Telegram } from '../telegrams.ts';
 import type { Motion } from '../vehicleState.ts';
+import { canValuesOf, readCanValues } from './canMessage.ts';
 import { answerFrame, foldResults, telemetryValues, loadSgbdResults, type SgbdResultsTable } from './results.ts';
 import { stepSgbdJob, traceSgbdJob, type SgbdRun, type SgbdTables, type SteppedSgbdJob } from './vm.ts';
 
@@ -104,6 +105,8 @@ export function moduleChannels(module: string, d: ModuleData): ModuleChannelInfo
                 unit: units.get(r.name) ?? null,
             });
         }
+        // What the same answer carries that the SGBD names no result for (./canMessage).
+        for (const v of canValuesOf(module, jobId)) out.push({ channel: `${module}:${jobId}:${v.result}`, module, job: jobId, result: v.result, name: v.en, ja: v.ja, unit: v.unit });
     }
     return out;
 }
@@ -198,7 +201,7 @@ export async function moduleLogReads(channels: readonly string[], addressOf: (mo
         const job = d?.jobs.get(jobId);
         const native = nativeMeasurement(d?.results, module, jobId)?.result === result;
         // A job that returns the VIN is never sampled: its answer would sit in the run and the read records.
-        if (!d || !job || job.class !== 'read' || jobId.startsWith('FS_') || job.args.length > 0 || jobReturnsVin(job) || (!native && !d.results.jobs[jobId]) || !job.results.some((r) => r.name === result)) {
+        if (!d || !job || job.class !== 'read' || jobId.startsWith('FS_') || job.args.length > 0 || jobReturnsVin(job) || (!native && !d.results.jobs[jobId]) || !(job.results.some((r) => r.name === result) || canValuesOf(module, jobId).some((v) => v.result === result))) {
             unknown.push(c);
             continue;
         }
@@ -245,7 +248,10 @@ export function moduleLogKwpValues(read: ModuleLogRead, sent: Uint8Array, answer
 /** The values one answer gives the channels this read records. */
 export function moduleLogValues(read: ModuleLogRead, sent: Uint8Array, frame: Ds2Frame): Record<string, number | null> {
     const hex = Array.from(sent, (x) => x.toString(16).padStart(2, '0')).join(' ');
-    const decoded = telemetryValues(read.results, read.job.id, hex, answerFrame(frame.address, frame.controlOrStatus, frame.payload));
+    const decoded = [
+        ...telemetryValues(read.results, read.job.id, hex, answerFrame(frame.address, frame.controlOrStatus, frame.payload)),
+        ...readCanValues(read.module, read.job.id, frame.controlOrStatus, frame.payload),
+    ];
     const out: Record<string, number | null> = {};
     for (const r of read.wanted) out[`${read.module}:${read.job.id}:${r}`] = null;
     for (const v of decoded) {

@@ -54,6 +54,7 @@ export * from './notebook/clock.ts';
 export * from './sgbd/vm.ts';
 export * from './sgbd/results.ts';
 export * from './sgbd/faultRead.ts';
+export * from './sgbd/canMessage.ts';
 export * from './sgbd/logChannels.ts';
 export * from './sgbd/adaptationReads.ts';
 export * from './sgbd/jobFrame.ts';

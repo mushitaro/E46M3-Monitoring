@@ -241,6 +241,12 @@ function practiceModule(address: number, fleet: PracticeFleet | null): Simulated
                 practiceCar.clusterVinReads++;
                 return practiceCar.clusterVin ? { payload: new Uint8Array(clusterVinAnswer(practiceCar.clusterVin)) } : { status: Ds2Status.REJECTED };
             }
+            // The cluster's received CAN message 0x545 (KOMBI46R, slot 3): the DME's lamps, oil temperature and
+            // oil level, where sgbd/canMessage reads them. The lamp comes on below the DME's own 82 mm.
+            if (address === 0x80 && request.controlOrStatus === Ds2Control.READ_MEMORY && request.payload[0] === 0x0a && request.payload[1] === 0x03) {
+                const level = practiceCar.oilLevelMm ?? 90;
+                return { payload: Uint8Array.from([0, 0, 0, level < 82 ? 0x02 : 0, Math.round(engine().oilC) + 48, 0, level & 0xff, 0]) };
+            }
             // The clear empties this module's memory, as a car's does.
             if (request.controlOrStatus === Ds2Control.CLEAR_ERROR_MEMORY) {
                 delete practiceCar.moduleFaults[address];

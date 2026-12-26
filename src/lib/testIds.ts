@@ -49,6 +49,8 @@ export const TEST_ID = {
     datalogSegmentMark: 'segment-mark',
     /** The moment the assistant analysed, on the graphs. */
     datalogCursor: 'datalog-cursor',
+    /** The recording against its standards, one line under the graph. */
+    datalogStandards: 'datalog-standards',
 } as const;
 
 export type TestIdKey = keyof typeof TEST_ID;

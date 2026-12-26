@@ -95,6 +95,9 @@ function blockPayload(block: LiveValueBlock): Uint8Array {
         else if ((sym = /^ll_abw([1-6])$/.exec(f.symbol))) target = rough[Number(sym[1]) - 1];
         else if ((sym = /^lu\[([0-5])\]$/.exec(f.symbol))) target = rough[Number(sym[1])];
         else if (f.symbol === 'tmot') target = e.coolantC;
+        // A healthy oil level and 5 V sensor supplies, inside their standards (probe/standards).
+        else if (f.symbol === 'tog_level_k') target = practiceCar.oilLevelMm ?? 90;
+        else if (/^uext[12]m$/.test(f.symbol)) target = 5;
         // The battery: the DME's `ub` (block 3, main relay) and the UUB fields. Other volts are sensors.
         else if (f.unit === 'V') target = f.symbol.startsWith('UUB') || f.symbol === 'ub' ? e.battV : 2.5;
         else if (f.unit === '°C') target = e.oilC;

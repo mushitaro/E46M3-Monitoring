@@ -69,6 +69,9 @@ export interface Localised {
     datalog_compare: string;
     datalog_compareRun: (k: number) => string;
     datalog_window: (s: number) => string;
+    datalog_wholeRun: string;
+    datalog_standards: (outside: number, within: number, open: number, none: number) => string;
+    datalog_standardOut: (name: string, value: string, side: 'low' | 'high', limit: string) => string;
     datalog_cursorLine: (at: string, gear: number | null) => string;
     datalog_markLabel: (why: string) => string;
     datalog_cursorLabel: string;

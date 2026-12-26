@@ -10,6 +10,7 @@
  * Pure: the facade hands in the selection and the samples.
  */
 import { MSS54_CHANNELS, planBlockReads, type ChannelId } from '@tsunagi/ds2-mss54';
+import { judgeByStandards, standardFor } from '@tsunagi/monitoring-engine';
 import { GEAR_CHANNEL, gearAt, nearestSample } from './datalogRun';
 
 export interface ChannelInfo {
@@ -19,11 +20,29 @@ export interface ChannelInfo {
     unit: string;
     block: number;
     blockName: string;
+    /** What a recording of it is judged by, with where the limits came from; null: no standard (probe/standards). */
+    standard: ReturnType<typeof standardOf>;
 }
+
+/** A channel's standard as the assistant reads it. */
+const standardOf = (id: string) => {
+    const s = standardFor(id);
+    if (!s) return null;
+    return {
+        judged: s.minus ? `${s.stat} of ${s.channel} - ${s.minus}` : `${s.stat} of ${s.channel}`,
+        ...(s.low !== undefined ? { low: s.low } : {}),
+        ...(s.high !== undefined ? { high: s.high } : {}),
+        ...(s.fullFrom !== undefined ? { fullFrom: s.fullFrom } : {}),
+        ...(s.unmeasuredAt !== undefined ? { unmeasuredAt: s.unmeasuredAt } : {}),
+        ...(s.when ? { when: s.when.map((c) => `${c.channel} ${c.op} ${c.value}`).join(', ') } : {}),
+        source: s.source,
+        basis: s.basis,
+    };
+};
 
 const info = (id: ChannelId): ChannelInfo | null => {
     const c = MSS54_CHANNELS.get(id);
-    return c ? { channel: id, name: c.field.name, ja: c.field.ja, unit: c.field.unit, block: c.block.selection, blockName: c.block.name } : null;
+    return c ? { channel: id, name: c.field.name, ja: c.field.ja, unit: c.field.unit, block: c.block.selection, blockName: c.block.name, standard: standardOf(id) } : null;
 };
 
 /** Channels whose id, symbol, name (English, Japanese, German) or block name holds every word of the query. */
@@ -109,7 +128,14 @@ export function datalogSummary(
     const at = window.length <= cap ? window.map((_, k) => k) : thinKeepingPeaks(window, wanted, cap);
     // The gear is read once a second beside the channels: a row carries the DME's last read at most 1.5 s before it.
     const gear = opts.gear === true && !wanted.includes(GEAR_CHANNEL);
+    const judged = judgeByStandards(recorded.filter((c) => c !== GEAR_CHANNEL), window);
+    const asked = (c: string) => !opts.channels?.length || opts.channels.includes(c);
     return {
+        // Over the same window as the statistics; one channel asked for still uses the others it is judged with.
+        standards: {
+            results: judged.results.filter((r) => asked(r.channel) || (r.minus !== undefined && asked(r.minus))),
+            noStandard: judged.noStandard.filter(asked),
+        },
         seconds: window.length ? Math.round((end - window[0].time) * 10) / 10 : 0,
         samples: window.length,
         stats,
@@ -131,7 +157,7 @@ export function describeChannels(
 ) {
     return ids.map((c) => {
         const i = info(c as ChannelId);
-        if (i) return { channel: c, name: i.name, ja: i.ja, unit: i.unit, block: i.block };
+        if (i) return { channel: c, name: i.name, ja: i.ja, unit: i.unit, block: i.block, standard: i.standard };
         const o = other(c);
         return { channel: c, name: o?.name ?? null, ja: o?.ja ?? null, unit: o?.unit ?? null, ...(o?.module ? { module: o.module } : {}) };
     });

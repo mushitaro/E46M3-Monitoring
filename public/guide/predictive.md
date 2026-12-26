@@ -4,7 +4,7 @@
 
 1. **全モジュールの故障**：`monitoring_scan`。故障があれば先にそれを言い、事後保全にするかを聞く（topic reactive）。
 2. **任される**：`monitoring_investigate`（`mode: predictive`、`modules` は空で全部、期間）。前の健康診断の記録があれば `record` でそれを続ける。同じ記録のランどうしが比べられる。
-3. **計画**：`monitoring_plan` に、停車・暖機・アイドルで、DME のライブ値を全部（`sample` に `3:*` のようにブロックごと）、学習値（`adapt`）。合格基準を `judge` に（最大 24）。**基準には出所を付ける**：SGBD の範囲、INPA、前回の実測、自分で決めた値。自分で決めた値はそう言う。条件をそろえる（水温、アイドル、電気負荷）には `judge` の `where`。
+3. **計画**：`monitoring_plan` に、停車・暖機・アイドルで、DME のライブ値を全部（`sample` に `3:*` のようにブロックごと）、学習値（`adapt`）。合格基準を `judge` に（最大 24）。**基準には出所を付ける**：SGBD の範囲、INPA、前回の実測、自分で決めた値。自分で決めた値はそう言う。アプリが持つ基準は `monitoring_log_channels` の `query` の答えの `standard`（出所つき）で、あればそれを使う。条件をそろえる（水温、アイドル、電気負荷）には `judge` の `where`。
 4. **観測する**：`monitoring_probe`（停車中に 30 秒〜1 分）。
 5. **総合して伝える**：`monitoring_run_overview` の判定。**外れたものを先に**、合格は数でまとめる。学習値は大きく寄っていないかを見る。結論を一文目に。
 6. **残す**：総評は `monitoring_finding`（`kind: read`、確かさつき）、`monitoring_save`。

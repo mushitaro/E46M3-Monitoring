@@ -42,6 +42,7 @@ export * from './probe/captureWindows.ts';
 export * from './probe/executor.ts';
 export * from './probe/scan.ts';
 export * from './probe/modules.ts';
+export * from './probe/standards.ts';
 export * from './probe/items.ts';
 export * from './probe/compare.ts';
 export * from './probe/runStats.ts';

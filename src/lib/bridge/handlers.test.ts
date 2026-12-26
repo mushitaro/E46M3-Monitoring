@@ -261,6 +261,20 @@ describe('a moment', () => {
         expect(((await t.h.monitoring_run_overview({})) as O).stats).toBeUndefined();
     });
 
+    it("gives a fault step's faults as every other fault read does, and leaves them out where nothing read them", async () => {
+        const x = (o: object) => ({ t: 1, module: 'smg2', what: 'FS_LESEN', request: '32 05 04 01 32', response: '01', outcome: 'ok', motion: 'moving', ...o });
+        const exchanges = [
+            x({ step: 1, faults: [{ code: 19, text: 'Ansteuerung Shift Lock', kinds: [], values: [{ name: 'F_HFK', value: 2 }, { name: 'F_UW1_TEXT', value: 'Kilometerstand' }, { name: 'F_UW1_WERT', value: 1230, unit: 'km' }] }] }),
+            x({ step: 2, faults: [] }),
+            x({ step: 3 }),
+        ];
+        const t = tab({ lastRun: () => ({ ...run(10), exchanges }) as never });
+        const { recent } = (await t.h.monitoring_run_overview({})) as { recent: { faults?: unknown[] }[] };
+        expect(recent[0].faults).toEqual([expect.objectContaining({ location: 19, text: 'Ansteuerung Shift Lock', count: 2, when: [expect.objectContaining({ value: 1230, unit: 'km' })] })]);
+        expect(recent[1].faults).toEqual([]);
+        expect('faults' in recent[2]).toBe(false);
+    });
+
     it('thins a wide window', async () => {
         const t = tab({ lastRun: () => run(1000, 10) });
         t.tick(100_000);

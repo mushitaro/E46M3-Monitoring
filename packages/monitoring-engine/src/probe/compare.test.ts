@@ -54,7 +54,7 @@ describe('comparing two drives under one condition', () => {
     const form = (w: typeof where) => ({
         v: 1,
         steps: [{ n: 1, do: 'x', kind: 'sample' as const, channels: ['3:n', '19:tz1'] }],
-        judge: [{ id: 'J1', channel: '19:tz1', stat: 'mean' as const, where: w, op: '>=' as const, value: 20, provenance: 'authored' as const }],
+        judge: [{ id: 'J1', channel: '19:tz1', stat: 'mean' as const, where: w, op: '>=' as const, value: 20, provenance: 'program' as const }],
     });
     const drive = (n: number, values: Array<Record<string, number>>, f: ReturnType<typeof form>) => {
         const r = run(n, values);

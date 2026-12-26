@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { ChannelId } from '@tsunagi/ds2-mss54';
-import { channelsForJob, datalogSummary, findChannels, selectionCost, unknownChannels } from './datalogQuery';
+import { channelsForJob, datalogSummary, describeChannels, findChannels, selectionCost, unknownChannels } from './datalogQuery';
 
 describe('channels by name', () => {
     it('finds the VANOS actual and target, and the oil temperature', () => {
@@ -31,13 +31,19 @@ describe('a recording summed up', () => {
     });
 
     it('judges the window against the standards', () => {
-        const rows = [{ time: 0, values: { '3:tog_level_k': 95, '3:ub': 14 } }, { time: 9, values: { '3:tog_level_k': 80, '3:ub': 12 } }];
-        const ids = ['3:tog_level_k', '3:ub'] as ChannelId[];
+        const rows = [{ time: 0, values: { '3:tog_level_k': 95, '3:toel': 90 } }, { time: 9, values: { '3:tog_level_k': 80, '3:toel': 95 } }];
+        const ids = ['3:tog_level_k', '3:toel'] as ChannelId[];
         const s = datalogSummary(ids, rows, { channels: ['3:tog_level_k'], seconds: 1 });
         expect(s.standards.results).toMatchObject([{ id: 'oil-level', verdict: 'low', value: 80, source: 'program' }]);
         expect(s.standards.noStandard).toEqual([]);
-        expect(datalogSummary(ids, rows).standards.noStandard).toEqual(['3:ub']);
+        expect(datalogSummary(ids, rows).standards.noStandard).toEqual(['3:toel']);
         expect(findChannels('油量')[0]).toMatchObject({ channel: '3:tog_level_k', standard: { low: 82, fullFrom: 99, source: 'program' } });
+    });
+
+    it("gives another module's channel its standard too", () => {
+        const [phyd, temp] = describeChannels(['smg2:STATUS_IO_LESEN:STAT_PHYD_WERT', 'smg2:STATUS_IO_LESEN:STAT_GETRIEBETEMPERATUR_WERT']);
+        expect(phyd.standard).toMatchObject({ low: 40, high: 88, source: 'program' });
+        expect(temp.standard).toBeNull();
     });
 
     it('takes the last seconds and thins the trace', () => {

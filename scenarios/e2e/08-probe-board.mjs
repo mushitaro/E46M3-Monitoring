@@ -45,12 +45,12 @@ const scenario = {
         },
         plan({
             purpose: 'アイドルの揺れ',
-            criteria: '停車中、点火角が気筒間で揃う',
+            criteria: '電源電圧が、DME が故障と判断する値まで下がらない。点火角の揺れは値だけ見る',
             judge: [
-                { id: 'J1', channel: '19:v', stat: 'max', op: '==', value: 0, provenance: 'authored', note: '停車中' },
+                { id: 'J1', channel: '3:ub', stat: 'min', op: '>', value: 8.9, unit: 'V', provenance: 'program', note: 'DME が電源電圧の故障と判断する境目' },
                 { id: 'J2', channel: '19:tz1', stat: 'spread', op: '<=', value: 5, provenance: 'authored', note: '点火角の揺れ' },
             ],
-            steps: [{ n: 1, do: 'ライブ値をブロックごと', kind: 'sample', channels: ['19:*'] }],
+            steps: [{ n: 1, do: 'ライブ値をブロックごと', kind: 'sample', channels: ['19:*', '3:ub'] }],
         }),
         { wait: 800 },
         { screen: { desc: 'STARTUP の行にオーナーの言葉と v1、まだデータなし', has: ['アイドルがばらつく', 'v1', 'データなし'] } },
@@ -65,7 +65,7 @@ const scenario = {
             ai: 'monitoring_show',
             args: {
                 parts: [
-                    { kind: 'message', text: '停車中のアイドルは安定しています。点火角の揺れは基準内です。' },
+                    { kind: 'message', text: '停車中のアイドルは安定しています。点火角の揺れには基準がありません。' },
                     { kind: 'judges', title: '1 回目の判定' },
                     { kind: 'plan' },
                 ],
@@ -74,7 +74,7 @@ const scenario = {
             expect: (r) => (r && r.placed && r.placed.length === 3 && r.screen === 'probe' ? true : JSON.stringify(r)),
         },
         { until: '停車中のアイドルは安定しています', means: 'ボードが端末から読み直される' },
-        { screen: { desc: 'ボードに AI の言葉・判定（PASS）・形', has: ['停車中のアイドルは安定しています', 'AI の言葉', 'JUDGEMENTS', '1 回目の判定', 'PASS', 'FORM', 'アイドルの揺れ'] } },
+        { screen: { desc: 'ボードに AI の言葉・判定（出所のある基準は PASS、無いものは「基準なし」）・形', has: ['基準なし', '停車中のアイドルは安定しています', 'AI の言葉', 'JUDGEMENTS', '1 回目の判定', 'PASS', 'FORM', 'アイドルの揺れ'] } },
         { shot: 'board' },
         { ui: 'click', role: '閉じる', means: 'オーナーが最初の部品（AI の言葉）を閉じる' },
         { ui: 'click', role: '上へ', nth: 2, means: 'オーナーが形（3 番目）を一つ上へ' },

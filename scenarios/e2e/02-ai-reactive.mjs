@@ -140,12 +140,12 @@ const scenario = {
         { wait: 1500 },
         {
             ai: 'monitoring_run_overview',
-            means: '止めたあと：走り出しの捕捉が 1 回以上、判定 J1 は合格（直接入力の車速が出ていた）',
+            means: '止めたあと：走り出しの捕捉が 1 回以上、判定 J1 に値が出る（直接入力の車速が出ていた。出所の無い基準なので合否は付かない）',
             expect: (r) => {
                 if (!r || r.running !== false) return JSON.stringify(r).slice(0, 200);
                 if (!(r.captures >= 1)) return `captures ${r.captures}`;
-                const s = JSON.stringify(r);
-                return /J1/.test(s) ? true : '判定 J1 が無い';
+                const j = (r.judges ?? []).find((x) => x.id === 'J1');
+                return j && j.value > 0 && j.pass === null ? true : `判定 J1：${JSON.stringify(j ?? null)}`;
             },
             keep: (r, st) => (st.overview = r),
         },

@@ -142,7 +142,7 @@ describe('a moving car', () => {
         const run = await runProbe(
             plan(
                 [{ n: 1, do: 'slow corners', kind: 'capture', condition: [{ channel: '19:v', op: '<=', value: 40 }, { channel: '19:v', op: '>', value: 10 }], preS: 1, postS: 1, times: 2 }],
-                [{ id: 'j1', channel: '19:v', stat: 'max', op: '<=', value: 50, provenance: 'authored' }],
+                [{ id: 'j1', channel: '19:v', stat: 'max', op: '<=', value: 50, provenance: 'program' }],
             ),
             h.deps,
         );

@@ -42,10 +42,10 @@ const scenario = {
                         record: st.record,
                         mandate: st.mandate,
                         purpose: '停車中の健康診断',
-                        criteria: '電圧 13 V 以上、SMG の油圧 40 bar 以上',
+                        criteria: 'DME の電圧と SMG の油圧が、それぞれのプログラムが故障と判断する値まで下がらない',
                         judge: [
-                            { id: 'J1', channel: '3:ub', stat: 'min', op: '>=', value: 13, provenance: 'authored', note: '電圧' },
-                            { id: 'J2', channel: PHYD, stat: 'mean', op: '>=', value: 40, provenance: 'authored', note: 'SMG の油圧' },
+                            { id: 'J1', channel: '3:ub', stat: 'min', op: '>', value: 8.9, provenance: 'program', note: 'DME が電源電圧の故障と判断する境目' },
+                            { id: 'J2', channel: PHYD, stat: 'mean', op: '>=', value: 40, provenance: 'program', note: 'SMG II が油圧不足の故障と判断する境目（39.9 bar）' },
                         ],
                         steps: [
                             { n: 1, do: 'DME の電圧と回転', kind: 'sample', channels: ['3:ub', '3:n'] },

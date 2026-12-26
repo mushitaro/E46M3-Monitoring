@@ -64,8 +64,10 @@ export interface Hypothesis {
 /**
  * A judgement the tab computes from the samples, so the desk and the voice read the same number.
  *
- * `provenance` is where the threshold came from. A value nobody can trace is `authored` and is said
- * to be — an estimate shown as a specification is the thing this repo will not do.
+ * `provenance` is where the threshold came from: `program` a control unit's own program (probe/standards
+ * lists what was read there), `sgbd`, `inpa`, or `observed` on this car. A threshold nobody can trace is
+ * `authored`: the value is computed and shown, and gets no verdict (owner, 2026-12-26: 「根拠が無いものは
+ * 設定してはいけません」; `judge` in criteria.ts).
  */
 export interface Judge {
     id: string;
@@ -76,7 +78,7 @@ export interface Judge {
     op: Op;
     value: number;
     unit?: string;
-    provenance: 'sgbd' | 'inpa' | 'authored' | 'observed';
+    provenance: 'program' | 'sgbd' | 'inpa' | 'observed' | 'authored';
     note?: string;
 }
 
@@ -237,8 +239,8 @@ export function judgesProblem(j: unknown, hypotheses: readonly Hypothesis[] = []
         if (!CHANNEL.test(x.channel)) return `judge ${x.id}: channel is named like 19:v or ram:FFD1A2`;
         if (!['max', 'min', 'mean', 'spread', 'count'].includes(x.stat)) return `judge ${x.id}: stat must be max, min, mean, spread or count`;
         if (!OPS.includes(x.op) || !num(x.value)) return `judge ${x.id}: op and value are required`;
-        if (!['sgbd', 'inpa', 'authored', 'observed'].includes(x.provenance)) {
-            return `judge ${x.id}: provenance must say where the threshold came from (sgbd, inpa, authored, observed)`;
+        if (!['program', 'sgbd', 'inpa', 'observed', 'authored'].includes(x.provenance)) {
+            return `judge ${x.id}: provenance must say where the threshold came from (program, sgbd, inpa, observed; authored has no source and gets no verdict)`;
         }
         if (x.hypothesis !== undefined && !hyp.has(x.hypothesis)) return `judge ${x.id}: hypothesis ${x.hypothesis} is not in this plan`;
         if (x.where !== undefined) {

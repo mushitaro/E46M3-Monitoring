@@ -293,19 +293,26 @@ function PartBody({ part: p, s, data }: { part: Part; s: ProbeSessions; data: Bo
                     <DataList>
                         {run.judges.map((j) => {
                             const d = defs.get(j.id);
+                            // A threshold without a source is not a standard, in a run kept from before that rule too.
+                            const unsourced = j.provenance === 'authored';
+                            const pass = unsourced ? null : j.pass;
                             return (
                                 <DataRow
                                     key={j.id}
-                                    leading={<Pill tone={j.pass === null ? 'neutral' : j.pass ? 'ok' : 'danger'}>{j.pass === null ? '—' : j.pass ? t.pass : t.fail}</Pill>}
+                                    leading={<Pill tone={pass === null ? 'neutral' : pass ? 'ok' : 'danger'}>{pass === null ? '—' : pass ? t.pass : t.fail}</Pill>}
                                     name={humanName('')}
                                     ident={j.id}
                                     trailing={
                                         <span className="flex shrink-0 items-baseline gap-2">
                                             <span className="font-mono text-[11px] tabular-nums text-slate-200">
                                                 {num(j.value)}
-                                                {d ? ` ${d.op} ${d.value}${d.unit ? ` ${d.unit}` : ''}` : ''}
+                                                {unsourced
+                                                    ? ` ${t.board_noStandard}`
+                                                    : d
+                                                      ? ` ${d.op} ${d.value}${d.unit ? ` ${d.unit}` : ''}`
+                                                      : ''}
                                             </span>
-                                            <Provenance>{j.provenance}</Provenance>
+                                            {!unsourced && <Provenance>{j.provenance}</Provenance>}
                                         </span>
                                     }
                                 />

@@ -29,9 +29,13 @@ const standardOf = (id: string) => {
     const s = standardFor(id);
     if (!s) return null;
     return {
-        judged: s.minus ? `${s.stat} of ${s.channel} - ${s.minus}` : `${s.stat} of ${s.channel}`,
+        judged: `${s.stat} ${s.stat === 'each' ? 'sample ' : ''}of ${s.channel}${s.minus ? ` - ${s.minus}` : ''}${s.smoothS ? `, smoothed over ${s.smoothS} s` : ''}`,
         ...(s.low !== undefined ? { low: s.low } : {}),
         ...(s.high !== undefined ? { high: s.high } : {}),
+        ...(s.atLimit ? { atLimit: 'the limit itself is outside' } : {}),
+        ...(s.curve ? { gapAllowed: s.curve.map(([at, gap]) => ({ at, gap })) } : {}),
+        ...(s.lasting ? { outsideFor: `${s.lasting.s} s within ${s.lasting.withinS} s` } : {}),
+        ...(s.settleS ? { notJudgedFor: `${s.settleS} s after a start seen in the recording` } : {}),
         ...(s.fullFrom !== undefined ? { fullFrom: s.fullFrom } : {}),
         ...(s.unmeasuredAt !== undefined ? { unmeasuredAt: s.unmeasuredAt } : {}),
         ...(s.when ? { when: s.when.map((c) => `${c.channel} ${c.op} ${c.value}`).join(', ') } : {}),
@@ -128,7 +132,7 @@ export function datalogSummary(
     const at = window.length <= cap ? window.map((_, k) => k) : thinKeepingPeaks(window, wanted, cap);
     // The gear is read once a second beside the channels: a row carries the DME's last read at most 1.5 s before it.
     const gear = opts.gear === true && !wanted.includes(GEAR_CHANNEL);
-    const judged = judgeByStandards(recorded.filter((c) => c !== GEAR_CHANNEL), window);
+    const judged = judgeByStandards(recorded.filter((c) => c !== GEAR_CHANNEL), samples, { from });
     const asked = (c: string) => !opts.channels?.length || opts.channels.includes(c);
     return {
         // Over the same window as the statistics; one channel asked for still uses the others it is judged with.
@@ -159,7 +163,7 @@ export function describeChannels(
         const i = info(c as ChannelId);
         if (i) return { channel: c, name: i.name, ja: i.ja, unit: i.unit, block: i.block, standard: i.standard };
         const o = other(c);
-        return { channel: c, name: o?.name ?? null, ja: o?.ja ?? null, unit: o?.unit ?? null, ...(o?.module ? { module: o.module } : {}) };
+        return { channel: c, name: o?.name ?? null, ja: o?.ja ?? null, unit: o?.unit ?? null, ...(o?.module ? { module: o.module } : {}), standard: standardOf(c) };
     });
 }
 

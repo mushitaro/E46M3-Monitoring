@@ -48,10 +48,13 @@ export interface JudgeResult {
     /** Samples the judgement was taken over (after `where`, with the channel present). */
     n: number;
     value: number | null;
-    /** Null: no samples, so no verdict — not a failure. */
+    /** Null: no verdict, which is not a failure — no samples, or a threshold without a source (`authored`). */
     pass: boolean | null;
     provenance: Judge['provenance'];
 }
+
+/** A threshold nobody can trace says nothing about the car, so a value is never passed or failed by it. */
+const verdict = (j: Judge, value: number) => (j.provenance === 'authored' ? null : compare(value, j.op, j.value));
 
 export function judge(j: Judge, samples: readonly ProbeSample[]): JudgeResult {
     let n = 0;
@@ -68,7 +71,7 @@ export function judge(j: Judge, samples: readonly ProbeSample[]): JudgeResult {
         max = Math.max(max, v);
     }
     const base = { id: j.id, hypothesis: j.hypothesis, n, provenance: j.provenance };
-    if (j.stat === 'count') return { ...base, value: n, pass: compare(n, j.op, j.value) };
+    if (j.stat === 'count') return { ...base, value: n, pass: verdict(j, n) };
     if (n === 0) return { ...base, value: null, pass: null };
     let value: number;
     switch (j.stat) {
@@ -85,5 +88,5 @@ export function judge(j: Judge, samples: readonly ProbeSample[]): JudgeResult {
             value = max - min;
             break;
     }
-    return { ...base, value, pass: compare(value, j.op, j.value) };
+    return { ...base, value, pass: verdict(j, value) };
 }

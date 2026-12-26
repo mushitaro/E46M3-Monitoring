@@ -6,7 +6,7 @@ const steps = (channels: string[]): ProbeStep[] => [
     { n: 1, do: 'faults', kind: 'faults', module: 'mss54', when: 'parked' },
     { n: 2, do: 'sample', kind: 'sample', channels },
 ];
-const j = (id: string, where?: Judge['where']): Judge => ({ id, channel: '3:tmot', stat: 'max', op: '<', value: 110, provenance: 'authored', ...(where ? { where } : {}) });
+const j = (id: string, where?: Judge['where']): Judge => ({ id, channel: '3:tmot', stat: 'max', op: '<', value: 110, provenance: 'program', ...(where ? { where } : {}) });
 
 describe('the items of a form', () => {
     it('names each value, read and judgement once', () => {

@@ -49,8 +49,10 @@ import { nativeMeasurement, type NativeMeasurement } from '../sgbd/nativeMeasure
 import { answerFrame, decodeFaultRead, decodeRead, telemetryValues, foldResults, type ReadValue, type SgbdFaultRead, type SgbdResultsTable } from '../sgbd/results.ts';
 import { readCanValues } from '../sgbd/canMessage.ts';
 import { kwpFrameOf, parseDtcsByStatus, type KwpFrame } from '../kwpOnDs2.ts';
+import { hasFaultJob, readFaultsByJob } from '../sgbd/faultRead.ts';
 import { runSgbdJob } from '../sgbd/vm.ts';
 import type { Telegram } from '../telegrams.ts';
+import { isCommonIdent } from '../variants.ts';
 import { motionOf, vehicleStateFrom, type Motion } from '../vehicleState.ts';
 import { holds, judge, type JudgeResult, type ProbeSample } from './criteria.ts';
 import { moduleChannel, ramSegment, type Judge, type ProbeStep } from './plan.ts';
@@ -89,6 +91,8 @@ export interface ProbeFault {
     text: string | null;
     /** What kind of fault, as the SGBD says (present, stored, …), where it says. */
     kinds?: string[];
+    /** The rest of the entry (its count, the conditions it was stored under, the odometer), where the module's own job read it. */
+    values?: ReadValue[];
 }
 
 export interface ProbePlan {
@@ -292,8 +296,8 @@ export async function runProbe(plan: ProbePlan, deps: ProbeDeps): Promise<ProbeR
     };
     const stepOf = (n: number) => run.steps[n - 1];
     const failures = new Map<number, number>();
-    const record = (e: Omit<ProbeExchange, 't'>) => {
-        const x = { ...e, t: secs() };
+    const record = (e: Omit<ProbeExchange, 't'> & { t?: number }) => {
+        const x = { ...e, t: e.t ?? secs() };
         run.exchanges.push(x);
         deps.onExchange?.(x);
     };
@@ -752,13 +756,23 @@ export async function runProbe(plan: ProbePlan, deps: ProbeDeps): Promise<ProbeR
         let requires: 'parked' | 'none';
         if (s.kind === 'faults') {
             what = 'FS_LESEN';
-            if (mod.protocol.faults.length === 0) {
+            // The module's own FS_LESEN conducts the read where its code ships, as DIAGNOSIS and the scan do.
+            const byJob = mod.protocol.decoder !== 'mss54' && hasFaultJob(mod.results ?? null);
+            if (!byJob && mod.protocol.faults.length === 0) {
                 settle('refused', 'no fault-read frame in its SGBD');
                 record({ step: s.n, module: s.module, what, request: null, response: null, outcome: 'refused', reason: st.reason, motion });
                 return;
             }
             const gate = mayRunProtocolRead(`${s.module}:FS_LESEN`, 'fault-read', deps.ledger(), motion);
             if (!gate.allowed) return refuse(gate.reason);
+            if (byJob) {
+                if (gate.requires === 'parked' && motion !== 'parked') {
+                    st.waiting = heldFor(motion);
+                    return;
+                }
+                delete st.waiting;
+                return jobFaults(s, mod, mod.results!, motion);
+            }
             frames = mod.protocol.faults;
             requires = gate.requires;
         } else {
@@ -832,6 +846,85 @@ export async function runProbe(plan: ProbePlan, deps: ProbeDeps): Promise<ProbeR
             settle('refused', reason);
             record({ step: s.n, module: s.module, what, request: null, response: null, outcome: 'refused', reason, motion });
         }
+    }
+
+    /**
+     * A module's fault memory read by its own FS_LESEN (../sgbd/faultRead), as DIAGNOSIS and the scan read
+     * it. The frames found in its table are not that read: SMG II's holds `04 00`, which answers with the
+     * count and the odometer only, and sending it left a stored fault without its code (2026-12-26).
+     *
+     * An IDENT the job sends first is recorded without its bytes: they name the car's parts.
+     */
+    async function jobFaults(s: Extract<ProbeStep, { kind: 'faults' }>, mod: ProbeModule, table: SgbdResultsTable, motion: Motion) {
+        const st = stepOf(s.n);
+        const settle = (state: StepState, reason?: string) => {
+            st.state = state;
+            if (reason) st.reason = reason;
+            deps.onStep?.(s.n, state);
+        };
+        const to = deps.link.to(mod.protocol.address);
+        const sent: Array<Parameters<typeof record>[0]> = [];
+        // What the line did, kept apart from the job's own account of it: the job ends on any of these alike.
+        let held = false;
+        let lineError: string | null = null;
+        const read = await readFaultsByJob(
+            table,
+            s.module,
+            mod.protocol.address,
+            async (control, payload) => {
+                const bytes = buildDs2Frame(mod.protocol.address, control, payload);
+                const ident = isCommonIdent(bytes);
+                const x = { step: s.n, module: s.module, what: ident ? 'IDENT' : 'FS_LESEN', request: toHex(bytes), motion };
+                try {
+                    const f = await to.exchangeWithRetry(control, payload);
+                    deps.link.assertPositive(f, `${s.module} FS_LESEN`);
+                    const response = toHex(f.payload);
+                    sent.push({ ...x, t: secs(), outcome: 'ok', ...(ident ? { response: null, reason: `identification (${f.payload.length} bytes), not kept` } : { response }) });
+                    if (motion === 'parked' && !ident) deps.onObserved?.({ id: `${s.module}:FS_LESEN`, telegram: x.request, response, at: deps.now() });
+                    return answerFrame(f.address, f.controlOrStatus, f.payload);
+                } catch (e) {
+                    if (gateHeld(e)) {
+                        held = true;
+                        throw e;
+                    }
+                    const message = e instanceof Error ? e.message : String(e);
+                    // A refusal is an answer the job reads (its status byte), as EDIABAS hands it over.
+                    const status = isDs2Error(e) && e.code === 'NEGATIVE_RESPONSE' ? (e.detail as { status?: unknown } | undefined)?.status : undefined;
+                    sent.push({ ...x, t: secs(), response: null, outcome: typeof status === 'number' ? 'rejected' : 'failed', reason: message });
+                    if (typeof status === 'number') return answerFrame(mod.protocol.address, status, new Uint8Array(0));
+                    lineError = message;
+                    throw e;
+                }
+            },
+            (e) => isDs2Error(e) && e.kind === 'timeout',
+        );
+        // The faults go on the read's last exchange that was answered, once the job got to its verdict.
+        const faults = held || lineError !== null ? null : sgbdFaults(read.read);
+        const last = sent.reduce((at, x, i) => (x.outcome === 'ok' ? i : at), -1);
+        sent.forEach((x, i) => record(faults && i === last ? { ...x, faults } : x));
+        // Another frame held the link: the read starts over on a later cycle.
+        if (held) return;
+        if (lineError !== null) {
+            const n = (failures.get(s.n) ?? 0) + 1;
+            failures.set(s.n, n);
+            if (n >= ONE_SHOT_ATTEMPTS) settle('failed', lineError);
+            return;
+        }
+        if (read.outcome === 'refused') {
+            settle('refused', read.reason);
+            record({ step: s.n, module: s.module, what: 'FS_LESEN', request: null, response: null, outcome: 'refused', reason: read.reason, motion });
+            return;
+        }
+        if (read.outcome === 'rejected') return settle('rejected', sent.find((x) => x.outcome === 'rejected')?.reason ?? read.reason);
+        // The job ended before the module answered anything: nothing was read, and the step does not say it was.
+        if (last < 0) {
+            settle('failed', read.reason);
+            record({ step: s.n, module: s.module, what: 'FS_LESEN', request: null, response: null, outcome: 'failed', reason: read.reason, motion });
+            return;
+        }
+        st.sent++;
+        // Answered, but the job did not get to its verdict: the bytes are kept, and the step says where it ended.
+        if (st.sent >= (s.times ?? 1)) settle('done', faults ? undefined : read.reason);
     }
 
     /**
@@ -972,7 +1065,7 @@ export async function runProbe(plan: ProbePlan, deps: ProbeDeps): Promise<ProbeR
 /** A module's own FS_LESEN reading as PROBE keeps it; null where it did not read to its end. */
 function sgbdFaults(read: SgbdFaultRead | null): ProbeFault[] | null {
     if (!read || read.stopped !== null || read.status !== 'OKAY') return null;
-    return read.faults.map((f) => ({ code: f.code, text: f.text, kinds: f.kinds }));
+    return read.faults.map((f) => ({ code: f.code, text: f.text, kinds: f.kinds, ...(f.values.length ? { values: f.values } : {}) }));
 }
 
 /** The blocks a plan reads, for a cost line like the datalog's. */

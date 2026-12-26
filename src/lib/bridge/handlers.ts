@@ -22,7 +22,8 @@
 import { loggedHandlers } from '../aiLog';
 import { boardLine, place, setShow, type Board, type pictureLine } from '@tsunagi/monitoring-engine';
 import { compareRuns, trend } from '@tsunagi/monitoring-engine';
-import type { ProbeExchange, ProbeSample } from '@tsunagi/monitoring-engine';
+import { faultEntries, type ProbeExchange, type ProbeFault, type ProbeSample } from '@tsunagi/monitoring-engine';
+import { describeFault } from '../faultWords';
 import { runStats } from '@tsunagi/monitoring-engine';
 import type { ProbeLive, StoredRun } from '../probe/runStore';
 import { formOf, lineage, nextSession, type NextRefusal } from '@tsunagi/monitoring-engine';
@@ -43,6 +44,14 @@ import {
 import type { MonitoringToolName } from './tools';
 import { capabilitiesNow } from './capabilities';
 
+
+/**
+ * A fault step's faults as every other fault read gives them to the assistant (`describeFault`): what,
+ * present or stored, at what odometer reading, under what conditions, how many times. One the module's
+ * own job did not read (the MSS54's layout, the MK60 estimate) keeps the code, text and kinds it has.
+ */
+const stepFaults = (faults: readonly ProbeFault[]) =>
+    faults.map((x) => (x.values && typeof x.code !== 'string' ? describeFault(faultEntries({ via: 'sgbd-job', faults: [{ code: x.code, text: x.text, kinds: x.kinds ?? [], values: x.values }] }, null)[0]) : x));
 
 /**
  * The last exchanges of a run, as sent and as answered, with the values read from them where the
@@ -70,6 +79,8 @@ function recentExchanges(xs: readonly ProbeExchange[], n = 12) {
         response: x.response,
         ...(x.reason ? { reason: x.reason } : {}),
         ...(x.values ? { values: x.values.slice(0, 60) } : {}),
+        // An empty list is the module saying it holds none; absent, nothing could read the answer.
+        ...(x.faults ? { faults: stepFaults(x.faults) } : {}),
     }));
 }
 

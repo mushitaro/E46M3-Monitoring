@@ -17,6 +17,8 @@ import type { ProbeStep } from './plan.ts';
  * its own code reads it (`STAT_MOTORDREHZAHL_WERT` = byte 0 << 8 | byte 1, 1/min).
  */
 
+type SimulatedAnswer = ReturnType<NonNullable<SimulatedEcuOptions['respond']>>;
+
 const opened: WebSerialTransport[] = [];
 afterEach(async () => {
     for (const t of opened) await t.close().catch(() => {});
@@ -30,7 +32,7 @@ function smgAnswer(): Uint8Array {
     return b;
 }
 
-function bus(speed: () => number) {
+function bus(speed: () => number, faults: (arg: number | undefined) => SimulatedAnswer = () => ({ payload: new Uint8Array([0x00]) })) {
     const def = blockBySelection(19)!;
     const dme: SimulatedEcuOptions = {
         address: 0x12,
@@ -52,7 +54,7 @@ function bus(speed: () => number) {
         address: 0x32,
         respond: (req) => {
             if (req.controlOrStatus === 0x0b || req.controlOrStatus === 0x40) return { payload: smgAnswer() };
-            if (req.controlOrStatus === 0x04) return { payload: new Uint8Array([0x00]) };
+            if (req.controlOrStatus === 0x04) return faults(req.payload[0]);
             return { status: Ds2Status.REJECTED };
         },
     };
@@ -72,8 +74,8 @@ function smg2Module(): ProbeModule {
     };
 }
 
-async function harness(speed: () => number, cyclesToRun = 4, ledger: Ledger = EMPTY_LEDGER) {
-    const { port, requestPort } = simulatedPort(bus(speed));
+async function harness(speed: () => number, cyclesToRun = 4, ledger: Ledger = EMPTY_LEDGER, faults?: Parameters<typeof bus>[1]) {
+    const { port, requestPort } = simulatedPort(bus(speed, faults));
     const transport = new WebSerialTransport({ requestPort });
     opened.push(transport);
     const link = new Ds2Link(transport, { address: 0x12, timings: { responseTimeoutMs: 40, retryDelayMs: 1, resyncSettleMs: 0, breakSettleMs: 1 } });
@@ -179,5 +181,92 @@ describe.skipIf(!HAVE_SHIPPED_DATA)('SMG II learned values', () => {
         expect(sentTo(h, 0x32)).toEqual(['32 05 40 00 77', '32 05 40 01 76', '32 05 40 02 75']);
         // Seen while moving: not a parked observation for the ledger.
         expect(h.observed).toEqual([]);
+    });
+});
+
+describe.skipIf(!HAVE_SHIPPED_DATA)('a fault step on SMG II', () => {
+    // Made-up entries, not a car's: `04 00` answers the count and the odometer only, `04 01` the entry.
+    const COUNT_ONLY = Uint8Array.from([0x01, 0x10, 0x20, 0x30, 0x40]);
+    const ENTRY = Uint8Array.from([0x01, 0x13, 0x81, 0x00, 0x3f, 0x10, 0x00, 0x40, 0x01, 0x80, ...new Array<number>(56).fill(0)]);
+    const step = plan([{ n: 1, do: 'SMG II faults', kind: 'faults', module: 'smg2', when: 'any' }]);
+
+    it('is read by its own FS_LESEN, so the entry comes back with its text and conditions, moving too', async () => {
+        const h = await harness(() => 60, 4, EMPTY_LEDGER, (arg) => ({ payload: arg === 0x01 ? ENTRY : COUNT_ONLY }));
+        const run = await runProbe(step, h.deps);
+        expect(sentTo(h, 0x32)).toEqual(['32 05 04 01 32']);
+        expect(run.steps[0]).toMatchObject({ state: 'done', sent: 1 });
+        const x = run.exchanges.find((e) => e.module === 'smg2')!;
+        expect(x).toMatchObject({ what: 'FS_LESEN', outcome: 'ok', request: '32 05 04 01 32' });
+        expect(x.faults).toHaveLength(1);
+        expect(x.faults![0]).toMatchObject({ code: 0x13, text: 'Ansteuerung Shift Lock' });
+        expect(x.faults![0].values?.find((v) => v.name === 'F_UW1_WERT')?.unit).toBe('km');
+        expect(h.observed).toEqual([]);
+    });
+
+    it('says none only when the module says none', async () => {
+        const h = await harness(() => 0);
+        const run = await runProbe(step, h.deps);
+        expect(run.exchanges.find((e) => e.module === 'smg2')?.faults).toEqual([]);
+        expect(h.observed).toEqual(['smg2:FS_LESEN']);
+    });
+
+    it('a refusal is the module\'s answer: rejected, not asked again, and no faults claimed', async () => {
+        const h = await harness(() => 0, 6, EMPTY_LEDGER, () => ({ status: Ds2Status.REJECTED }));
+        const run = await runProbe(step, h.deps);
+        expect(run.steps[0].state).toBe('rejected');
+        expect(sentTo(h, 0x32)).toHaveLength(1);
+        expect(run.exchanges.some((e) => e.faults)).toBe(false);
+    });
+
+    it('a withdrawn read is not sent', async () => {
+        const ledger: Ledger = { ...EMPTY_LEDGER, records: { 'smg2:FS_LESEN': { id: 'smg2:FS_LESEN', status: 'revoked', reason: 'kill list' } } };
+        const h = await harness(() => 0, 4, ledger);
+        const run = await runProbe(step, h.deps);
+        expect(run.steps[0].state).toBe('refused');
+        expect(sentTo(h, 0x32)).toEqual([]);
+    });
+});
+
+describe.skipIf(!HAVE_SHIPPED_DATA)('a fault step on a module whose job reads its identity first', () => {
+    async function dsc(respond: SimulatedEcuOptions['respond'], script?: SimulatedEcuOptions['script']) {
+        const [dme] = bus(() => 0);
+        const { port, requestPort } = simulatedPort([dme, { address: 0x56, respond, script }]);
+        const transport = new WebSerialTransport({ requestPort });
+        opened.push(transport);
+        const link = new Ds2Link(transport, { address: 0x12, timings: { responseTimeoutMs: 40, retryDelayMs: 1, resyncSettleMs: 0, breakSettleMs: 1 } });
+        await link.connect();
+        let cycles = 0;
+        let clock = 1_000_000;
+        const mod: ProbeModule = { protocol: moduleProtocol('dsc_e46', 0x56, readShippedTable('dsc_e46')), job: () => null, results: readShipped<SgbdResultsTable>('dsc_e46.results.json') };
+        const run = await runProbe(
+            { id: 'plan-dsc', v: 1, steps: [{ n: 1, do: 'DSC faults', kind: 'faults', module: 'dsc_e46', when: 'any' }] },
+            { link, module: (id) => (id === 'dsc_e46' ? mod : null), ledger: () => EMPTY_LEDGER, now: () => (clock += 200), pause: async () => void cycles++, stopped: () => cycles >= 6 },
+        );
+        return { run, sent: sentTo({ bus: port.bus! }, 0x56) };
+    }
+
+    it('keeps the entry, and not the identity\'s bytes', async () => {
+        const { run, sent } = await dsc((req) => ({ payload: req.controlOrStatus === 0x00 ? Uint8Array.from([0x34, 0x56, 0x78]) : Uint8Array.from([0x01, 0x15, 0x81, 0x02, ...new Array<number>(22).fill(0)]) }));
+        expect(sent).toEqual(['56 04 00 52', '56 05 04 01 56']);
+        const [ident, faults] = run.exchanges.filter((e) => e.module === 'dsc_e46');
+        expect(ident).toMatchObject({ what: 'IDENT', outcome: 'ok', response: null });
+        expect(JSON.stringify(run)).not.toContain('34 56 78');
+        expect(faults).toMatchObject({ what: 'FS_LESEN', faults: [{ text: 'unbekannter Fehlerort' }] });
+    });
+
+    it('a line that fails partway is tried once more, then the step is failed with no faults claimed', async () => {
+        const { run } = await dsc(() => ({ payload: Uint8Array.from([0x34]) }), [{ kind: 'respond' }, ...new Array<{ kind: 'silent' }>(40).fill({ kind: 'silent' })]);
+        expect(run.steps[0].state).toBe('failed');
+        expect(run.exchanges.filter((e) => e.outcome === 'failed')).toHaveLength(2);
+        expect(run.exchanges.some((e) => e.faults)).toBe(false);
+    });
+
+    it('a job that ends before anything is sent is failed, not done', async () => {
+        const h = await harness(() => 0);
+        const smg = smg2Module();
+        const results = { ...smg.results!, jobs: { ...smg.results!.jobs, FS_LESEN: { ...smg.results!.jobs.FS_LESEN, code: btoa('\xff\xff\xff\xff') } } };
+        const run = await runProbe(plan([{ n: 1, do: 'SMG II faults', kind: 'faults', module: 'smg2', when: 'any' }]), { ...h.deps, module: (id) => (id === 'smg2' ? { ...smg, results } : h.deps.module(id)) });
+        expect(run.steps[0]).toMatchObject({ state: 'failed', sent: 0 });
+        expect(sentTo(h, 0x32)).toEqual([]);
     });
 });

@@ -128,6 +128,8 @@ function lastAnswers(r: ProbeRun): Map<string, string | null> {
     const out = new Map<string, string | null>();
     for (const x of r.exchanges) {
         if (x.what.startsWith('LIVE_') || x.what.startsWith('RAM_') || x.what.startsWith('ADAPT_')) continue;
+        // An identity a fault read sent first, recorded without its bytes: there is nothing to compare.
+        if (x.what === 'IDENT' && x.response === null) continue;
         if (x.outcome === 'ok') out.set(`${x.module}\u0000${x.what}`, x.response);
     }
     return out;

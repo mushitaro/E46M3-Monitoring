@@ -9,6 +9,9 @@ import { connectPractice, plan, startProbe, tool } from './_lib.mjs';
  */
 const WORDS = 'SMG2 の状態、健全度を診断して。データログも取って';
 
+/** One made-up entry (location 0x13 in SMG II's own table, one set of conditions), not a car's. */
+const SMG2_ENTRY = [0x01, 0x13, 0x81, 0x00, 0x3f, 0x10, 0x00, 0x40, 0x01, 0x80, ...new Array(56).fill(0)];
+
 const overview = (page) => tool(page, 'monitoring_run_overview');
 
 const scenario = {
@@ -19,7 +22,7 @@ const scenario = {
         '（2026-11-15）ので、入出力の読み取りと故障読取は走行中に済み、油温も記録される。学習値の読取も状態の値として表に通る' +
         '（運営者 2026-11-27「推奨で直してください」、ASSISTANT-LAYERS.md Q5）ので走行中に済む。計画が「停車中」と書いた段だけが' +
         '止まるのを待ち、止まると読まれる。エンジン回転数などは名前と単位つきで返る。',
-    car: { dmeFaults: [], speedKmh: 40 },
+    car: { dmeFaults: [], speedKmh: 40, moduleFaults: { 0x32: SMG2_ENTRY } },
     steps: [
         { say: WORDS },
         ...connectPractice,
@@ -55,6 +58,17 @@ const scenario = {
                         adapt?.state === 'done' &&
                         adaptParked?.state === 'pending' && adaptParked.sent === 0;
                     return ok ? true : JSON.stringify(o).slice(0, 600);
+                },
+            },
+        },
+        {
+            check: {
+                desc: '走行中の故障の段が、件数だけでなく故障の中身（SGBD の文と走行距離）を返す',
+                run: async (page) => {
+                    const o = await overview(page);
+                    const x = (o.recent ?? []).find((e) => e.step === 2 && e.faults);
+                    const f = x?.faults?.[0];
+                    return x?.faults.length === 1 && f.text === 'Ansteuerung Shift Lock' && f.when?.[0]?.unit === 'km' ? true : JSON.stringify(x ?? o.recent).slice(0, 600);
                 },
             },
         },

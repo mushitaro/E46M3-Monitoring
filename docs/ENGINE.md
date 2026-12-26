@@ -31,7 +31,7 @@ E46M3 /// MONITORING の診断エンジンを、画面から切り離した部�
 | SGBD の分類を読む（`classify.py` の結果） | `ecuCatalog.ts`、`jobOps.ts`、`humanName.ts` |
 | 変種の選び方 | `variants.ts`、`identity.ts` |
 | 全モジュールの走査、故障の読み・解読 | `probe/scan.ts`、`probe/modules.ts`、（PROBE の実行器）`probe/executor.ts`・`plan.ts`・`criteria.ts`、（ランの比べ・計画の版の項目・値の広がり）`probe/compare.ts`・`items.ts`・`runStats.ts`、（ライブ値の基準と判定）`probe/standards.ts`、（PROBE の盤の部品とグラフ）`probe/board.ts`・`graph.ts` |
-| 各モジュール自身の SGBD のジョブを動かす：故障読取 FS_LESEN を実車相手に進める・答えを値と単位に読む・データログの値（`<id>.results.json`。main の #48〜#58 で入り、ここに置いた） | `sgbd/vm.ts`、`sgbd/results.ts`、`sgbd/faultRead.ts`、`sgbd/logChannels.ts` |
+| 各モジュール自身の SGBD のジョブを動かす：故障読取 FS_LESEN を実車相手に進める・答えを値と単位に読む・データログの値（`<id>.results.json`。main の #48〜#58 で入り、ここに置いた） | `sgbd/vm.ts`、`sgbd/results.ts`、`sgbd/faultRead.ts`、`sgbd/logChannels.ts`、（答えにあって SGBD が名付けない値：メーターが受けた CAN 0x545 のオイル量）`sgbd/canMessage.ts` |
 | MSS54 以外の故障コードの読み方（各モジュール自身の SGBD が読む場所。`fault-layouts.json`、実車未確認）。ジョブのコードが無いモジュール（非 M3 の DME・GS20 ほか）で使う | `faultLayouts.ts` |
 | 故障の一つの形（六つの問い、要望 #14・PR 5）。四つの読み方を同じ `FaultEntry` に | `faultEntry.ts` |
 | 記録の形 | CO-WORK の記録の決まり（2026-11-30、GREN BLUE SUITE の頼み §7.2 の 3）`entryProblem`・`addProblem`・`mergeEntries`・`liveMandate`・`currentPlan`・`nextPlanVersion`・`versionProblem`・`statusOf`・`openAsks`・`notebookLine`・`runnablePlan`・`NOTEBOOK_LIMITS`・`STALE_PLAN`（型 `NotebookEntry`・`NotebookBody`・`InvestigationMode`）、時計の寄せ `shiftEntry`・`settleUndated`・`retimed`、PROBE のセッション `probeSessions`・`describeSession`・`lineage`・`nextSession`・`formOf`（型 `ProbeSession`・`NextRefusal`）。純粋な関数で、端末の保存（`notebook/store.ts`）は画面の側。`journal.ts`、`sync/session.ts`、`investigation/readRecord.ts`、`investigation/redact.ts`、`logText.ts` |

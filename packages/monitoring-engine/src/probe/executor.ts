@@ -47,6 +47,7 @@ import type { ModuleProtocol } from '../moduleProtocol.ts';
 import { isReadOnlyControl, mayRun, mayRunProtocolRead, telegramBytes, type RunBlockKey } from '../runGate.ts';
 import { nativeMeasurement, type NativeMeasurement } from '../sgbd/nativeMeasurement.ts';
 import { answerFrame, decodeFaultRead, decodeRead, telemetryValues, foldResults, type ReadValue, type SgbdFaultRead, type SgbdResultsTable } from '../sgbd/results.ts';
+import { readCanValues } from '../sgbd/canMessage.ts';
 import { kwpFrameOf, parseDtcsByStatus, type KwpFrame } from '../kwpOnDs2.ts';
 import { runSgbdJob } from '../sgbd/vm.ts';
 import type { Telegram } from '../telegrams.ts';
@@ -619,7 +620,10 @@ export async function runProbe(plan: ProbePlan, deps: ProbeDeps): Promise<ProbeR
             const frame = await deps.link.to(mod.protocol.address).exchangeWithRetry(bytes[2], bytes.slice(3, bytes.length - 1), { attempts: 2 });
             deps.link.assertPositive(frame, `${lane.module} ${what}`);
             lane.failures = 0;
-            const telemetry = telemetryValues(mod.results, what, hex, answerFrame(frame.address, frame.controlOrStatus, frame.payload));
+            const telemetry = [
+                ...telemetryValues(mod.results, what, hex, answerFrame(frame.address, frame.controlOrStatus, frame.payload)),
+                ...readCanValues(lane.module, lane.job, frame.controlOrStatus, frame.payload),
+            ];
             for (const v of telemetry) {
                 if (typeof v.value !== 'number') continue;
                 const c = `${lane.module}:${lane.job}:${v.name}`;

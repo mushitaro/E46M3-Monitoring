@@ -9,12 +9,12 @@ import { EMPTY_LEDGER, appNow, type Ledger } from '@tsunagi/monitoring-engine';
 import { isModuleChannel, moduleChannels, moduleLogData, moduleLogReads, type ModuleChannelInfo } from '@tsunagi/monitoring-engine';
 import { GEAR_CHANNEL, PART_S, channelsOf, segmentStats, type DatalogSegment } from '@/lib/datalogRun';
 import { useLang } from '@/lib/i18n';
+import { drawHow } from './drawPace';
 
 type Link = ReturnType<typeof useDs2Link>;
 
 /** A bound on the in-memory run, stated rather than silent. */
 const MAX_SAMPLES = 200_000;
-const FLUSH_INTERVAL_MS = 500;
 /** The DME's speed block: read beside other modules' values, so their gate knows whether the car moves. */
 const SPEED_BLOCK = 19;
 
@@ -103,7 +103,11 @@ export function useDatalog(link: Link, others: { ledger: Ledger; index: EcuIndex
     const [samples, setSamples] = useState<LiveSample[]>([]);
     const [latest, setLatest] = useState<Partial<Record<ChannelId, number | null>>>({});
     const samplesRef = useRef<LiveSample[]>([]);
-    const flushAtRef = useRef(0);
+    /** When samples were last handed to the screen, and whether it has drawn them yet. */
+    const drawRef = useRef({ handedAt: -Infinity, drawn: true });
+    useEffect(() => {
+        drawRef.current.drawn = true;
+    }, [samples]);
     /**
      * The run's segments, the first frozen at start.
      *
@@ -195,15 +199,18 @@ export function useDatalog(link: Link, others: { ledger: Ledger; index: EcuIndex
             buf.push(sample);
             if (buf.length > MAX_SAMPLES) buf.splice(0, buf.length - MAX_SAMPLES);
             const now = performance.now();
-            if (now - flushAtRef.current < FLUSH_INTERVAL_MS) return;
-            flushAtRef.current = now;
-            // A transition: the screen draws the new samples in slices between the page's other work, so
-            // a recording never holds the page for one long stretch (design D10's weight). A tap, the
-            // hub's STOP among them, goes first.
-            startTransition(() => {
+            const how = drawHow(now, drawRef.current);
+            if (how === 'wait') return;
+            drawRef.current = { handedAt: now, drawn: false };
+            const draw = () => {
                 setLatest(sample.values);
                 setSamples(buf.slice());
-            });
+            };
+            // A transition: the screen draws the new samples in slices between the page's other work, so
+            // a recording never holds the page for one long stretch (design D10's weight). A tap, the
+            // hub's STOP among them, goes first. One the page kept putting off is drawn at once instead.
+            if (how === 'slices') startTransition(draw);
+            else draw();
         },
         [captureOf, pushSegment],
     );
@@ -220,7 +227,7 @@ export function useDatalog(link: Link, others: { ledger: Ledger; index: EcuIndex
 
     const start = useCallback(async () => {
         samplesRef.current.length = 0;
-        flushAtRef.current = 0;
+        drawRef.current = { handedAt: -Infinity, drawn: true };
         setSamples([]);
         setCursor(null);
         // Stale readings from a previous run must not survive into this one's

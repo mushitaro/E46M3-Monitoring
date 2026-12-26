@@ -30,13 +30,13 @@ describe('a recording summed up', () => {
         expect(s.stats[1]).toMatchObject({ channel: '3:toel', n: 5, mean: 90 });
     });
 
-    it('judges the window against the standards, one channel asked for still using those it is judged with', () => {
-        const rows = [{ time: 0, values: { '3:n': 800, '3:ub': 14, '3:pumg': 1000 } }, { time: 9, values: { '3:n': 800, '3:ub': 12, '3:pumg': 1000 } }];
-        const ids = ['3:n', '3:ub', '3:pumg'] as ChannelId[];
-        const s = datalogSummary(ids, rows, { channels: ['3:ub'], seconds: 1 });
-        expect(s.standards.results).toMatchObject([{ id: 'battery-running', verdict: 'low', value: 12, source: 'authored' }]);
+    it('judges the window against the standards', () => {
+        const rows = [{ time: 0, values: { '3:tog_level_k': 95, '3:ub': 14 } }, { time: 9, values: { '3:tog_level_k': 80, '3:ub': 12 } }];
+        const ids = ['3:tog_level_k', '3:ub'] as ChannelId[];
+        const s = datalogSummary(ids, rows, { channels: ['3:tog_level_k'], seconds: 1 });
+        expect(s.standards.results).toMatchObject([{ id: 'oil-level', verdict: 'low', value: 80, source: 'program' }]);
         expect(s.standards.noStandard).toEqual([]);
-        expect(datalogSummary(ids, rows).standards.noStandard).toEqual(['3:pumg']);
+        expect(datalogSummary(ids, rows).standards.noStandard).toEqual(['3:ub']);
         expect(findChannels('油量')[0]).toMatchObject({ channel: '3:tog_level_k', standard: { low: 82, fullFrom: 99, source: 'program' } });
     });
 

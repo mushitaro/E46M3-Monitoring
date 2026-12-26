@@ -4,8 +4,12 @@
  * A limit comes from BMW's own files or it is not here (owner, 2026-12-26: 「それもSGBDからとってよ」). The
  * DME's SGBD (MSS54DS0) publishes none for a live value: its value table's RANGE column is empty in all 80
  * rows, and no result comment states a minimum or a maximum. It names targets (VANOS, idle speed) but no
- * tolerance. So this app's guide figures for voltage, temperatures, sensors, lambda and VANOS were removed,
- * and those values have no standard. The one entry left says where it is from:
+ * tolerance. INPA's own screens for this DME (MSS54M3.IPO, read 2026-12-26 at the owner's choice) carry a
+ * valid range beside each bar's scale, but for every live value they show the two are the same (voltage
+ * 0 to 18 V, coolant to 120 °C): the bar's scale, not a limit. The one real range there, uneven running
+ * 0 to 1.5 % per cylinder, is of a job DATALOG does not record. So this app's guide figures for voltage,
+ * temperatures, sensors, lambda and VANOS were removed, and those values have no standard. The one entry
+ * left says where it is from:
  *
  *  - `program` — read out of a DME program by analysis. It is that program's own threshold, not a
  *                measurement on this car, and `basis` names the program. It is not from the SGBD.

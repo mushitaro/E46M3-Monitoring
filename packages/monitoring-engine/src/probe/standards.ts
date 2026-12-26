@@ -1,14 +1,17 @@
 /**
  * What a live value is held against, so a recording can be judged as soon as it is taken.
  *
- * Every standard says where its limits came from, and the answer carries it:
+ * A limit comes from BMW's own files or it is not here (owner, 2026-12-26: 「それもSGBDからとってよ」). The
+ * DME's SGBD (MSS54DS0) publishes none for a live value: its value table's RANGE column is empty in all 80
+ * rows, and no result comment states a minimum or a maximum. It names targets (VANOS, idle speed) but no
+ * tolerance. So this app's guide figures for voltage, temperatures, sensors, lambda and VANOS were removed,
+ * and those values have no standard. The one entry left says where it is from:
  *
- *  - `program`  — read out of a DME program by analysis. It is that program's own threshold, not a
- *                 measurement on this car, and `basis` names the program.
- *  - `authored` — this app's own guide figure. Nobody can trace it to BMW, and it is said to be one.
+ *  - `program` — read out of a DME program by analysis. It is that program's own threshold, not a
+ *                measurement on this car, and `basis` names the program. It is not from the SGBD.
  *
- * A value with no entry has NO standard, and the answer says that: silence would read as "fine". Add
- * an entry only with its basis; do not turn a guess into `program`.
+ * A value with no entry has NO standard, and the answer says that: silence would read as "fine". Add an
+ * entry only with its source; never a figure of this app's own.
  *
  * Pure: samples in, verdicts out. A verdict is a reading against a figure, never a cause.
  */
@@ -31,27 +34,9 @@ export interface Standard {
     fullFrom?: number;
     /** The value the DME holds before it has measured: samples of it before the first other value are no reading. */
     unmeasuredAt?: number;
-    source: 'program' | 'authored';
+    source: 'program';
     basis: { ja: string; en: string };
 }
-
-const RUNNING: readonly Clause[] = [{ channel: '3:n', op: '>=', value: 500 }];
-const IDLE: readonly Clause[] = [
-    { channel: '19:v', op: '==', value: 0 },
-    { channel: '3:n', op: '>=', value: 500 },
-    { channel: '3:n', op: '<=', value: 1200 },
-];
-const GUIDE = (ja: string, en: string) => ({ source: 'authored' as const, basis: { ja: `アプリの目安：${ja}`, en: `This app's guide figure: ${en}` } });
-const vanos = (cam: string): Standard => ({
-    id: `vanos-${cam}`,
-    channel: `35:${cam}_ist`,
-    minus: `35:${cam}_soll`,
-    when: [{ channel: '35:n', op: '>=', value: 500 }],
-    stat: 'mean',
-    low: -5,
-    high: 5,
-    ...GUIDE('カムの実角と目標角の差の平均', "the mean gap between the cam's actual and target angle"),
-});
 
 export const STANDARDS: readonly Standard[] = [
     {
@@ -67,20 +52,6 @@ export const STANDARDS: readonly Standard[] = [
             en: 'Analysis of the DME program CSL 0401: warning below 82 mm, display full at 99 mm, exactly 110 mm is not measured yet. No overfill limit is known',
         },
     },
-    { id: 'battery-running', channel: '3:ub', when: RUNNING, stat: 'mean', low: 13, high: 14.8, ...GUIDE('エンジンが回っているときの電圧', 'voltage with the engine running') },
-    { id: 'coolant', channel: '3:tmot', stat: 'max', high: 110, ...GUIDE('水温の上限', 'upper coolant temperature') },
-    { id: 'oil-temperature', channel: '3:toel', stat: 'max', high: 130, ...GUIDE('油温の上限', 'upper oil temperature') },
-    { id: 'sensor-supply-1', channel: '3:uext1m', stat: 'mean', low: 4.75, high: 5.25, ...GUIDE('センサ電源 5 V の ±5 %', 'the 5 V sensor supply, ±5 %') },
-    { id: 'sensor-supply-2', channel: '3:uext2m', stat: 'mean', low: 4.75, high: 5.25, ...GUIDE('センサ電源 5 V の ±5 %', 'the 5 V sensor supply, ±5 %') },
-    { id: 'idle-speed', channel: '3:n', minus: '3:llr_n_soll', when: IDLE, stat: 'mean', low: -100, high: 100, ...GUIDE('停車・アイドルの回転と目標の差の平均', 'the mean gap between idle speed and its target, stationary') },
-    { id: 'throttle-sensors', channel: '3:wdk1', minus: '3:wdk2', stat: 'mean', low: -3, high: 3, ...GUIDE('スロットルの二つのセンサの差の平均', 'the mean gap between the two throttle sensors') },
-    { id: 'pedal-sensors', channel: '3:pwg1', minus: '3:pwg2', stat: 'mean', low: -3, high: 3, ...GUIDE('ペダルの二つのセンサの差の平均', 'the mean gap between the two pedal sensors') },
-    { id: 'lambda-1', channel: '19:la_f_regler1', stat: 'mean', low: 0.9, high: 1.1, ...GUIDE('空燃比の補正 ±10 %', 'lambda correction, ±10 %') },
-    { id: 'lambda-2', channel: '19:la_f_regler2', stat: 'mean', low: 0.9, high: 1.1, ...GUIDE('空燃比の補正 ±10 %', 'lambda correction, ±10 %') },
-    vanos('evan1'),
-    vanos('evan2'),
-    vanos('avan1'),
-    vanos('avan2'),
 ];
 
 /** The standard a channel is judged by, itself or the same quantity read from another block; null for none. */
@@ -131,11 +102,11 @@ interface Sample {
 export const isOutside = (v: StandardVerdict): boolean => v === 'low' || v === 'high';
 
 /** Judge a recording: every standard whose value was recorded, over the samples given. */
-export function judgeByStandards(recorded: readonly string[], samples: readonly Sample[]): Judged {
+export function judgeByStandards(recorded: readonly string[], samples: readonly Sample[], table: readonly Standard[] = STANDARDS): Judged {
     const has = (c: string) => sameQuantity(c).some((x) => recorded.includes(x));
     const used = new Set<string>();
     const results: StandardResult[] = [];
-    for (const s of STANDARDS) {
+    for (const s of table) {
         if (!has(s.channel)) continue;
         const parts = [s.channel, ...(s.minus ? [s.minus] : [])];
         parts.flatMap(sameQuantity).forEach((c) => used.add(c));

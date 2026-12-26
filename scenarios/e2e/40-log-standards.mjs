@@ -15,7 +15,7 @@ const line = (page) => page.evaluate(() => document.querySelector('[data-test="d
 
 /**
  * A recording is judged as it is taken (engine probe/standards): the oil level against the DME program's
- * own limits, the rest against the app's guide figures, and a value with no standard said to have none.
+ * own limits, and a value the SGBD gives no limits for said to have no standard.
  */
 const scenario = {
     id: 'S40',
@@ -40,8 +40,8 @@ const scenario = {
         { ai: 'monitoring_start_log', means: '記録を始める', expect: (r) => (r?.started ? true : JSON.stringify(r).slice(0, 300)) },
         {
             check: {
-                desc: '油量は範囲内、大気圧は「基準なし」と返る',
-                run: (page) => until(page, {}, (r) => verdict(r, 'oil-level')?.verdict === 'ok' && r.standards.noStandard.includes('3:pumg')),
+                desc: '油量は範囲内、電圧と大気圧は「基準なし」と返る',
+                run: (page) => until(page, {}, (r) => verdict(r, 'oil-level')?.verdict === 'ok' && ['3:ub', '3:pumg'].every((c) => r.standards.noStandard.includes(c))),
             },
         },
         { car: { oilLevelMm: 110 }, means: 'DME がまだ測っていない値（110）' },

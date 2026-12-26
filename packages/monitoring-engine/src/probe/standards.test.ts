@@ -1,8 +1,17 @@
 import { describe, expect, it } from 'vitest';
 import { MSS54_CHANNELS, type ChannelId } from '@tsunagi/ds2-mss54';
-import { STANDARDS, judgeByStandards, standardFor } from './standards.ts';
+import { STANDARDS, judgeByStandards as judge, standardFor, type Standard } from './standards.ts';
 
+/** The shipped table, and made-up limits that exercise what it does not use now: a condition, a target, a maximum. */
+const made = { source: 'program', basis: { ja: '試験用', en: 'for this test' } } as const;
+const TABLE: Standard[] = [
+    ...STANDARDS,
+    { id: 'battery-running', channel: '3:ub', when: [{ channel: '3:n', op: '>=', value: 500 }], stat: 'mean', low: 13, high: 14.8, ...made },
+    { id: 'coolant', channel: '3:tmot', stat: 'max', high: 110, ...made },
+    { id: 'vanos-avan1', channel: '35:avan1_ist', minus: '35:avan1_soll', when: [{ channel: '35:n', op: '>=', value: 500 }], stat: 'mean', low: -5, high: 5, ...made },
+];
 const run = (rows: Array<Record<string, number | null>>) => rows.map((values, time) => ({ time, values }));
+const judgeByStandards = (recorded: string[], samples: ReturnType<typeof run>) => judge(recorded, samples, TABLE);
 const oil = (...mm: number[]) => judgeByStandards(['3:tog_level_k'], run(mm.map((v) => ({ '3:tog_level_k': v })))).results[0];
 
 describe('the table', () => {
@@ -14,16 +23,19 @@ describe('the table', () => {
             }
             expect(s.basis.ja.length * s.basis.en.length, s.id).toBeGreaterThan(0);
             expect(s.low !== undefined || s.high !== undefined, s.id).toBe(true);
-            // A guide figure is never worded as anything else.
-            if (s.source === 'authored') expect(s.basis.ja, s.id).toMatch(/^アプリの目安/);
-            else expect(s.basis.ja, s.id).toMatch(/プログラム/);
+            expect(s.basis.ja, s.id).toMatch(/プログラム/);
         }
     });
 
-    it('finds a standard from the other block that carries the same quantity, and none where there is none', () => {
+    it('finds a standard, and none where there is none', () => {
         expect(standardFor('3:tog_level_k')?.id).toBe('oil-level');
-        expect(standardFor('35:n')?.id).toBe('idle-speed');
         expect(standardFor('3:pumg')).toBeNull();
+    });
+
+    it('holds no figure of this app\'s own: a value the SGBD gives no limits for has no standard', () => {
+        const none = ['3:ub', '3:tmot', '3:toel', '3:uext1m', '3:n', '3:wdk1', '3:pwg1', '19:la_f_regler1', '35:evan1_ist'];
+        for (const c of none) expect(standardFor(c), c).toBeNull();
+        expect(judge(none, run([Object.fromEntries(none.map((c) => [c, 1]))]))).toEqual({ results: [], noStandard: none });
     });
 });
 

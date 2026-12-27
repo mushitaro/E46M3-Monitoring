@@ -17,7 +17,7 @@ export interface ProbeSample {
     values: Values;
 }
 
-function compare(a: number, op: Op, b: number): boolean {
+export function compare(a: number, op: Op, b: number): boolean {
     switch (op) {
         case '<':
             return a < b;

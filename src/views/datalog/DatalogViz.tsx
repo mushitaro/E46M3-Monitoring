@@ -1,6 +1,6 @@
 'use client';
 
-import { useMemo } from 'react';
+import { useMemo, useState } from 'react';
 import { Activity } from 'lucide-react';
 import { MSS54_CHANNELS, type ChannelId } from '@tsunagi/ds2-mss54';
 import { isOutside, judgeByStandards } from '@tsunagi/monitoring-engine';
@@ -102,6 +102,10 @@ function seriesOf(unit: string, second: boolean): string {
 /** The seconds a graph spans: the last half minute. */
 const WINDOW_S = 30;
 const POINTS = 240;
+/** Seconds between two judgements against the standards while recording. */
+const JUDGE_EVERY_S = 1;
+/** The time of the last sample. */
+const endOf = (samples: DatalogPlot['samples']) => samples[samples.length - 1]?.time ?? 0;
 
 /**
  * Every selected channel as a graph — name, unit and the value now — over the last half minute.
@@ -147,9 +151,16 @@ export function DatalogViz({
     return { thin, x, marks, end, cursor: cursorAt === null || ci === null ? null : { x: x(cursorAt), t: cursorAt, i: ci } };
   }, [active, datalog.samples, datalog.segments, datalog.cursor]);
 
+  // Judged once a second while recording, not on every flush: a limit looks back two minutes and more, and
+  // that work would be taken from the poll loop. A finished run is judged as it ended.
+  const [toJudge, setToJudge] = useState(datalog.samples);
+  if (active && toJudge !== datalog.samples) {
+    const since = endOf(datalog.samples) - endOf(toJudge);
+    if (!datalog.running || since < 0 || since >= JUDGE_EVERY_S || toJudge.length < 2) setToJudge(datalog.samples);
+  }
   const judged = useMemo(() => {
-    if (!active || datalog.samples.length < 2) return null;
-    const all = datalog.samples;
+    if (!active || toJudge.length < 2) return null;
+    const all = toJudge;
     const from = datalog.running ? Math.max(0, all[all.length - 1].time - WINDOW_S) : 0;
     const j = judgeByStandards(
       datalog.recorded.filter((c) => c !== GEAR_CHANNEL),
@@ -159,7 +170,7 @@ export function DatalogViz({
     const outside = j.results.filter((r) => isOutside(r.verdict));
     const open = j.results.filter((r) => r.verdict === 'unmeasured' || r.verdict === 'no-samples').length;
     return { outside, open, within: j.results.length - outside.length - open, none: j.noStandard.length };
-  }, [active, datalog.samples, datalog.running, datalog.recorded]);
+  }, [active, toJudge, datalog.running, datalog.recorded]);
 
   if (!view) return <Awaiting icon={Activity} label={t.awaiting_samples} />;
 

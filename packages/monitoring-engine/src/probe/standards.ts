@@ -24,7 +24,7 @@
  * Pure: samples in, verdicts out. A verdict is a reading against a figure, never a cause.
  */
 import { sameQuantity } from './captureWindows.ts';
-import { holds } from './criteria.ts';
+import { compare } from './criteria.ts';
 import type { Clause } from './plan.ts';
 
 export interface Standard {
@@ -307,8 +307,8 @@ type Side = 'low' | 'high' | null;
 interface Reading {
     time: number;
     value: number;
-    low?: number;
-    high?: number;
+    low: number | undefined;
+    high: number | undefined;
     side: Side;
     /** Before smoothing, on which side it was. */
     rawSide: Side;
@@ -322,9 +322,14 @@ function sideOf(s: Standard, value: number, low?: number, high?: number): Side {
     return null;
 }
 
+/** A channel's value in a sample; its columns are looked up once, not once a sample. */
+type Read = (channel: string) => (x: Sample) => number | undefined;
+
 /** Every value a standard is held against, in time order; `unmeasured` when only the DME's starting value was there. */
-function readingsOf(s: Standard, samples: readonly Sample[], read: (x: Sample, c: string) => number | undefined): { readings: Reading[]; unmeasured: boolean } {
-    const wanted = [s.channel, ...(s.minus ? [s.minus] : []), ...(s.when ?? []).map((c) => c.channel)];
+function readingsOf(s: Standard, samples: readonly Sample[], read: Read): { readings: Reading[]; unmeasured: boolean } {
+    const when = (s.when ?? []).map((c) => ({ ...c, read: read(c.channel) }));
+    const actual = read(s.channel);
+    const other = s.minus ? read(s.minus) : null;
     const readings: Reading[] = [];
     let measured = false;
     let unmeasured = false;
@@ -335,26 +340,30 @@ function readingsOf(s: Standard, samples: readonly Sample[], read: (x: Sample, c
     let last = 0;
     let smooth = 0;
     for (const x of samples) {
-        const v: Record<string, number> = {};
-        for (const c of wanted) {
-            const y = read(x, c);
-            if (y !== undefined) v[c] = y;
+        const a = actual(x);
+        const b = other ? other(x) : 0;
+        if (a === undefined || b === undefined) continue;
+        let missing = false;
+        let held = true;
+        for (const c of when) {
+            const y = c.read(x);
+            if (y === undefined) missing = true;
+            else if (!compare(y, c.op, c.value)) held = false;
         }
-        if (wanted.some((c) => v[c] === undefined)) continue;
-        if (s.when && !holds(s.when, v)) {
+        if (missing) continue;
+        if (!held) {
             since = null;
             sawStart = true;
             continue;
         }
-        const a = v[s.channel];
         // The value the DME starts from is no reading until it has once said another.
         if (!measured && a === s.unmeasuredAt) {
             unmeasured = true;
             continue;
         }
         measured = true;
-        const raw = s.minus ? a - v[s.minus] : a;
-        const limit = s.curve && s.minus ? interpolate(s.curve, Math.min(a, v[s.minus])) : null;
+        const raw = a - b;
+        const limit = s.curve ? interpolate(s.curve, Math.min(a, b)) : null;
         const low = limit === null ? s.low : -limit;
         const high = limit === null ? s.high : limit;
         const rawSide = sideOf(s, raw, low, high);
@@ -366,10 +375,10 @@ function readingsOf(s: Standard, samples: readonly Sample[], read: (x: Sample, c
             // What the filter held before is not known: a first value past a limit has to stay there to count.
             smooth = rawSide === null ? raw : 0;
         } else if (s.smoothS) smooth += (raw - smooth) * (1 - Math.exp(-dt / s.smoothS));
-        const held = x.time - since;
-        if (sawStart && held < (s.settleS ?? 0)) continue;
+        const lasted = x.time - since;
+        if (sawStart && lasted < (s.settleS ?? 0)) continue;
         const value = s.smoothS ? smooth : raw;
-        readings.push({ time: x.time, value, ...(low !== undefined ? { low } : {}), ...(high !== undefined ? { high } : {}), side: s.smoothS ? sideOf(s, value, low, high) : rawSide, rawSide, held });
+        readings.push({ time: x.time, value, low, high, side: s.smoothS ? sideOf(s, value, low, high) : rawSide, rawSide, held: lasted });
     }
     if (!s.onceWithin) return { readings, unmeasured };
     const up = readings.findIndex((r) => r.side !== 'low');
@@ -404,13 +413,13 @@ function outsideForLong(readings: readonly Reading[], { s, withinS }: { s: numbe
     return null;
 }
 
-function judgeOne(s: Standard, samples: readonly Sample[], read: (x: Sample, c: string) => number | undefined, from: number): Pick<StandardResult, 'verdict' | 'value' | 'n' | 'low' | 'high'> {
+function judgeOne(s: Standard, samples: readonly Sample[], read: Read, from: number): Pick<StandardResult, 'verdict' | 'value' | 'n' | 'low' | 'high'> {
     const all = readingsOf(s, samples, read);
     const seen = all.readings.filter((r) => r.time >= from);
     const limits = { ...(s.low !== undefined ? { low: s.low } : {}), ...(s.high !== undefined ? { high: s.high } : {}) };
     if (seen.length === 0) return { verdict: all.unmeasured ? 'unmeasured' : 'no-samples', value: null, n: 0, ...limits };
     const n = seen.length;
-    const longest = Math.max(...seen.map((r) => r.held));
+    const longest = seen.reduce((m, r) => Math.max(m, r.held), 0);
 
     if (s.lasting) {
         const long = outsideForLong(all.readings, s.lasting, from);
@@ -452,14 +461,15 @@ export function judgeByStandards(recorded: readonly string[], samples: readonly 
         parts.flatMap(sameQuantity).forEach((c) => used.add(c));
         const wanted = [...new Set([...parts, ...(s.when ?? []).map((c) => c.channel)])];
         const needs = wanted.filter((c) => !has(c));
-        // Which recorded column carries each: resolved once, since a long drive is tens of thousands of samples.
-        const columns = new Map(wanted.map((c) => [c, sameQuantity(c).filter((x) => recorded.includes(x))]));
-        const read = (x: Sample, c: string): number | undefined => {
-            for (const col of columns.get(c) ?? []) {
-                const y = x.values[col];
-                if (typeof y === 'number' && Number.isFinite(y)) return y;
-            }
-            return undefined;
+        const read: Read = (c) => {
+            const columns = sameQuantity(c).filter((x) => recorded.includes(x));
+            return (x) => {
+                for (const col of columns) {
+                    const y = x.values[col];
+                    if (typeof y === 'number' && Number.isFinite(y)) return y;
+                }
+                return undefined;
+            };
         };
         const { verdict, value, n, low, high } = judgeOne(s, needs.length ? [] : near, read, from);
         results.push({

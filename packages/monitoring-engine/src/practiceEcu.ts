@@ -98,6 +98,8 @@ function blockPayload(block: LiveValueBlock): Uint8Array {
         // A healthy oil level and 5 V sensor supplies, inside their standards (probe/standards).
         else if (f.symbol === 'tog_level_k') target = practiceCar.oilLevelMm ?? 90;
         else if (/^uext[12]m$/.test(f.symbol)) target = 5;
+        // The DME's word for what the engine is doing: idling (M_LL), or part load (M_TL) on the move.
+        else if (f.symbol === 'zustand_motor' && e.rpm > 0) target = practiceSpeed() > 0 || (d?.pedal ?? 0) > 0 ? 8 : 4;
         // The battery: the DME's `ub` (block 3, main relay) and the UUB fields. Other volts are sensors.
         else if (f.unit === 'V') target = f.symbol.startsWith('UUB') || f.symbol === 'ub' ? e.battV : 2.5;
         else if (f.unit === '°C') target = e.oilC;
@@ -279,6 +281,8 @@ function practiceModule(address: number, fleet: PracticeFleet | null): Simulated
                 // SMG II's STATUS_IO_LESEN, as the scenario set it (practiceCar `smg2Status`).
                 const st = practiceCar.smg2Status;
                 if (address === 0x32 && request.controlOrStatus === Ds2Control.READ_IO_STATUS && request.payload[0] === 0x03 && st) {
+                    // A healthy supply (bytes 44-45, 0.025 V a step) and 5 V for both sensors (46-49, 5/512 V a step).
+                    out.set([0x02, 0x2c, 0x02, 0x00, 0x02, 0x00], 44);
                     if (typeof st.phydBar === 'number') out.set(smg2PhydBytes(st.phydBar), 50);
                     for (const [k, v] of Object.entries(st.bytes ?? {})) if (Number(k) < out.length) out[Number(k)] = v & 0xff;
                 }

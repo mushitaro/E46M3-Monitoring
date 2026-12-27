@@ -29,13 +29,13 @@ const scenario = {
         },
         plan({
             purpose: '停車・アイドルの健康診断',
-            criteria: '停車中、車速 0、点火角が気筒間で揃う',
+            criteria: '電源電圧とセンサの電源が、DME が故障と判断する範囲の外に出ない。点火角の揺れは基準なし（値だけ見る）',
             judge: [
-                { id: 'J1', channel: '19:v', stat: 'max', op: '==', value: 0, provenance: 'authored', note: '停車中' },
+                { id: 'J1', channel: '3:ub', stat: 'min', op: '>', value: 8.9, unit: 'V', provenance: 'program', note: 'DME が電源電圧の故障と判断する境目（K_UB_ML_MIN）' },
                 { id: 'J2', channel: '19:tz1', stat: 'spread', op: '<=', value: 5, provenance: 'authored', note: '点火角の揺れ' },
             ],
             steps: [
-                { n: 1, do: 'ライブ値をブロックごと', kind: 'sample', channels: ['19:*'] },
+                { n: 1, do: 'ライブ値をブロックごと', kind: 'sample', channels: ['19:*', '3:ub'] },
                 { n: 2, do: '学習値', kind: 'adapt', when: 'parked' },
             ],
         }),
@@ -45,11 +45,10 @@ const scenario = {
         { wait: 1500 },
         {
             ai: 'monitoring_run_overview',
-            means: '判定 J1・J2 が合格、学習値が読めている',
+            means: '出所のある J1 は合格、出所の無い J2 は値だけで合否が付かない',
             expect: (r) => {
                 const j = r?.judges ?? [];
-                const failed = j.filter((x) => x.pass !== true);
-                return j.length === 2 && failed.length === 0 ? true : JSON.stringify(j);
+                return j.length === 2 && j[0].pass === true && j[1].pass === null && typeof j[1].value === 'number' ? true : JSON.stringify(j);
             },
         },
         startProbe,

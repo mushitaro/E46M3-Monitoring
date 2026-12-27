@@ -71,7 +71,7 @@ export interface Localised {
     datalog_window: (s: number) => string;
     datalog_wholeRun: string;
     datalog_standards: (outside: number, within: number, open: number, none: number) => string;
-    datalog_standardOut: (name: string, value: string, side: 'low' | 'high', limit: string) => string;
+    datalog_standardOut: (name: string, value: string, side: 'low' | 'high', limit: string, atLimit: boolean) => string;
     datalog_cursorLine: (at: string, gear: number | null) => string;
     datalog_markLabel: (why: string) => string;
     datalog_cursorLabel: string;
@@ -501,6 +501,8 @@ export interface Localised {
     board_vizEmpty: string;
     faults_jobRead: string;
     board_noRun: string;
+    /** On a judgement whose threshold has no source: no verdict is given. */
+    board_noStandard: string;
     board_noRunN: (n: number) => string;
     board_notRead: string;
     board_otherModule: (name: string) => string;

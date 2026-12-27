@@ -123,7 +123,7 @@ describe.skipIf(!cases.length)('ordinary Web Serial read path with synthetic int
         const steps = [{ n: 1, kind: 'sample' as const, do: 'Compare original decoder results', channels }];
         const modules = await loadProbeModules(steps, readShipped<EcuIndex>('index.json'));
         const result = await session.startProbe({ id: 'replay', v: 1, steps,
-            judge: channels.map((channel, i) => ({ id: 'read' + i, channel, stat: 'max', op: '>', value: 0, provenance: 'authored' })) },
+            judge: channels.map((channel, i) => ({ id: 'read' + i, channel, stat: 'max', op: '>', value: 0, provenance: 'program' })) },
             { module: id => modules.get(id) ?? null, ledger: () => EMPTY_LEDGER, onSample: () => session.stopLog() });
         for (const [i, read] of test.readings.entries()) {
             expect(row[channels[i]]).toBeCloseTo(read.value, 4);
@@ -164,7 +164,7 @@ describe.skipIf(!cases.length)('ordinary Web Serial read path with synthetic int
             const steps = [{ n: 1, kind: 'sample' as const, do: 'Read the identified module', channels: [channel] }];
             const modules = await loadProbeModules(steps, readShipped<EcuIndex>('index.json'));
             const probe = await session.startProbe({ id: test.module, v: 1, steps,
-                judge: [{ id: 'optional', channel, stat: 'max', op: '>', value: 0, provenance: 'authored' }] },
+                judge: [{ id: 'optional', channel, stat: 'max', op: '>', value: 0, provenance: 'program' }] },
                 { module: id => modules.get(id) ?? null, ledger: () => EMPTY_LEDGER, onSample: () => session.stopLog() });
             expect(probe?.judges[0]?.value).toBeCloseTo(example.value, 4);
             expect(probe?.judges[0]).toMatchObject({ pass: example.value > 0, n: 1 });

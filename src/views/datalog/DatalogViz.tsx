@@ -153,7 +153,8 @@ export function DatalogViz({
     const from = datalog.running ? Math.max(0, all[all.length - 1].time - WINDOW_S) : 0;
     const j = judgeByStandards(
       datalog.recorded.filter((c) => c !== GEAR_CHANNEL),
-      from > 0 ? all.slice(nearestSample(all, from) ?? 0) : all,
+      all,
+      { from },
     );
     const outside = j.results.filter((r) => isOutside(r.verdict));
     const open = j.results.filter((r) => r.verdict === 'unmeasured' || r.verdict === 'no-samples').length;
@@ -230,7 +231,7 @@ export function DatalogViz({
                   const side = r.verdict === "low" ? "low" : "high";
                   const limit = (side === "low" ? r.low : r.high) ?? null;
                   const name = r.minus ? `${l.name} − ${look(r.minus).name}` : l.name;
-                  return t.datalog_standardOut(name, `${formatValue(r.value, l.unit)} ${l.unit}`.trim(), side, formatValue(limit, l.unit));
+                  return t.datalog_standardOut(name, `${formatValue(r.value, l.unit)} ${l.unit}`.trim(), side, formatValue(limit, l.unit), r.atLimit === true);
                 })
                 .join(" · ")}
             </p>

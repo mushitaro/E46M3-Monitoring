@@ -153,7 +153,7 @@ export const MONITORING_TOOLS = {
     monitoring_plan: {
         scope: 'control',
         description:
-            "Write the next plan of a record, under its standing mandate: purpose, hypotheses (each with the observation that would refute it), steps (reads only: faults, read, sample, adapt, ram, capture), criteria and machine judgements (pass criteria, up to 24) with their provenance. The tab refuses a plan outside the mandate or with a step it cannot run, and says why. A running PROBE keeps its plan; the new one is taken when PROBE is next started (monitoring_probe or the screen).",
+            "Write the next plan of a record, under its standing mandate: purpose, hypotheses (each with the observation that would refute it), steps (reads only: faults, read, sample, adapt, ram, capture), criteria and machine judgements (pass criteria, up to 24) with their provenance (a threshold without a source gets no verdict). The tab refuses a plan outside the mandate or with a step it cannot run, and says why. A running PROBE keeps its plan; the new one is taken when PROBE is next started (monitoring_probe or the screen).",
         inputSchema: obj(
             {
                 record: RECORD,
@@ -163,7 +163,7 @@ export const MONITORING_TOOLS = {
                 purpose: str('One line.'),
                 hypotheses: { type: 'array', items: { type: 'object' }, description: '{id, text, refutedBy}' },
                 criteria: str('The pass criteria, in words.'),
-                judge: { type: 'array', items: { type: 'object' }, description: '{hypothesis, when, expect, provenance}' },
+                judge: { type: 'array', items: { type: 'object' }, description: '{id, hypothesis?, channel, stat (max, min, mean, spread, count), where?: [{channel, op, value}], op, value, unit?, provenance, note?}. provenance is where the threshold came from: program (a control unit\'s own program — the standard monitoring_log_channels gives, with its basis), sgbd, inpa, observed (measured on this car before). authored means it has no source: the value is computed and shown, with no pass or fail. Name the source in note.' },
                 steps: {
                     type: 'array',
                     items: { type: 'object' },
@@ -380,7 +380,7 @@ export const MONITORING_TOOLS = {
     monitoring_datalog: {
         scope: 'read',
         description:
-            'The DATALOG recording, in progress or the last one: the channels selected and the channels it recorded, whether it is running, how many samples over how many seconds, and per channel the count, mean, min and max with name and unit; and the samples thinned evenly (at most max, default 60). seconds takes only the last so many seconds; channels only those. Absent values were not read, not zero. standards: the same window judged at once against this app\'s table — results, those outside their limits first (verdict low or high; ok; full: at the top of the car\'s own display, not a fault; unmeasured: the DME had not measured yet; no-samples: its condition never came, or needs names the channels to add), each with its limits, its source (program: read out of a DME program, named in basis) and basis; and noStandard: the recorded values it holds no standard for (neither the DME\'s SGBD nor INPA gives limits for them), which is not a pass. A verdict is a reading against a figure, not a cause.',
+            'The DATALOG recording, in progress or the last one: the channels selected and the channels it recorded, whether it is running, how many samples over how many seconds, and per channel the count, mean, min and max with name and unit; and the samples thinned evenly (at most max, default 60). seconds takes only the last so many seconds; channels only those. Absent values were not read, not zero. standards: the window judged against the app\'s table — results, outside first (verdict low, high, ok, full: the car\'s display is full, unmeasured, no-samples: not judged — condition never came, recording too short, or needs names channels to add), with limits, source and basis; noStandard: values no limit was found for in the car\'s data, not a pass. A limit is where the DME or SMG II itself stores a fault or warns: ok means it would not, not that the part is healthy. A verdict is a reading against a figure, not a cause.',
         inputSchema: obj({
             channels: { type: 'array', items: { type: 'string' }, maxItems: 24, description: 'Only these recorded channels.' },
             seconds: num('Only the last so many seconds.'),

@@ -79,8 +79,8 @@ describe.skipIf(!HAVE_SHIPPED_DATA)('a LinkSession on the practice car', () => {
             const modules = await loadProbeModules(steps, index);
             let count = 0;
             const run = await s.startProbe({ id: 'practice', v: 1, steps, judge: [
-                { id: 'rotation', channel, stat: 'max', op: '>', value: 0, provenance: 'authored' },
-                { id: 'warm', channel: temperature, stat: 'max', op: '>', value: 100, provenance: 'authored' },
+                { id: 'rotation', channel, stat: 'max', op: '>', value: 0, provenance: 'program' },
+                { id: 'warm', channel: temperature, stat: 'max', op: '>', value: 100, provenance: 'program' },
             ] },
                 { module: m => modules.get(m) ?? null, ledger: () => EMPTY_LEDGER, onSample: () => { if (++count === 4) s.stopLog(); } });
             expect(run?.judges, s.lastError() ?? '').toMatchObject([{ pass: true, n: 4 }, { pass: true, n: 4 }]);
@@ -101,7 +101,7 @@ describe.skipIf(!HAVE_SHIPPED_DATA)('a LinkSession on the practice car', () => {
         const modules = await loadProbeModules(steps, index);
         let count = 0;
         const run = await session.startProbe({ id: 'gearbox', v: 1, steps,
-            judge: channels.map((channel, n) => ({ id: String(n), channel, stat: 'max', op: '>', value: 0, provenance: 'authored' })) },
+            judge: channels.map((channel, n) => ({ id: String(n), channel, stat: 'max', op: '>', value: 0, provenance: 'program' })) },
             { module: m => modules.get(m) ?? null, ledger: () => EMPTY_LEDGER,
               onSample: () => { if (++count === 3) session.stopLog(); } });
         expect(run?.judges[0]?.value, session.lastError() ?? '').toBeCloseTo(14.4434, 4);
@@ -230,7 +230,7 @@ describe.skipIf(!HAVE_SHIPPED_DATA)('a LinkSession on the practice car', () => {
         let measured = 0;
         // Rolling at 42 km/h, the wheel speeds are read while moving (the owner's table: status values).
         practiceCar.speedKmh = 42;
-        const run = await s.startProbe({ id: 'wheels', v: 1, steps, judge: [{ id: 'vl', channel, stat: 'mean', op: '>', value: 41.9, provenance: 'authored' }] },
+        const run = await s.startProbe({ id: 'wheels', v: 1, steps, judge: [{ id: 'vl', channel, stat: 'mean', op: '>', value: 41.9, provenance: 'program' }] },
             { module: (m) => modules.get(m) ?? null, ledger: () => EMPTY_LEDGER, onSample: () => { if (++measured === 2) s.stopLog(); } });
         expect(run?.samples.length, s.lastError() ?? '').toBe(2);
         expect(run?.judges[0]).toMatchObject({ pass: true, n: 2 });
@@ -340,7 +340,7 @@ describe.skipIf(!HAVE_SHIPPED_DATA)('a LinkSession on the practice car', () => {
         const steps = [{ n: 1, kind: 'sample' as const, do: 'RPM', channels: [channel] }];
         const modules = await loadProbeModules(steps, index);
         let measured = 0;
-        const run = await s.startProbe({ id: 'rpm', v: 1, steps, judge: [{ id: 'rpm', channel, stat: 'mean', op: '>', value: 750, provenance: 'authored' }] },
+        const run = await s.startProbe({ id: 'rpm', v: 1, steps, judge: [{ id: 'rpm', channel, stat: 'mean', op: '>', value: 750, provenance: 'program' }] },
             { module: m => modules.get(m) ?? null, ledger: () => EMPTY_LEDGER, onSample: () => { if (++measured === 3) s.stopLog(); } });
         expect(run?.samples.length, s.lastError() ?? '').toBe(3);
         expect(run?.judges[0]).toMatchObject({ pass: true, n: 3 });

@@ -122,4 +122,15 @@ describe('the guide names only tools the tab has', () => {
         // The choice replaces the whole selection: adding one value means naming those already there.
         expect(read('drive.md')).toMatch(/`channels` は全部の差し替え/);
     });
+
+    it('sends "is this recording all right?" to the topic that reads the standards', () => {
+        // monitoring_datalog judges a recording against the app's standards (0.8.0), and drive.md says
+        // how to tell it. The index listed drive only for status and recording, so the question went to
+        // overview or predictive, which never open the recording's verdicts.
+        const drive = index.split('\n').find((l) => l.startsWith('- **drive**')) ?? '';
+        expect(drive).toContain('大丈夫？');
+        expect(drive).toContain('多い？少ない？');
+        expect(read('drive.md')).toContain('`standards`');
+        expect(read('drive.md')).toContain('`noStandard`');
+    });
 });

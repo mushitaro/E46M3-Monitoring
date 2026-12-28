@@ -87,7 +87,7 @@ hello：タブが ASSISTANT をオンにすると、M1 の道具の一覧と M2 
 | **M4 答えと断りの文** | `src/lib/i18n/{ja,en}.ts` の `runBlock`、`src/lib/notSentText.ts`、`src/lib/actuation.ts`、`src/hooks/useMonitoringFacade.ts` の中の英文（`reason:` が 33 か所） | 道具が断ったときに AI が言い換える文 | 道具の答えの中 | — |
 | **M5 repo の文書** | `README.md`、`AGENTS.md`、`docs/*.md`（AUTONOMY・ENGINE・FITMENT・NO-STOP ほか） | 開発者向け。Chat のナレッジに repo が入っていると Chat も読む | C2 経由 | — |
 | **M6 机の Skill** | `.claude/skills/monitoring-desk`・`monitoring-loop` | 机の側の一周、道具の穴の直し方 | 開発のセッション | — |
-| **M7 評価の例題** | `scenarios/cases.json`（39 件と `nevers` 15 個）、`scenarios/capabilities.json` | 「この頼みにはこのトピック・道具・してはいけないこと」 | 机と自律ループが開発の順を決めるのに使う。AI には届かない | — |
+| **M7 評価の例題** | `scenarios/cases.json`（41 件と `nevers` 16 個）、`scenarios/capabilities.json` | 「この頼みにはこのトピック・道具・してはいけないこと」 | 机と自律ループが開発の順を決めるのに使う。AI には届かない | — |
 
 ### 2.3 claude.ai の側（オーナーの設定）
 

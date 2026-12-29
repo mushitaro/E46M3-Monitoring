@@ -1294,6 +1294,7 @@ export default function Home() {
                 onConfirmVariant={confirmVariant}
                 onSentOnce={noteSentOnce}
                 onRun={link.runRead}
+                unanswered={link.lastRunUnanswered}
                 rows={shownRows('actuator')}
                 items={actuatorItems}
                 rowsTotal={rowTotals.actuator.total}

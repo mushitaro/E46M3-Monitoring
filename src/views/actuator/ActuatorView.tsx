@@ -71,12 +71,14 @@ export function ActuatorView(props: Omit<ActuatorPanelProps, 'execute' | 'arming
     arming: Arming;
     onSentOnce(module: string, job: string, args: readonly string[] | null): void;
     onRun(job: string, hex: string, requires?: SendRequirement, permit?: ActuationPermit): Promise<unknown>;
+    /** Whether the last run went out and nothing answered it. */
+    unanswered?: () => boolean;
 }) {
     return <ActuatorPanel {...props} execute={async p => {
         const r = await startActuation({
             moduleId: props.profile.id, job: p.job, phase: p.phase, verdict: p.verdict,
             telegrams: props.telegrams, args: p.choice?.start.args, stop: p.choice?.stop,
-            send: props.onRun, arm: props.arming.arm, now: Date.now(),
+            send: props.onRun, arm: props.arming.arm, unanswered: props.unanswered, stopNow: props.arming.stop, now: Date.now(),
         });
         if (r.sent && !r.armed) props.onSentOnce(props.profile.id, p.job.id, p.choice?.start.args ?? null);
     }} />;

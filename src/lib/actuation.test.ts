@@ -54,6 +54,19 @@ describe('startActuation: one path from an allowed verdict to a sent frame and a
         expect(arm).toHaveBeenCalledWith(expect.objectContaining({ jobId: 'STEUERN_FADER_LV', stopJobId: 'STEUERN_ENDE', stopHex: '68 03 0d 66', at: 7, timeoutS: 10 }));
     });
 
+    it('stops a start that went out and was not answered, and never one that was not sent', async () => {
+        const withStop = { jobs: { STEUERN_ENDE: [{ hex: '68 03 0d 66', confidence: 'single' }] } } as unknown as TelegramTable;
+        for (const unanswered of [true, false]) {
+            const calls: string[] = [];
+            const r = await startActuation({
+                moduleId: 'radio', job: job('STEUERN_FADER_LV', 'test', 'STEUERN_ENDE'), phase: 'start', verdict, telegrams: withStop, now: 1,
+                send: async () => null, unanswered: () => unanswered, arm: () => void calls.push('arm'), stopNow: async (id) => void calls.push(`stop ${id}`),
+            });
+            expect(r).toMatchObject({ sent: false, armed: false });
+            expect(calls).toEqual(unanswered ? ['arm', 'stop STEUERN_FADER_LV'] : []);
+        }
+    });
+
     it('never arms a start whose stop cannot be found', async () => {
         const arm = vi.fn();
         const r = await startActuation({ moduleId: 'radio', job: job('STEUERN_FADER_LV', 'test', 'STEUERN_ENDE'), phase: 'start', verdict, telegrams: null, send: async () => ({}), arm, now: 1 });

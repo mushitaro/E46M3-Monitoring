@@ -314,6 +314,86 @@ describe.skipIf(!HAVE_SHIPPED_DATA)('a LinkSession on the practice car', () => {
         expect(practiceCar.wire.slice(wire).some((f) => f.to === 0x12 && f.hex.startsWith('12 05 0b 13'))).toBe(false);
     });
 
+    it('records another module also when the recording begins over a heartbeat', async () => {
+        const channel = 'smg2:STATUS_IO_LESEN:STAT_PHYD_WERT';
+        const s = sessionFor('mss54');
+        await s.connect('practice');
+        await s.readIdent();
+        const { reads } = await moduleLogReads([channel], () => 0x32);
+        // The beat is still waiting for its answer when SMG II would be asked which module it is.
+        practiceCar.inject = [{ to: 0x12, kind: 'slow', delayMs: 300, times: 1 }];
+        s.heartbeat();
+        await new Promise((r) => setTimeout(r, 5));
+        const values: (number | null | undefined)[] = [];
+        await new Promise<void>((resolve, reject) => {
+            s.startLog(['3:n' as ChannelId], (sample) => {
+                values.push((sample.values as Record<string, number | null>)[channel]);
+                s.stopLog();
+            }, (failure) => (failure ? reject(new Error(failure)) : resolve()), { reads, ledger: () => EMPTY_LEDGER });
+        });
+        expect(values[0]).toBeGreaterThan(50);
+    });
+
+    it('begins a PROBE run over a heartbeat, and still reads another module', async () => {
+        const channel = 'smg2:STATUS_IO_LESEN:STAT_PHYD_WERT';
+        const s = sessionFor('mss54');
+        await s.connect('practice');
+        await s.readIdent();
+        const steps = [{ n: 1, kind: 'sample' as const, do: 'Pressure', channels: [channel] }];
+        const modules = await loadProbeModules(steps, index);
+        practiceCar.inject = [{ to: 0x12, kind: 'slow', delayMs: 300, times: 1 }];
+        s.heartbeat();
+        await new Promise((r) => setTimeout(r, 5));
+        const run = await s.startProbe({ id: 'beat', v: 1, steps },
+            { module: (m) => modules.get(m) ?? null, ledger: () => EMPTY_LEDGER, onSample: () => s.stopLog() });
+        expect(run?.samples[0]?.values[channel], s.lastError() ?? '').toBeGreaterThan(50);
+    });
+
+    describe('with thirteen faults in the DME, two more than one answer holds', () => {
+        const PAGES = ['12 05 04 00 13', '12 05 04 01 12', '12 05 04 0c 1f'];
+        const codes = Array.from({ length: 13 }, (_, i) => i + 1);
+        const faultReads = () => practiceCar.wire.filter((f) => f.to === 0x12 && f.hex.startsWith('12 05 04')).map((f) => f.hex);
+        const connected = async () => {
+            practiceCar.dmeFaults = codes.map((code) => ({ code, type: 0x41, frequency: 1 }));
+            const s = sessionFor('mss54');
+            await s.connect('practice');
+            await s.readIdent();
+            return s;
+        };
+
+        it('DIAGNOSIS reads them all', async () => {
+            const s = await connected();
+            await s.readFaults();
+            expect(s.getSnapshot().faults?.map((f) => [f.number, f.errorCode])).toEqual(codes.map((c) => [c, c]));
+            expect(faultReads()).toEqual(PAGES);
+        });
+
+        it('DIAGNOSIS shows what came and says that the rest did not, when the second page is refused', async () => {
+            const s = await connected();
+            practiceCar.inject = [{ to: 0x12, ctrl: 0x04, data: '0c', kind: 'negative', times: 99 }];
+            expect(await s.readFaults()).toBeNull();
+            expect(s.getSnapshot().faults).toHaveLength(11);
+            expect(s.lastError()).toBeTruthy();
+        });
+
+        it('the scan of all modules reads them all', async () => {
+            const s = await connected();
+            const run = await s.scanAll((await loadScanTargets(index)).filter((t) => t.address === 0x12), () => EMPTY_LEDGER);
+            expect((run?.results[0].decoded as { errorCode: number }[]).map((f) => f.errorCode)).toEqual(codes);
+            expect(faultReads()).toEqual(PAGES);
+        });
+
+        it('PROBE reads them all', async () => {
+            const s = await connected();
+            const steps = [{ n: 1, kind: 'faults' as const, do: 'DME faults', module: 'mss54', when: 'parked' as const }];
+            const modules = await loadProbeModules(steps, index);
+            const run = await s.startProbe({ id: 'faults', v: 1, steps },
+                { module: (m) => modules.get(m) ?? null, ledger: () => EMPTY_LEDGER, onSample: () => undefined });
+            expect(run?.exchanges.filter((x) => x.what === 'FS_LESEN').map((x) => x.request)).toEqual(PAGES);
+            expect(run?.exchanges.at(-1)?.faults).toHaveLength(13);
+        });
+    });
+
     it.each(['mss54', 'ms430ds0', 'ms420ds0', 'dde30ds0', 'bms43ds0', 'bms46ds0', 'bms46ds1'])('%s logs the identified ECU and judges its native RPM in PROBE', async id => {
         const mss54 = id === 'mss54';
         const channel = mss54 ? '3:n' : `${id}:STATUS_MOTORDREHZAHL:STAT_MOTORDREHZAHL_WERT`;

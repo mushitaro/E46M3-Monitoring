@@ -127,7 +127,8 @@ MSS54 の表と解読は `packages/ds2-mss54`。エンジンはこの二つに�
   電文の表を読むとき（`withAgreedFrames` にジョブの一覧を渡す。`loadTelegrams` が渡す）に覚え、門もリンクも同じものを見る。
 - **モジュールの決まった電文（IDENT・故障読取・消去・ハートビート・メーターの AIF）は、そのモジュールの表の電文を完全一致で取り、
   表に無いときだけ合意した電文を使う**（`moduleProtocol`。表の写しは `TelegramTable.scraped`）。MSS54 の FS_LESEN は
-  合意した電文が無く、専用の解読器で 04 00 と 04 01 を読む。ジョブの電文は、初めて訊かれたときに合意する（`withAgreedFrames`。
+  合意した電文が無く、専用の解読器で 04 00（件数）と 04 01 を読む。1 回の答えに入るのは 11 件なので、件数に足りなければ続きの番号を聞く（`faultPages.ts`。
+  BMW の FS_LESEN_TEXT のコードが組む電文と同じことを試験が見る。続きの読みは実車で未確認）。ジョブの電文は、初めて訊かれたときに合意する（`withAgreedFrames`。
   全ジョブを一度に組み直すと SMG II だけで数秒かかり、つなぐのとページの最初の数秒が待たされる）。全ジョブの電文を一度に読むところ
   （画面と AI の行、`monitoring_catalog`）は `loadAgreedTelegrams` で、`agreeInSlices` が前もって全ジョブを数十ミリ秒ずつ合意し、
   その合間にページを返す（SMG II の FS_LESEN・FS_SHADOW_LESEN はジョブのコードが数百万歩走り、ナビが 20 秒以上黙った。2026-12-17）。

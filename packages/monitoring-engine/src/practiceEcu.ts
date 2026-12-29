@@ -154,7 +154,7 @@ function writeRaw(buf: Uint8Array, offset: number, format: string, raw: number):
 
 /** The practice car's stored faults — two by default, so the fault view and its freeze frames have
  *  something real to render. */
-function faultPayload(): Uint8Array {
+function faultPayload(from = 1): Uint8Array {
     const record = (code: number, type: number, freq: number) => {
         const r = new Array(ERROR_MEMORY_RECORD_LENGTH).fill(0);
         r[0] = code;
@@ -173,7 +173,7 @@ function faultPayload(): Uint8Array {
         }
         return r;
     };
-    const faults = practiceCar.dmeFaults;
+    const faults = practiceCar.dmeFaults.slice(from - 1, from + 10);
     return new Uint8Array([faults.length, ...faults.flatMap((f) => record(f.code, f.type, f.frequency))]);
 }
 
@@ -340,8 +340,8 @@ export function practiceEcu(learned?: SgbdResultsTable['practiceLearned'], fleet
                     const ident = practiceCar.idents[0x12];
                     if (!ident || !('hw' in ident) || ident.hw.toUpperCase() !== '1B') return { status: Ds2Status.PARAMETER_ERROR };
                     return arg === 0x00
-                        ? { payload: new Uint8Array([0x02, 0x00, 0x02, 0x00, 0x00]) } // quicktest
-                        : { payload: faultPayload() };
+                        ? { payload: new Uint8Array([practiceCar.dmeFaults.length, 0x00, 0x02, 0x00, 0x00]) } // quicktest
+                        : { payload: faultPayload(arg) };
                 }
 
                 case Ds2Control.READ_IO_STATUS: {

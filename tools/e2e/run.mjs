@@ -131,7 +131,7 @@ const short = (v) => {
 
 for (const file of files) {
     const scenario = (await import(pathToFileURL(join(ROOT, 'scenarios', DIR, file)).href)).default;
-    const ctx = await browser.newContext({ viewport: scenario.viewport ?? { width: 1280, height: 800 }, locale: scenario.locale ?? 'ja-JP' });
+    const ctx = await browser.newContext({ viewport: scenario.viewport ?? { width: 1280, height: 800 }, locale: scenario.locale ?? 'ja-JP', ...(scenario.phone ? { userAgent: scenario.phone } : {}) });
     // `gate: 'visitor'`: the ACW build as someone who has not signed in meets it (operator 2026-12-02). This
     // server has no gate, so it stands in for one: /_gate/status says nobody is signed in, and the tables
     // and the API answer 401, as functions/_middleware.ts does. Every request the page makes is kept in

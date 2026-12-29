@@ -178,7 +178,9 @@ npm run build:e2e && npm run e2e          # デモテスト（下）
 **デモテスト**（`tools/e2e/run.mjs`、`scenarios/e2e/*.mjs`）は、本物のアプリを PRACTICE の模擬実車
 （`packages/monitoring-engine/src/practiceCar.ts`：後期 E46 M3 SMG II、DSC、ナビ。故障と車速をシナリオが変える）で動かし、
 アシスタントの道具（`src/lib/e2e.ts` の口、テスト用のビルドだけが持つ）で操作して、各段階の想定する反応を
-確かめる。報告は `e2e-report/`。ACW 版への配信の前に毎回回り、一つでも落ちたら配信しない。
+確かめる。PRACTICE を入れずに CONNECT から通すのは S43〜S46（`_cable.mjs` がブラウザの Web Serial と
+WebUSB の代わりをし、車の側は模擬の車。画面の操作だけで、値が画面に戻るまでと、失敗が画面の言葉になるまでを見る）。
+報告は `e2e-report/`。ACW 版への配信の前に毎回回り、一つでも落ちたら配信しない。
 画面や道具を変えたら、シナリオを足すか直す。
 
 **設計と比べる検査**（`npm run e2e:design`、`scenarios/design/d*.mjs`、運営者 2026-11-30）は、運営者が OK した画面の

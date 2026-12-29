@@ -3,7 +3,7 @@
 import { useEffect, useRef } from 'react';
 import { bridgeHandlers, type TabFacade } from './bridge/handlers';
 import { advanceClock, appNow, learnServerTime, resetClock } from '@tsunagi/monitoring-engine';
-import { practiceCar, resetPracticeCar, type PracticeCar } from '@tsunagi/monitoring-engine';
+import { practiceCar, practicePort, resetPracticeCar, type PracticeCar } from '@tsunagi/monitoring-engine';
 
 /**
  * The end-to-end test build's door (tools/e2e): only a build made with
@@ -15,7 +15,10 @@ import { practiceCar, resetPracticeCar, type PracticeCar } from '@tsunagi/monito
  *     so a scenario is the assistant operating the real screen;
  *   - set the practice car (lib/practiceCar) — a fault in a module, a drive at some speed — before
  *     or during a scenario, behind the real transport and link.
- * Nothing here sends to a car: the only link a test build opens is PRACTICE's.
+ *
+ * `car.port` is the practice car as a serial port, for a scenario about the cable itself: the runner
+ * stands it in place of the browser's Web Serial or WebUSB (scenarios/e2e/_cable.mjs), and CONNECT then
+ * goes the way it goes on a car. A test build is run only there, in a browser with no cable of its own.
  */
 export const E2E = process.env.NEXT_PUBLIC_MONITORING_E2E === '1';
 
@@ -28,6 +31,8 @@ export interface E2EDoor {
         /** The frames the car heard since `since` (Date.now()), oldest first; and forgetting them. */
         wire(since?: number): { at: number; to: number; hex: string }[];
         clearWire(): void;
+        /** The practice car's end of a cable; the module at `address` answers beside the ones it carries. */
+        port(address?: number): ReturnType<typeof practicePort>;
     };
     /** The page's clock (lib/clock): as if it had not heard the server yet, then as if it just had. */
     clock: {
@@ -87,6 +92,7 @@ export function useE2EDoor(facade: TabFacade): void {
                 reset: resetPracticeCar,
                 wire: (since = 0) => practiceCar.wire.filter((f) => f.at >= since),
                 clearWire: () => void practiceCar.wire.splice(0),
+                port: (address = 0x12) => practicePort(address),
             },
             clock: {
                 forget: resetClock,

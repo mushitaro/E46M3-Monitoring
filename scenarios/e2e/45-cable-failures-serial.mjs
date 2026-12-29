@@ -1,0 +1,10 @@
+import { cableFailures } from './_cable-failures.mjs';
+
+export default {
+    id: 'S45',
+    title: '通信の失敗が画面の言葉になるまで（パソコン、Web Serial）',
+    story:
+        'PRACTICE を入れずにつなぎ、ケーブルを選ばない・車が答えない・断る・忙しい・短い答え・ケーブルが抜ける、を一つずつ起こす。' +
+        'どれも画面に理由が出て、直れば次の READ で車の故障がまた出る。実車と実物のケーブルは使わない。',
+    steps: cableFailures('web-serial'),
+};

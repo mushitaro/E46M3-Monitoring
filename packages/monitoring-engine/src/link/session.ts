@@ -261,6 +261,21 @@ function permittedCable(): SelectedCable {
     });
 }
 
+/**
+ * The practice car as a serial port: the DME, the module at `address`, and every module such a car
+ * carries (practiceCar), so a scan finds what a car would. It answers the frames EdiabasLib was run
+ * with as its simulation did (practiceEcu). PRACTICE opens it, and so does the end-to-end tests' cable.
+ */
+export async function practicePort(address: number): Promise<PracticePort> {
+    setPracticeAnswers(await loadJobFramesOracle());
+    const fleet = await loadPracticeFleet();
+    const ident = practiceCar.idents[DME_ADDRESS];
+    const dme = practiceModelFor(fleet, ident)?.module ?? practiceDmeOf(ident);
+    const table = dme ? await loadSgbdResults(dme) : null;
+    const model = practiceModelFor(fleet, ident);
+    return new PracticePort([address, ...practiceCar.fitted], table?.practiceLearned, fleet, model && table ? practiceBatteryOf(model, table, await loadJobFramesOracle()) : null);
+}
+
 /** What the screen sees of the link: replaced, never mutated, whenever one field changes. */
 export interface LinkSnapshot {
     state: LinkState;
@@ -999,20 +1014,9 @@ export class LinkSession {
             // PRACTICE deliberately does not go through createCable: it wraps the simulated port in
             // the REAL Web Serial cable, so the simulator drives that class rather than a mock of it.
             const address = this.target.address;
-            // PRACTICE answers the frames EdiabasLib was run with as its simulation did (practiceEcu).
-            if (nextMode === 'practice') setPracticeAnswers(await loadJobFramesOracle());
             const selected =
                 nextMode === 'practice'
-                    ? // The practice car: the DME, the module asked for, and every module such a
-                      // car carries (practiceCar), so a scan finds what a car would.
-                      serialCable(async () => {
-                          const fleet = await loadPracticeFleet();
-                          const ident = practiceCar.idents[DME_ADDRESS];
-                          const dme = practiceModelFor(fleet, ident)?.module ?? practiceDmeOf(ident);
-                          const table = dme ? await loadSgbdResults(dme) : null;
-                          const model = practiceModelFor(fleet, ident);
-                          return new PracticePort([address, ...practiceCar.fitted], table?.practiceLearned, fleet, model && table ? practiceBatteryOf(model, table, await loadJobFramesOracle()) : null);
-                      })
+                    ? serialCable(() => practicePort(address))
                     : permittedOnly
                       ? permittedCable()
                       : createCable();

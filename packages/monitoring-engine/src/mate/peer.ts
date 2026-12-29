@@ -303,4 +303,12 @@ export interface WriteRun<T> {
     leave(talk: WriteTalk): Promise<void>;
     /** Stops `work` from sending more. `leave` still runs and may send. */
     readonly signal?: AbortSignal;
+    /**
+     * The same talk goes on after the run: this side stays at the speed that `leave` ended at, and
+     * no device is prepared again. For a run after which the app goes on with the same device at
+     * once, such as reading back what was written. It counts only when `work` and `leave` both
+     * ended well and the cable was not lost; otherwise the run ends as one without it. The app then
+     * has to bring both sides back to the first speed itself, in a `Link.hold` or a later run.
+     */
+    readonly goesOn?: true;
 }

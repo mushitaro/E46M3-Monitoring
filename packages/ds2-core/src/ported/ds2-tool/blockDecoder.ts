@@ -1,7 +1,7 @@
 /**
- * Shared field decoding for DS2 data blocks. Ported from the MSS54HP CSL
- * Convert Tuner, which took it from the reference Mss54Ds2Tool
- * (DmeLiveValueDecoder.cs, DmeAdaptationDecoder.cs).
+ * Shared field decoding for DS2 data blocks. Ported from karter16's Mss54Ds2Tool
+ * (DmeLiveValueDecoder.cs, DmeAdaptationDecoder.cs), by way of the MSS54HP CSL
+ * Convert Tuner. Terms: README.md in this folder.
  *
  * The reference has two field-format enums — DmeLiveValueFieldFormat (live
  * values) and DmeAdaptationFieldFormat (adaptations) — but they decode

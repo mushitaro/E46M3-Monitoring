@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import { Ds2Address, Ds2Control, Ds2Status } from './frame.ts';
+import { Ds2Address } from './addresses.ts';
+import { Ds2Control, Ds2Status } from './ported/ds2-tool/frame.ts';
 import { Ds2Link } from './link.ts';
 import { simulatedPort } from './simulator.ts';
 import { WebSerialTransport } from './transport.ts';

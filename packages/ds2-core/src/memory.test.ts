@@ -6,8 +6,10 @@ import {
     describeVerifyByte,
     isVerifyByteOk,
     parseWriteResult,
-} from './memory.ts';
-import { Ds2Address, Ds2Control, Ds2Status, buildDs2Frame, parseDs2Frame, toHex } from './frame.ts';
+} from './ported/ds2-tool/memory.ts';
+import { Ds2Address } from './addresses.ts';
+import { toHex } from './hex.ts';
+import { Ds2Control, Ds2Status, buildDs2Frame, parseDs2Frame } from './ported/ds2-tool/frame.ts';
 
 describe('buildReadMemoryPayload', () => {
     it('lays out [segment, addr24 big-endian, count]', () => {

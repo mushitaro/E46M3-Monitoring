@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
+import { Ds2Address } from './addresses.ts';
+import { toHex } from './hex.ts';
 import {
-    Ds2Address,
     Ds2Control,
     Ds2Status,
     buildDs2Frame,
@@ -9,8 +10,7 @@ import {
     frameToBytes,
     isPositiveResponse,
     parseDs2Frame,
-    toHex,
-} from './frame.ts';
+} from './ported/ds2-tool/frame.ts';
 import { Ds2Error } from './errors.ts';
 
 describe('ds2Checksum', () => {

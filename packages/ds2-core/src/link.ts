@@ -9,6 +9,9 @@
  *
  * Ported from the MSS54HP CSL Convert Tuner's webSerialDmeLink, reduced to the
  * protocol core and with the timing constants surfaced as options.
+ *
+ * This project's own: the gate, the waits, the retries, the recovery and the send guard. What an
+ * exchange says is not: every telegram is built and checked in `ported/ds2-tool`.
  */
 
 import type { Ds2ByteTransport } from './byteTransport.ts';
@@ -21,18 +24,11 @@ import {
     describeStatus,
     isPositiveResponse,
     parseDs2Frame,
-    toHex,
     type Ds2Frame,
-} from './frame.ts';
+} from './ported/ds2-tool/frame.ts';
+import { toHex } from './hex.ts';
 import { classifyEchoMismatch } from './echo.ts';
-import {
-    DS2_DEFAULT_ACCESS_LEVEL,
-    buildKeyPayload,
-    buildSeedRequestPayload,
-    calculateLoginKey,
-    isAlreadyUnlockedResponse,
-    isSeedResponse,
-} from './login.ts';
+import { DS2_DEFAULT_ACCESS_LEVEL, loginSequence } from './ported/ds2-tool/login.ts';
 import type { LinkTiming } from './timing.ts';
 
 /**
@@ -611,36 +607,12 @@ export class Ds2Link {
     }
 
     private async loginInner(accessLevel: number): Promise<'already-unlocked' | 'unlocked'> {
-        const seedFrame = await this.exchangeInner(
-            this.address,
-            Ds2Control.REQUEST_LOGIN_SEED,
-            buildSeedRequestPayload(accessLevel),
+        return loginSequence(
+            (control, payload) => this.exchangeInner(this.address, control, payload),
+            (frame, what) => this.assertPositive(frame, what),
+            accessLevel,
         );
-        this.assertPositive(seedFrame, 'Login seed request');
-        if (isAlreadyUnlockedResponse(seedFrame)) return 'already-unlocked';
-        if (!isSeedResponse(seedFrame)) {
-            throw new Ds2Error(
-                'SEED_LENGTH_INVALID',
-                `Unexpected login response length ${seedFrame.length} (expected 5 or 46)`,
-                { detail: { length: seedFrame.length } },
-            );
-        }
-        // The algorithm indexes the WHOLE frame, not the payload.
-        const key = calculateLoginKey(accessLevel, frameBytes(seedFrame));
-        const keyFrame = await this.exchangeInner(this.address, Ds2Control.SEND_LOGIN_KEY, buildKeyPayload(key));
-        this.assertPositive(keyFrame, 'Login key');
-        return 'unlocked';
     }
-}
-
-function frameBytes(frame: Ds2Frame): Uint8Array {
-    const bytes = new Uint8Array(frame.length);
-    bytes[0] = frame.address;
-    bytes[1] = frame.length;
-    bytes[2] = frame.controlOrStatus;
-    bytes.set(frame.payload, 3);
-    bytes[frame.length - 1] = frame.checksum;
-    return bytes;
 }
 
 function bytesEqual(a: Uint8Array, b: Uint8Array): boolean {

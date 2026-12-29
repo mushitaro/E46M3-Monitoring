@@ -89,7 +89,7 @@ import { decisionFor } from '../policy.ts';
 import type { CatalogJob } from '../ecuCatalog.ts';
 import { mayReadWhileMoving, withdrawn } from '../ledger.ts';
 import { exchangeMeasurement, nativeMeasurement, validMeasurement, type NativeMeasurement } from '../sgbd/nativeMeasurement.ts';
-import { moduleLogGate, moduleLogHeldValues, moduleLogHeldWants, moduleLogKwpValues, moduleLogValues, type ModuleLogRead } from '../sgbd/logChannels.ts';
+import { moduleLogGate, moduleLogHeldValues, moduleLogHeldWants, moduleLogKwpValues, moduleLogSequence, moduleLogValues, type ModuleLogRead } from '../sgbd/logChannels.ts';
 import { DME_ADDRESS, commonIdent, fittedFrom, frameVerdict, isCommonIdent, isM3, kwpIdentityGroup, mayModuleBeSent, ruleFor, type Fitment, type Fitted } from '../variants.ts';
 import type { Ledger } from '../ledger.ts';
 import { mayRun, clearFaultsCommand, frameReadsInJob, readerOf, isReadOnlyControl, permitCovers, readFramesOf, telegramBytes, type ActuationPermit, type ReadFrames, type SendRequirement } from '../runGate.ts';
@@ -2050,6 +2050,34 @@ export class LinkSession {
                                 continue;
                             }
                             const mod = link.to(read.address);
+                            if (gate.sequence) {
+                                // A job that sends several frames: all of them for this sample, each the one
+                                // its own code builds next (sgbd/sequenceRead).
+                                try {
+                                    Object.assign(values, await moduleLogSequence(read, gate.sequence, async (control, payload) => {
+                                        for (let attempt = 0; ; attempt++) {
+                                            try {
+                                                const f = await mod.exchangeWithRetry(control, payload, { attempts: 2 });
+                                                this.noteRead(mod, read.module, read.job.id, control, payload, { frame: f });
+                                                link.assertPositive(f, read.job.id);
+                                                return f;
+                                            } catch (e) {
+                                                if (!isDs2Error(e) || e.code !== 'GATE_HELD' || attempt >= 2) throw e;
+                                                await new Promise((r) => setTimeout(r, 20));
+                                            }
+                                        }
+                                    }));
+                                } catch (e) {
+                                    // The gate stayed held: this sample goes without it.
+                                    if (isDs2Error(e) && e.code === 'GATE_HELD') continue;
+                                    // The line failed: the run ends, as for any other read.
+                                    if (isDs2Error(e) && e.code !== 'NEGATIVE_RESPONSE' && e.code !== 'NOT_SENT') throw e;
+                                    // The module said no, or the job would send another frame. Not retried.
+                                    moduleReads.splice(moduleReads.indexOf(read), 1);
+                                    this.append('info', `${read.module} ${read.job.id}: ${e instanceof Error ? e.message : String(e)}; no longer recorded.`);
+                                }
+                                continue;
+                            }
                             let frame: Ds2Frame | null = null;
                             for (let attempt = 0; attempt < 3 && frame === null; attempt++) {
                                 try {

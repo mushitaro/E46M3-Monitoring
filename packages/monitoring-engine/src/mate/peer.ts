@@ -206,6 +206,13 @@ export interface OwnSteps {
     readonly afterFault?: 'until-quiet' | 'started-again';
     /** False leaves the line as it is when the last try failed. The link clears it once more. */
     readonly clearAtEnd?: boolean;
+    /**
+     * For a device that may not hear a marker while it works on an earlier request. After a late
+     * answer the marker gets its time again, and this much silence behind that answer sends
+     * another marker. A try can then take longer than the time of one answer. Without it one
+     * marker goes out per try, and the marker and the request share the time of that try.
+     */
+    readonly markAgainAfterMs?: number;
     /** Where this way of asking is on record. */
     readonly source: string;
 }

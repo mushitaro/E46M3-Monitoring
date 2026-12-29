@@ -194,6 +194,8 @@ export class Link {
      * pauses and repeats of a read that is in trouble. For what must not wait, such as switching an
      * output off. An exchange whose request is already on the wire is finished first, for at most
      * the time of one answer; one that has not sent yet gives way and takes its turn afterwards.
+     * So does a read whose try before got no answer at all: it lets go of the wait for this try's
+     * answer and is asked again afterwards.
      *
      * It is a write like any other: the gate is asked, the permit is used up, it goes out once. It
      * does not run `prepare`, and no marker goes in front of it. It rejects only when it never
@@ -654,6 +656,7 @@ export class Link {
                     steps: job.steps,
                     label: job.label,
                     yields: !job.bare && !job.alone,
+                    yieldsWhenSilent: !write,
                     askWhileBusy: !write,
                     marker: !job.alone,
                     // Asked a moment ago, unless the preparation took its time in between.

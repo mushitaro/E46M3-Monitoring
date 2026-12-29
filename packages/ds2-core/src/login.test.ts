@@ -8,8 +8,10 @@ import {
     calculateLoginKey,
     isAlreadyUnlockedResponse,
     isSeedResponse,
-} from './login.ts';
-import { Ds2Address, Ds2Status, buildDs2Frame, parseDs2Frame, toHex } from './frame.ts';
+} from './ported/ds2-tool/login.ts';
+import { Ds2Address } from './addresses.ts';
+import { toHex } from './hex.ts';
+import { Ds2Status, buildDs2Frame, parseDs2Frame } from './ported/ds2-tool/frame.ts';
 
 /**
  * Builds a 46-byte seed frame with known bytes at the four offset triples the

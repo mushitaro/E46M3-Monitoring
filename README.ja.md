@@ -4,7 +4,7 @@
 [English](README.md) | 日本語
 <!-- END:readme-switch -->
 
-<!-- readme: reviewed 0.10.9, english b8df7d655d65 -->
+<!-- readme: reviewed 0.10.9, english e3dbc5cf67f3 -->
 
 BMW E46 M3 のモジュールを、ブラウザから DS2 で読みます。E46 M3 の 52 モジュール（エンジン MSS54、変速機 SMG II、DSC、ボディ・快適装備・AV）と、M3 でない E46 の DS2 の DME 5 つと GS20 変速機。故障メモリ・ライブ値・学習値・データログ・作動テスト・整備の手順を、K+DCAN ケーブルに直接。TSUNAGI///M の MONITORING のツールです。
 
@@ -106,4 +106,4 @@ npx wrangler pages dev out --port 8799
 
 ## ライセンスとクレジット
 
-MIT。ライブ値のバイト位置とスケールは karter16 の MSS54 DS2 Tool から、ジョブ・結果・故障の文は BMW の SGBD から、Ulrich Holeschak の EdiabasLib（GPLv3、ビルド時だけ）で読み出しました。どちらもここでは再配布しません。それぞれの告知とこの企画の立場は [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md)、クレジットの全文は [`docs/OVERVIEW.md`](docs/OVERVIEW.md#credits)。
+MIT。ライブ値のバイト位置とスケールは karter16 の MSS54 DS2 Tool から取りました。DS2 の電文の部品（[`packages/ds2-core/src/ported/ds2-tool`](packages/ds2-core/src/ported/ds2-tool/README.md)）も同じツールからの移植で、MIT の対象に入りません。ジョブ・結果・故障の文は BMW の SGBD から、Ulrich Holeschak の EdiabasLib（GPLv3、ビルド時だけ）で読み出しました。どちらも元のものはここでは再配布しません。それぞれの告知とこの企画の立場は [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md)、クレジットの全文は [`docs/OVERVIEW.md`](docs/OVERVIEW.md#credits)。

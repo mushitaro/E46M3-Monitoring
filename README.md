@@ -106,4 +106,4 @@ Not signed in, the app sends nothing: what it reads stays on the device. Its onl
 
 ## License and credits
 
-MIT. The live values' byte positions and scales come from karter16's MSS54 DS2 Tool; the jobs, results and fault texts come from BMW's SGBD, read with Ulrich Holeschak's EdiabasLib (GPLv3, at build time only). Neither is redistributed here. Their notices and this project's position: [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md); the credits in full: [`docs/OVERVIEW.md`](docs/OVERVIEW.md#credits).
+MIT. The live values' byte positions and scales come from karter16's MSS54 DS2 Tool, and so does the DS2 codec in [`packages/ds2-core/src/ported/ds2-tool`](packages/ds2-core/src/ported/ds2-tool/README.md), which the MIT licence does not cover; the jobs, results and fault texts come from BMW's SGBD, read with Ulrich Holeschak's EdiabasLib (GPLv3, at build time only). Neither original is redistributed here. Their notices and this project's position: [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md); the credits in full: [`docs/OVERVIEW.md`](docs/OVERVIEW.md#credits).

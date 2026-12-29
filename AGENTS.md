@@ -49,6 +49,9 @@ Next.js 16 / React 19 / Tailwind v4、`output: 'export'` の静的書き出し�
   `runGate`・変種・走査・記録の形・練習の車はここで、React も画面も持たない（`boundary.test.ts` が見る）。
   画面（views・文言・facade・ヘッダ）は `src/`。GREN BLUE SUITE も同じエンジンを使うので、エンジンに画面の
   都合を入れない。境目と公開する関数は `docs/ENGINE.md`。
+- **karter16 の MSS54 DS2 Tool から移した DS2 の電文の部品は `packages/ds2-core/src/ported/ds2-tool` に置く。** MIT の外で、扱いは
+  そこの README。待ち方・聞き直し・立て直し・門は独自で、その外。電文の動きを変えないつもりの変更は
+  `node scripts/compare-ds2-core.mjs <前のコミット>` で、送るバイト・時刻・結果が同じことを確かめる。
 - **UI は `src/components/ui.tsx` のプリミティブから組む。** 生の Tailwind で行を書き起こさない。
   `DataRow` の主スロットは `HumanName` しか受け取らないので、SGBD 識別子を人間向けの位置に
   入れるとコンパイルエラーになる。これは規約ではなく機構。
@@ -158,6 +161,7 @@ Next.js 16 / React 19 / Tailwind v4、`output: 'export'` の静的書き出し�
 ```
 npm run lint && npm run typecheck && npm test
 node tools/check_ui_tokens.mjs
+npm run verify:ported
 python tools/check_references.py
 python tools/check_term_scope.py
 python tools/jobtext/gen_jobtext.py --check

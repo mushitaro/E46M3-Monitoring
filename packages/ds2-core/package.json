@@ -4,7 +4,7 @@
   "private": true,
   "license": "MIT",
   "type": "module",
-  "description": "ECU-agnostic BMW DS2 protocol core: framing, checksum, echo classification, seed/key, memory payloads, block decoding.",
+  "description": "ECU-agnostic BMW DS2 protocol core: framing, checksum, echo classification, seed/key, memory payloads, block decoding. src/ported/ds2-tool is not covered by the MIT licence; its README has the terms.",
   "exports": {
     ".": "./src/index.ts"
   },

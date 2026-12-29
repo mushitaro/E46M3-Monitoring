@@ -51,7 +51,6 @@ import {
     decodeAdaptationBlock,
     decodeLiveBlock,
     liveBlockRequest,
-    parseErrorMemoryEntries,
     parseQuickTest,
     channelId,
     planBlockReads,
@@ -82,6 +81,7 @@ import { modulesOf } from '../probe/plan.ts';
 import { runScan, type ScanRun, type ScanTarget } from '../probe/scan.ts';
 import { CLUSTER_VIN_UNVERIFIED } from '../clusterVin.ts';
 import { EMPTY_IDENTITY, loadIdentity, type Identity } from '../identity.ts';
+import { entriesOfPages, nextFaultPage } from '../faultPages.ts';
 import { NO_FAULT_LAYOUTS, decodeByLayout, loadFaultLayouts, type FaultLayouts } from '../faultLayouts.ts';
 import { answerFrame, decodeFaultRead, decodeRead, foldResults, telemetryValues, loadSgbdResults, type DecodedRead, type SgbdFaultRead, type SgbdResultsTable } from '../sgbd/results.ts';
 import { hasFaultJob, readFaultsByJob, type JobFaultRead } from '../sgbd/faultRead.ts';
@@ -1090,6 +1090,14 @@ export class LinkSession {
         }
     };
 
+    /**
+     * A heartbeat in flight holds the gate for one exchange (longer on a dead line): an operation —
+     * above all a STOP — waits it out rather than failing on GATE_HELD.
+     */
+    private async lineFree(link: Ds2Link): Promise<void> {
+        for (let waited = 0; link.isBusy && waited < 3000; waited += 20) await new Promise((r) => setTimeout(r, 20));
+    }
+
     /** Wraps an operation in the busy state and the shared error handling. */
     private async run<T>(what: string, fn: (link: Ds2Link) => Promise<T>): Promise<T | null> {
         const link = this.link;
@@ -1098,9 +1106,7 @@ export class LinkSession {
         this.update({ state: 'busy' });
         this.busy = true;
         try {
-            // A heartbeat in flight holds the gate for one exchange (longer on a dead line): an
-            // operation — above all a STOP — waits it out rather than failing on GATE_HELD.
-            for (let waited = 0; link.isBusy && waited < 3000; waited += 20) await new Promise((r) => setTimeout(r, 20));
+            await this.lineFree(link);
             const result = await fn(link);
             this.update({ state: 'connected' });
             // The line answered this operation.
@@ -1279,9 +1285,26 @@ export class LinkSession {
             this.append('tx', 'FS entries (control 0x04, arg 0x01)');
             const e = await this.readFrame(to, target.moduleId, 'FS_LESEN', ERROR_MEMORY_ENTRIES.control, ERROR_MEMORY_ENTRIES.payload);
             link.assertPositive(e, 'Fault entries');
-            const entries = parseErrorMemoryEntries(e, 'errorMemory');
+            const asked: { payload: Uint8Array }[] = [ERROR_MEMORY_QUICKTEST, ERROR_MEMORY_ENTRIES];
+            const answers = [q, e];
+            let cutShort: unknown = null;
+            for (let page = nextFaultPage(to.address, asked, answers); page; page = nextFaultPage(to.address, asked, answers)) {
+                this.append('tx', `FS entries ${page.hex}`);
+                try {
+                    const more = await this.readFrame(to, target.moduleId, 'FS_LESEN', page.control, page.payload);
+                    link.assertPositive(more, 'Fault entries');
+                    asked.push(page);
+                    answers.push(more);
+                } catch (error) {
+                    cutShort = error;
+                    break;
+                }
+            }
+            const entries = entriesOfPages(asked, answers) ?? [];
             this.append('rx', `${entries.length} entr${entries.length === 1 ? 'y' : 'ies'}`);
             this.update({ rawFaults: null, faults: entries });
+            // What came is shown, and the error says that it is not all: a short list must not pass for the whole one.
+            if (cutShort) throw cutShort;
             return entries;
         });
 
@@ -1936,6 +1959,8 @@ export class LinkSession {
             let failure: string | null = null;
             let gearAt = -Infinity;
             try {
+                // Asked over a heartbeat, a module that is there would be taken for silent and left out of the run.
+                await this.lineFree(link);
                 // The blocks are the MSS54's: only to a DME that has said it is one.
                 if (tuned.blocks.length) await this.clearFor(to.address, this.target.moduleId);
                 await clearReads(moduleReads);
@@ -2158,11 +2183,8 @@ export class LinkSession {
                     decodeKwpBySgbd: async (moduleId, xs) => decodeFaultRead(await loadSgbdResults(moduleId), xs),
                     // Every other module: its own FS_LESEN, run here (sgbd/faultRead).
                     jobRead: (t) => this.jobFaultRead(link, t.address, t.modules),
-                    // The MSS54 alone: its entries are the frame whose argument is 01.
-                    decode: (t, frames) => {
-                        const i = t.frames.findIndex((f) => f.payload[0] === 0x01);
-                        return i >= 0 && frames[i] ? parseErrorMemoryEntries(frames[i], 'errorMemory') : null;
-                    },
+                    // The MSS54 alone.
+                    decode: (t, frames) => entriesOfPages(t.frames, frames),
                     // Every other module: its own FS_LESEN code reads the answers. Where SGBDs share the
                     // address, the first whose job sends these frames and reads them to its end; else the
                     // first that got anywhere, with where it stopped.
@@ -2271,6 +2293,7 @@ export class LinkSession {
         const latency = this.transport ? latencyTimerOf(this.transport) : null;
         void latency?.('log');
         try {
+            await this.lineFree(link);
             // The executor sends on `link.to` directly; the link's guard holds back anything to an
             // address not yet identified. So identify first what the plan reaches: the DME (its speed
             // block every cycle) and every address of its modules that has a rule.

@@ -36,12 +36,12 @@ import {
     decodeLiveBlock,
     formatErrorCode,
     liveBlockRequest,
-    parseErrorMemoryEntries,
     planBlockReads,
     type ChannelId,
     type LiveValueBlock,
 } from '@tsunagi/ds2-mss54';
 import type { CatalogJob } from '../ecuCatalog.ts';
+import { entriesOfPages, nextFaultPage } from '../faultPages.ts';
 import type { Ledger } from '../ledger.ts';
 import type { ModuleProtocol } from '../moduleProtocol.ts';
 import { isReadOnlyControl, mayRun, mayRunProtocolRead, telegramBytes, type RunBlockKey } from '../runGate.ts';
@@ -773,7 +773,7 @@ export async function runProbe(plan: ProbePlan, deps: ProbeDeps): Promise<ProbeR
                 delete st.waiting;
                 return jobFaults(s, mod, mod.results!, motion);
             }
-            frames = mod.protocol.faults;
+            frames = [...mod.protocol.faults];
             requires = gate.requires;
         } else {
             what = s.job;
@@ -815,8 +815,13 @@ export async function runProbe(plan: ProbePlan, deps: ProbeDeps): Promise<ProbeR
                     }
                 }
                 answers.push({ request: f.hex, frame });
+                // The MSS54 is asked on until every fault it counted has come. The loop goes on to what is added here.
+                if (s.kind === 'faults' && mod.protocol.decoder === 'mss54' && answers.length === frames.length) {
+                    const page = nextFaultPage(mod.protocol.address, frames, answers.map((a) => a.frame));
+                    if (page) frames.push(page);
+                }
                 // A fault read's faults, once every frame has answered: on its last exchange.
-                const faults = s.kind === 'faults' && answers.length === frames.length ? faultsOf(mod, answers) : null;
+                const faults = s.kind === 'faults' && answers.length === frames.length ? faultsOf(mod, frames, answers) : null;
                 record({ step: s.n, module: s.module, what, request: f.hex, response, outcome: 'ok', motion, ...(decoded ? { values: decoded.values } : {}), ...(faults ? { faults } : {}) });
                 if (motion === 'parked') deps.onObserved?.({ id: `${s.module}:${what}`, telegram: f.hex, response, at: deps.now() });
             } catch (e) {
@@ -1044,16 +1049,13 @@ export async function runProbe(plan: ProbePlan, deps: ProbeDeps): Promise<ProbeR
     }
 
     /** A DS2 fault read's faults: the MSS54's from its layout, any other module's by its own FS_LESEN code. */
-    function faultsOf(mod: ProbeModule, answers: Array<{ request: string; frame: Ds2Frame }>): ProbeFault[] | null {
+    function faultsOf(mod: ProbeModule, asked: ReadonlyArray<{ payload: Uint8Array }>, answers: Array<{ request: string; frame: Ds2Frame }>): ProbeFault[] | null {
         try {
             if (mod.protocol.decoder === 'mss54') {
-                const i = mod.protocol.faults.findIndex((f) => f.payload[0] === 0x01);
-                const a = i >= 0 ? answers[i] : undefined;
-                if (!a) return null;
-                return parseErrorMemoryEntries(a.frame, 'errorMemory').map((f) => {
+                return entriesOfPages(asked, answers.map((a) => a.frame))?.map((f) => {
                     const code = formatErrorCode(f.errorCode);
                     return { code, text: mod.faultText?.(code) ?? null, kinds: [`type ${formatErrorCode(f.errorType)}`, `count ${f.frequencyCounter}`] };
-                });
+                }) ?? null;
             }
             return sgbdFaults(decodeFaultRead(mod.results ?? null, answers.map((x) => ({ request: x.request, answer: answerFrame(x.frame.address, x.frame.controlOrStatus, x.frame.payload) }))));
         } catch {

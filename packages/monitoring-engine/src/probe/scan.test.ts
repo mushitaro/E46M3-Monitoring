@@ -6,7 +6,7 @@ import { clusterVinAnswer, kombiIdentData, M3_IDENTS, NON_M3_IDENTS, PRACTICE_VI
 import type { TelegramTable } from '../telegrams.ts';
 import { FIXTURE_MODULES, FIXTURE_RULES, FIXTURE_RULES_KOMBI, identFrame } from '../testing/variantFixture.ts';
 import { fittedFrom, type Fitted, type VariantRules } from '../variants.ts';
-import { runScan, scanTargets, type ScanDeps } from './scan.ts';
+import { readCutShort, runScan, scanTargets, type ScanDeps } from './scan.ts';
 
 /**
  * The all-module scan: which frames each address may be sent, and what it does when the car moves,
@@ -470,6 +470,21 @@ describe('scan: the identity first, and an answer kept', () => {
         expect(run.results[0].outcome).toBe('answered');
         expect(run.results[0].reason).toMatch(/answered 1 of 2 frames; 12 05 04 01 12 got no answer/);
         expect(run.results[0].decoded).toBeUndefined();
+    });
+
+    it('keeps the first page of the MSS54 when a later one does not come, and says the list is short', async () => {
+        const { d } = deps();
+        const page = ok([11, ...Array<number>(11 * 22).fill(1)]);
+        const run = await runScan(scanTargets([P.mss54]), {
+            ...d,
+            exchange: async (_a, _m, _j, f) => {
+                if (f.payload[0] === 0) return ok([13, 0, 0, 0, 0]);
+                if (f.payload[0] === 1) return page;
+                throw new Ds2Error('READ_TIMEOUT', 'no answer', { kind: 'timeout' });
+            },
+        });
+        expect(run.results[0]).toMatchObject({ outcome: 'answered', decoded: { entries: 2 }, reason: 'answered 2 of 3 frames; 12 05 04 0c 1f got no answer' });
+        expect(readCutShort(run.results[0])).toBe(true);
     });
 });
 

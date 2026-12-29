@@ -48,6 +48,8 @@ import { isReadOnlyControl, mayRun, mayRunProtocolRead, telegramBytes, type RunB
 import { nativeMeasurement, type NativeMeasurement } from '../sgbd/nativeMeasurement.ts';
 import { answerFrame, decodeFaultRead, decodeRead, telemetryValues, foldResults, type ReadValue, type SgbdFaultRead, type SgbdResultsTable } from '../sgbd/results.ts';
 import { readCanValues } from '../sgbd/canMessage.ts';
+import { jobReturnsVin, withoutVin } from '../vin.ts';
+import { readSequence, sequenceOf, type SequenceExchange } from '../sgbd/sequenceRead.ts';
 import { kwpFrameOf, parseDtcsByStatus, type KwpFrame } from '../kwpOnDs2.ts';
 import { hasFaultJob, readFaultsByJob } from '../sgbd/faultRead.ts';
 import { runSgbdJob } from '../sgbd/vm.ts';
@@ -298,8 +300,22 @@ export async function runProbe(plan: ProbePlan, deps: ProbeDeps): Promise<ProbeR
     const failures = new Map<number, number>();
     const record = (e: Omit<ProbeExchange, 't'> & { t?: number }) => {
         const x = { ...e, t: e.t ?? secs() };
+        // A job that returns the VIN: its answer's bytes stay out of the run (vin.ts), as on its own screen.
+        if (x.response !== null && returnsVin(x.module, x.what)) {
+            const kept = withoutVin({ response: x.response, decoded: { values: x.values ?? [] } });
+            x.response = kept.response;
+            if (x.values) x.values = kept.decoded!.values;
+        }
         run.exchanges.push(x);
         deps.onExchange?.(x);
+    };
+    const returnsVin = (module: string, what: string) => {
+        const job = deps.module(module)?.job(what)?.job;
+        return !!job && jobReturnsVin(job);
+    };
+    const observe = (o: { id: string; telegram: string; response: string; at: number }) => {
+        const [module, what] = o.id.split(':');
+        deps.onObserved?.(returnsVin(module, what) ? { ...o, response: '' } : o);
     };
 
     const { blocks: allBlocks } = planBlockReads(liveChannels(plan.steps, judges));
@@ -528,7 +544,7 @@ export async function runProbe(plan: ProbePlan, deps: ProbeDeps): Promise<ProbeR
                     record({ step: s.n, module: 'mss54', what, request: hex, response, outcome: 'rejected', reason: `answered ${frame.payload.length} bytes, needs ${adaptationBlockMinLength(block)}`, motion });
                 }
                 for (const v of decodeAdaptationBlock(block, frame.payload)) run.adaptations![`adapt:${block.selection}:${v.symbol}`] = v.value;
-                if (motion === 'parked') deps.onObserved?.({ id: `mss54:${what}`, telegram: hex, response, at: deps.now() });
+                if (motion === 'parked') observe({ id: `mss54:${what}`, telegram: hex, response, at: deps.now() });
             } catch (e) {
                 if (gateHeld(e)) return;
                 const message = e instanceof Error ? e.message : String(e);
@@ -563,6 +579,8 @@ export async function runProbe(plan: ProbePlan, deps: ProbeDeps): Promise<ProbeR
         if (!mod) return drop('refused', 'unknown module');
         const hit = mod.job(lane.job);
         if (!hit || hit.job.class !== 'read' || hit.job.args.length || lane.job.startsWith('FS_')) return drop('refused', 'not an argument-free telemetry read');
+        // Never sampled, as in DATALOG (sgbd/logChannels): its answer would sit in every sample's record.
+        if (jobReturnsVin(hit.job)) return drop('refused', 'it returns the VIN, which is not recorded');
         const spec = nativeMeasurement(mod.results, lane.module, what);
         if (spec) {
             if (!deps.measurementExchange) return drop('refused','This link cannot read the native measurement');
@@ -609,7 +627,7 @@ export async function runProbe(plan: ProbePlan, deps: ProbeDeps): Promise<ProbeR
                     record({ step: 0, module: lane.module, what, request: hex, response: toHex(whole), outcome: 'ok', motion, values: telemetry });
                     if (!telemetry.length) record({ step: 0, module: lane.module, what, request: hex, response: toHex(whole), outcome: 'rejected', reason: 'no complete numeric result', motion });
                 }
-                if (motion === 'parked') deps.onObserved?.({ id: `${lane.module}:${what}`, telegram: hex, response: toHex(whole), at: deps.now() });
+                if (motion === 'parked') observe({ id: `${lane.module}:${what}`, telegram: hex, response: toHex(whole), at: deps.now() });
                 return 'ok';
             } catch (e) {
                 if (gateHeld(e)) return 'held';
@@ -620,14 +638,25 @@ export async function runProbe(plan: ProbePlan, deps: ProbeDeps): Promise<ProbeR
                 return 'skipped';
             }
         }
+        const sequence = sequenceOf(verdict.telegram);
         try {
-            const frame = await deps.link.to(mod.protocol.address).exchangeWithRetry(bytes[2], bytes.slice(3, bytes.length - 1), { attempts: 2 });
-            deps.link.assertPositive(frame, `${lane.module} ${what}`);
+            let request = hex;
+            let response: string;
+            let telemetry: ReadValue[];
+            if (sequence) {
+                const r = await sequenceExchange(mod, lane.module, what, sequence, { attempts: 2 });
+                ({ request, response } = r);
+                telemetry = r.read.numbers;
+            } else {
+                const frame = await deps.link.to(mod.protocol.address).exchangeWithRetry(bytes[2], bytes.slice(3, bytes.length - 1), { attempts: 2 });
+                deps.link.assertPositive(frame, `${lane.module} ${what}`);
+                response = toHex(frame.payload);
+                telemetry = [
+                    ...telemetryValues(mod.results, what, hex, answerFrame(frame.address, frame.controlOrStatus, frame.payload)),
+                    ...readCanValues(lane.module, lane.job, frame.controlOrStatus, frame.payload),
+                ];
+            }
             lane.failures = 0;
-            const telemetry = [
-                ...telemetryValues(mod.results, what, hex, answerFrame(frame.address, frame.controlOrStatus, frame.payload)),
-                ...readCanValues(lane.module, lane.job, frame.controlOrStatus, frame.payload),
-            ];
             for (const v of telemetry) {
                 if (typeof v.value !== 'number') continue;
                 const c = `${lane.module}:${lane.job}:${v.name}`;
@@ -636,19 +665,37 @@ export async function runProbe(plan: ProbePlan, deps: ProbeDeps): Promise<ProbeR
             // The first answer of the run is kept whole, as evidence of what this read looks like.
             if (!lane.answered) {
                 lane.answered = true;
-                record({ step: 0, module: lane.module, what, request: hex, response: toHex(frame.payload), outcome: 'ok', motion, values: telemetry });
-                if (!telemetry.length) record({ step: 0, module: lane.module, what, request: hex, response: toHex(frame.payload), outcome: 'rejected', reason: 'no complete numeric result', motion });
+                record({ step: 0, module: lane.module, what, request, response, outcome: 'ok', motion, values: telemetry });
+                if (!telemetry.length) record({ step: 0, module: lane.module, what, request, response, outcome: 'rejected', reason: 'no complete numeric result', motion });
             }
-            if (motion === 'parked') deps.onObserved?.({ id: `${lane.module}:${what}`, telegram: hex, response: toHex(frame.payload), at: deps.now() });
+            if (motion === 'parked') observe({ id: `${lane.module}:${what}`, telegram: request, response, at: deps.now() });
             return 'ok';
         } catch (e) {
             if (gateHeld(e)) return 'held';
             const message = e instanceof Error ? e.message : String(e);
             if (isDs2Error(e) && e.code === 'NEGATIVE_RESPONSE') return drop('rejected', message, hex);
+            // The job's own code would send another frame than the ones agreed: it will next time too.
+            if (sequence && !isDs2Error(e)) return drop('refused', message, hex);
             record({ step: 0, module: lane.module, what, request: hex, response: null, outcome: 'failed', reason: message, motion });
             if (++lane.failures >= LINK_LOST_AFTER) lane.dropped = message;
             return 'skipped';
         }
+    }
+
+    /**
+     * A read job that sends several frames, run by its own code (sgbd/sequenceRead). The frames and the
+     * answers are kept as evidence joined in order; an IDENT it asks first is kept without its bytes,
+     * as in the fault read (`jobFaults`): they name the car's parts.
+     */
+    async function sequenceExchange(mod: ProbeModule, module: string, jobId: string, frames: readonly string[], retry?: { attempts: number }) {
+        const to = deps.link.to(mod.protocol.address);
+        const read = await readSequence({ module, address: mod.protocol.address, jobId, results: mod.results!, frames }, async (control, payload) => {
+            const frame = await to.exchangeWithRetry(control, payload, retry);
+            deps.link.assertPositive(frame, `${module} ${jobId}`);
+            return frame;
+        });
+        const shown = (x: SequenceExchange) => (telegramBytes(x.request)?.[2] === 0x00 ? `(IDENT: ${x.frame.payload.length} bytes)` : toHex(x.frame.payload));
+        return { read, request: read.exchanges.map((x) => x.request).join(' | '), response: read.exchanges.map(shown).join(' | ') };
     }
 
     /**
@@ -709,7 +756,7 @@ export async function runProbe(plan: ProbePlan, deps: ProbeDeps): Promise<ProbeR
                 record({ step: s.n, module: 'smg2', what, request: hex, response, outcome: 'ok', motion, values: folded.values });
                 if (run2.stopped) record({ step: s.n, module: 'smg2', what, request: hex, response, outcome: 'rejected', reason: `read stopped: ${run2.stopped.reason}`, motion });
                 for (const v of folded.values) if (typeof v.value === 'number') run.adaptations![`adapt:smg2.${arg}:${v.name}`] = v.value;
-                if (motion === 'parked') deps.onObserved?.({ id: `smg2:${what}`, telegram: hex, response, at: deps.now() });
+                if (motion === 'parked') observe({ id: `smg2:${what}`, telegram: hex, response, at: deps.now() });
             } catch (e) {
                 if (gateHeld(e)) return;
                 const message = e instanceof Error ? e.message : String(e);
@@ -754,6 +801,8 @@ export async function runProbe(plan: ProbePlan, deps: ProbeDeps): Promise<ProbeR
         let frames: Array<{ hex: string; control: number; payload: Uint8Array }>;
         let what: string;
         let requires: 'parked' | 'none';
+        // A read job that sends several frames goes as its own code runs it, not as its first frame.
+        let sequence: readonly string[] | null = null;
         if (s.kind === 'faults') {
             what = 'FS_LESEN';
             // The module's own FS_LESEN conducts the read where its code ships, as DIAGNOSIS and the scan do.
@@ -789,6 +838,7 @@ export async function runProbe(plan: ProbePlan, deps: ProbeDeps): Promise<ProbeR
             if (!bytes || bytes[0] !== mod.protocol.address) return refuse('run_block_noTelegram');
             frames = [{ hex: verdict.telegram.hex, control: bytes[2], payload: bytes.slice(3, bytes.length - 1) }];
             requires = verdict.requires;
+            if (mod.results?.jobs[what]) sequence = sequenceOf(verdict.telegram);
         }
         // The car as measured this cycle. Not parked: the step waits, and says so on the step (the
         // run's overview shows it); no exchange is recorded, because nothing was sent — it goes when
@@ -803,6 +853,12 @@ export async function runProbe(plan: ProbePlan, deps: ProbeDeps): Promise<ProbeR
         const answers: Array<{ request: string; frame: Ds2Frame }> = [];
         for (const f of frames) {
             try {
+                if (sequence) {
+                    const { read, request, response } = await sequenceExchange(mod, s.module, what, sequence);
+                    record({ step: s.n, module: s.module, what, request, response, outcome: 'ok', motion, values: read.values });
+                    if (motion === 'parked') observe({ id: `${s.module}:${what}`, telegram: request, response, at: deps.now() });
+                    continue;
+                }
                 const frame = await to.exchangeWithRetry(f.control, f.payload);
                 deps.link.assertPositive(frame, `${s.module} ${what}`);
                 const response = toHex(frame.payload);
@@ -823,7 +879,7 @@ export async function runProbe(plan: ProbePlan, deps: ProbeDeps): Promise<ProbeR
                 // A fault read's faults, once every frame has answered: on its last exchange.
                 const faults = s.kind === 'faults' && answers.length === frames.length ? faultsOf(mod, frames, answers) : null;
                 record({ step: s.n, module: s.module, what, request: f.hex, response, outcome: 'ok', motion, ...(decoded ? { values: decoded.values } : {}), ...(faults ? { faults } : {}) });
-                if (motion === 'parked') deps.onObserved?.({ id: `${s.module}:${what}`, telegram: f.hex, response, at: deps.now() });
+                if (motion === 'parked') observe({ id: `${s.module}:${what}`, telegram: f.hex, response, at: deps.now() });
             } catch (e) {
                 if (gateHeld(e)) return;
                 if (isDs2Error(e) && e.code === 'NEGATIVE_RESPONSE') {
@@ -885,7 +941,7 @@ export async function runProbe(plan: ProbePlan, deps: ProbeDeps): Promise<ProbeR
                     deps.link.assertPositive(f, `${s.module} FS_LESEN`);
                     const response = toHex(f.payload);
                     sent.push({ ...x, t: secs(), outcome: 'ok', ...(ident ? { response: null, reason: `identification (${f.payload.length} bytes), not kept` } : { response }) });
-                    if (motion === 'parked' && !ident) deps.onObserved?.({ id: `${s.module}:FS_LESEN`, telegram: x.request, response, at: deps.now() });
+                    if (motion === 'parked' && !ident) observe({ id: `${s.module}:FS_LESEN`, telegram: x.request, response, at: deps.now() });
                     return answerFrame(f.address, f.controlOrStatus, f.payload);
                 } catch (e) {
                     if (gateHeld(e)) {
@@ -976,7 +1032,7 @@ export async function runProbe(plan: ProbePlan, deps: ProbeDeps): Promise<ProbeR
                 decoded = null;
             }
             record({ step: s.n, module: s.module, what, request: f.hex, response: toHex(answer.data), outcome: 'ok', motion, ...(decoded ? { values: decoded.values } : {}) });
-            if (motion === 'parked') deps.onObserved?.({ id: `${s.module}:${what}`, telegram: f.hex, response: toHex(answer.data), at: deps.now() });
+            if (motion === 'parked') observe({ id: `${s.module}:${what}`, telegram: f.hex, response: toHex(answer.data), at: deps.now() });
         } catch (e) {
             if (gateHeld(e)) return;
             const message = e instanceof Error ? e.message : String(e);

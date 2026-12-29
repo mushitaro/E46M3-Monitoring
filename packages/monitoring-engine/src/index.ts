@@ -56,6 +56,7 @@ export * from './sgbd/results.ts';
 export * from './sgbd/faultRead.ts';
 export * from './sgbd/canMessage.ts';
 export * from './sgbd/logChannels.ts';
+export * from './sgbd/sequenceRead.ts';
 export * from './sgbd/adaptationReads.ts';
 export * from './sgbd/jobFrame.ts';
 export * from './sgbd/agreedFrame.ts';

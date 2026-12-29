@@ -41,40 +41,28 @@ E46M3 /// MONITORING の診断エンジンを、画面から切り離した部�
 | 非公開データの受け取り口 | `ecuData.ts`（§4） |
 | 試験の道具（入口には入れない。`/testing/*`） | `testing/shipped.ts`、`testing/variantFixture.ts` |
 
-電文の符号化そのもの（フレーム、エコー、再送、Web Serial / WebUSB）は前からの `packages/ds2-core`、
-MSS54 の表と解読は `packages/ds2-mss54`。エンジンはこの二つに名前で依存する。
+通信は四つに分かれている。
 
-**遅れて届いた答え（`link/orderedLink.ts`）。** DS2 の答えは、どのブロック・番地・ジョブの答えかを言わない。そこで、
-要求が失敗した後だけ、同じモジュールへ次を送る前に、答えを取り違えようのない電文（目印：接続確認 `9E`、空の答えでは
-区別できないときはそのモジュールの IDENT）を送り、その答えが来るまでに届いたものを捨てる。どちらもアプリが前から送る
-電文で、`setSendGuard` を通る。すべての答えが来る間は何も足さない。目印の分からないアドレスは前と同じに聞き直す。
-動かす電文（作動テスト・手順・消去など）は一度だけ送り、答えが無くても送り直さない。答えの無かった開始には、その停止を
-続けて送る。停止は目印を待たずに出し、前の答えが残りうるときは、目印の後にもう一度送った停止の答えを数える。
-実車では未確認（模擬の回線で確かめた）。
+| 受け持ち | 場所 |
+|---|---|
+| ケーブル（Web Serial / WebUSB）と一往復（順番、待ち、聞き直し、立て直し、残った答えの帳面） | `src/mate/`（TSUNAGI///Mate の写し。版は `mate.vendor.json`、照合は `npm run mate:verify`） |
+| DS2 の電文の部品（枠、照合、ログイン） | `packages/ds2-core/src/ported/ds2-tool`（karter16 の MSS54 DS2 Tool から。MIT の外） |
+| 二つのつなぎ目（枠の口、答えの見分け、目印） | `link/ds2Peer.ts`、KWP2000 の形は `kwpOnDs2.ts`、速い測定は `sgbd/nativeMeasurement.ts` |
+| このアプリの待ち時間・送る門・止める時の順番・回線の設定 | `link/carLink.ts`、`link/cable.ts` |
 
-### 画面に残したもの（`src/`）
+待ち時間は前のリンク（`packages/ds2-core/src/link.ts`）が実車で測った値をそのまま渡す。前のリンクとケーブルのクラスは、
+試験と、同じかを比べる相手として残してある。MSS54 の表と解読は `packages/ds2-mss54`。
 
-- views、components、ヘッダ・メニュー（`src/components/shell/`）、文言（`src/lib/i18n/`）。
-- Matrix の facade（`src/hooks/useMonitoringFacade.ts`）と橋渡し（`src/lib/bridge/`）。アシスタントが
-  届くのは今までどおり画面の操作まで。
-- `src/hooks/useDs2Link.ts`：エンジンの `useLinkSession` に、ページだけができることを足す薄い層
-  （記録中の離脱の警告、画面を点けておく、隠れたことの記録、隠れて休んでいるときにケーブルを放す）。
-  返すものは前と同じ形。
-- M3 だけの機能の画面：作動テスト・調整・手順（`actuatorArgs`・`argFrame`・`procedure*`・`wizardSteps`・
-  `smg2Workflows`・`adaptationReset`・`dscHydraulics`）、PROBE の盤・セッション
-  （`runStore`・`boardStore`。セッションはエンジンの `probe/sessions`、比べはエンジンの `probe/compare`・`items`・`runStats`、盤の部品とグラフはエンジンの `probe/board`・`graph`）、CO-WORK
-  の端末の保存（`notebook/store.ts`。記録の決まりと時計の寄せはエンジンの `notebook/rules`・`notebook/clock`）、調査の委任（`investigation/share.ts`）、SYNC（`sync/` のうち `session.ts` 以外）、
-  ファイルを渡す `download.ts`（文の形はエンジンの `logText.ts` を再輸出）。
-- 故障の画面の部品（`src/views/shared/FaultEntries.tsx` の `FaultEntries`・`FaultEntryRow`、2026-11-29）と、故障を人の言葉にする `src/lib/faultWords.ts`（`describeFault` は AI の答えの形）。DIAGNOSIS・ALL MODULES・MEMORY が同じ部品で、エンジンの `FaultEntry` を六つの問い（何が・今か過去か・いつ・条件・何回・印）で描き、バイトは畳む（`Fold`）。GREN BLUE SUITE には `@tsunagi/monitoring-ui/instruments` から出す。
-- ジョブをどのタブの行にするか（`src/lib/surface.ts` の `placeOf`）と、その行（`src/lib/rows.ts` の `rowsOf`。
-  2026-11-29）。タブは画面の言葉なのでエンジンに入れない。エンジンが言うのは性質（`natureOf`・`decisionFor`）と門の
-  答え（`mayRun`・`mayActuate`）で、GREN BLUE SUITE は同じ性質から自分の画面に置く。
+**遅れて届いた答え。** DS2 の答えは、どのブロック・番地・ジョブの答えかを言わない。そこで、要求が失敗した後だけ、同じ
+モジュールへ次を送る前に、答えを取り違えようのない電文（目印：接続確認 `9E`、空の答えでは区別できないときはそのモジュールの
+IDENT）を送り、その答えが来るまでに届いたものを捨てる。どちらもアプリが前から送る電文で、`setSendGuard` を通る。すべての
+答えが来る間は何も足さない。目印の分からないアドレスは前と同じに聞き直す。動かす電文は一度だけ送り、止める電文は待たずに出す。
 
 ### 境目を守るもの
 
 - `packages/monitoring-engine/src/boundary.test.ts`：エンジンは `@/…` も、パッケージの外への相対パスも
   import しない（GREN BLUE には私たちの `src/` が無い）。外は `@tsunagi/ds2-core`・`@tsunagi/ds2-mss54` だけ。
-  React を import するのは `react.ts` だけ。試験の道具は入口に入れない。
+  `src/mate` は外の何も import しない。React を import するのは `react.ts` だけ。試験の道具は入口に入れない。
 - `.github/autonomy.json` と `CODEOWNERS`：車に何を送ってよいかを決めるファイル（`policy.ts`・`runGate.ts`・`ledger.ts`・
   `actuationGate.ts`・`vehicleState.ts`・`variants.ts`）は人の承認（`autonomy:human`）で、自律ループは自分でマージできない。
   エンジンのほかのファイルは、運営者の 2026-11-13 の決まり（CI が通れば自動で取り込む）に従う。GREN BLUE に届くのは、
@@ -116,7 +104,7 @@ MSS54 の表と解読は `packages/ds2-mss54`。エンジンはこの二つに�
 
 ### 使う側の決まり（GREN BLUE SUITE も同じ）
 
-- **車に送れるのは `LinkSession` の操作だけ。** 送るガード（`Ds2Link.setSendGuard`）、IDENT での変種の確認、
+- **車に送れるのは `LinkSession` の操作だけ。** 送るガード（`CarLink.setSendGuard`）、IDENT での変種の確認、
   停車の事前読取（DME の車速 0。部品を動かすものは電圧とエンジンの状態も）、`runGate` の判断は全部セッションの中にあり、画面からは迂回できない。
 - **`clearFaults` は確認しない。** 呼ぶ前に、停車中に、画面で人に確かめるのは呼ぶ側の仕事（このアプリでは
   確認ダイアログ）。送る関数が確認を持つと、確認なしで呼べる関数になるから。

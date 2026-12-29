@@ -23,22 +23,16 @@ import {
     Ds2Address,
     Ds2Control,
     Ds2Error,
-    type Ds2Link,
     FTDI_VENDOR_ID,
     buildDs2Frame,
     frameToBytes,
     describeStatus,
     isPositiveResponse,
-    WebSerialTransport,
-    createDs2Transport,
     detectTransportKind,
     isDs2Error,
-    latencyTimerOf,
     toHex,
-    type Ds2ByteTransport,
     type Ds2ErrorKind,
     type Ds2Frame,
-    type Ds2Target,
     type TransportKind,
 } from '@tsunagi/ds2-core';
 import {
@@ -58,7 +52,7 @@ import {
     type ErrorMemoryQuickTest,
 } from '@tsunagi/ds2-mss54';
 import { appNow, monoNow } from '../clock.ts';
-import { kwpRequest, kwpExchange, kwpFrameOf, parseDtcsByStatus, type KwpFrame } from '../kwpOnDs2.ts';
+import { kwpRequest, kwpFrameOf, parseDtcsByStatus, type KwpFrame } from '../kwpOnDs2.ts';
 import { finishFrame, initialShm } from '../sgbd/jobFrame.ts';
 import { runSgbdJobLive, type SgbdTables } from '../sgbd/vm.ts';
 import { whyNotSendable } from '../actuationGate.ts';
@@ -94,7 +88,9 @@ import type { Ledger } from '../ledger.ts';
 import { mayRun, clearFaultsCommand, frameReadsInJob, readerOf, isReadOnlyControl, permitCovers, readFramesOf, telegramBytes, type ActuationPermit, type ReadFrames, type SendRequirement } from '../runGate.ts';
 import { isReadNature, natureOf, MIN_RUN_VOLTAGE, ENGINE_RUNNING_RPM } from '../policy.ts';
 import { NotSentError, notSentOf, type NotSent } from './notSent.ts';
-import { BARE_MARKER, OrderedLink, type AskOptions, type Marker } from './orderedLink.ts';
+import { createCable, serialCable, type SelectedCable } from './cable.ts';
+import { CarLink, type AskOptions, type CarTarget } from './carLink.ts';
+import { BARE_MARKER, IDENT_MARKER, type Marker } from './ds2Peer.ts';
 import {
     VEHICLE_STATE_MAX_AGE_MS,
     motionOf,
@@ -175,8 +171,8 @@ const TRANSPORT_LABEL: Record<Exclude<TransportKind, 'none'>, string> = {
  * A dismissed device chooser, from either backend.
  *
  * `navigator.serial.requestPort()` and `navigator.usb.requestDevice()` both reject with a
- * NotFoundError when the picker is closed without choosing. Neither transport wraps that
- * rejection — deliberately, and both say so in a comment — so the name survives to here. The
+ * NotFoundError when the picker is closed without choosing. Mate's cables let that rejection
+ * through as it is, so the name survives to here. The
  * message test is a belt-and-braces for an engine that gets the name wrong.
  */
 function isUserCancel(e: unknown): boolean {
@@ -191,7 +187,7 @@ function isUserCancel(e: unknown): boolean {
  */
 function askingFor(permit: ActuationPermit | undefined, bytes: Uint8Array, moduleId: string): AskOptions | undefined {
     if (permit?.kind === 'stop') return { urgent: true };
-    return frameReadsInJob(bytes, readerOf(bytes, moduleId)) ? undefined : { attempts: 1 };
+    return frameReadsInJob(bytes, readerOf(bytes, moduleId)) ? undefined : { drives: true };
 }
 
 /**
@@ -251,24 +247,18 @@ async function hasPermittedCable(): Promise<boolean> {
 }
 
 /**
- * The transport for a reconnect: over WebUSB the FTDI transport already takes an allowed device
- * before it would ask; over Web Serial the first allowed port is handed in, so `requestPort` — the
- * chooser — is never reached.
+ * The cable for a reconnect: over WebUSB it already takes an allowed device before it would ask; over
+ * Web Serial the first allowed port is handed in, so `requestPort` — the chooser — is never reached.
  */
-function permittedTransport(): ReturnType<typeof createDs2Transport> {
-    const selected = createDs2Transport();
+function permittedCable(): SelectedCable {
+    const selected = createCable();
     if (selected.kind !== 'web-serial') return selected;
     const serial = (navigator as unknown as { serial: { getPorts(): Promise<unknown[]> } }).serial;
-    return {
-        kind: 'web-serial',
-        transport: new WebSerialTransport({
-            requestPort: async () => {
-                const [port] = await serial.getPorts();
-                if (!port) throw new Error('No allowed serial port.');
-                return port as never;
-            },
-        }),
-    };
+    return serialCable(async () => {
+        const [port] = await serial.getPorts();
+        if (!port) throw new Error('No allowed serial port.');
+        return port as never;
+    });
 }
 
 /** What the screen sees of the link: replaced, never mutated, whenever one field changes. */
@@ -382,7 +372,7 @@ export class LinkSession {
     /** The module the reads on screen came from; a connect to another one drops them. */
     private readsOf: string | null = null;
     /** The connection the last scan was taken on (`scanLive`). */
-    private scanLink: Ds2Link | null = null;
+    private scanLink: CarLink | null = null;
     /**
      * What each address said to its common IDENT on this link, and which module that makes it
      * (variants). Empty at every connect: it is a fact about the car on the other end, and the
@@ -397,10 +387,7 @@ export class LinkSession {
     private faultLayoutsLoad: Promise<FaultLayouts> | null = null;
     private vehicleNow: VehicleState | null = null;
 
-    private link: OrderedLink | null = null;
-    /** Held alongside the link because the latency timer is a BACKEND capability, not a link one,
-     *  and the run boundary that operates it lives here. */
-    private transport: Ds2ByteTransport | null = null;
+    private link: CarLink | null = null;
     private logLines: CommsLogLine[] = [];
     private polling = false;
     /** The loop running is a recording's (not PROBE's), and the channels it was asked to change to. */
@@ -526,7 +513,7 @@ export class LinkSession {
      * opened for or nowhere. The bytes for every frame below come from `target`, so this is the
      * one place an operation learns where it is sending.
      */
-    private session(link: Ds2Link): { target: ModuleProtocol; to: Ds2Target } {
+    private session(link: CarLink): { target: ModuleProtocol; to: CarTarget } {
         const target = this.target;
         const at = this.sessionAddress;
         if (at === null || target.address !== at) {
@@ -536,26 +523,21 @@ export class LinkSession {
     }
 
     /**
-     * What tells the module at `address` that every earlier request has been answered (orderedLink): the
+     * What tells the module at `address` that every earlier request has been answered (ds2Peer): the
      * heartbeat where that module takes one, and its common IDENT where this link knows its answer. Both
      * are frames this link sends to it anyway.
      */
     private readonly markersFor = (address: number): readonly Marker[] => {
         const fitted = this.fitmentNow.get(address);
         const target = this.target;
-        const out: Marker[] = [];
         const beaten = fitted?.moduleId === 'mss54' || (target.address === address && target.keepAlive !== null && (!fitted || fitted.moduleId === target.moduleId));
-        if (beaten) out.push(BARE_MARKER);
-        const known = fitted && !fitted.identRequest ? (fitted.answer?.toLowerCase() ?? null) : null;
-        if (known) {
-            out.push({
-                kind: 'ident',
-                control: Ds2Control.IDENT,
-                payload: new Uint8Array(0),
-                answers: (f) => toHex(Uint8Array.from([f.address, f.length, f.controlOrStatus, ...f.payload, f.checksum])) === known,
-            });
-        }
-        return out;
+        return [...(beaten ? [BARE_MARKER] : []), ...(this.identityAt(address) ? [IDENT_MARKER] : [])];
+    };
+
+    /** What the module at `address` answered to the common IDENT on this link: status and data. */
+    private readonly identityAt = (address: number): Uint8Array | null => {
+        const fitted = this.fitmentNow.get(address);
+        return (fitted && !fitted.identRequest && fitted.answer && telegramBytes(fitted.answer)?.slice(2, -1)) || null;
     };
 
     /**
@@ -563,7 +545,7 @@ export class LinkSession {
      * that came instead. Only the car's — PRACTICE sends nothing to one — and never into the read:
      * a record of a read must not become a failure of it.
      */
-    private noteRead(to: Ds2Target, moduleId: string, job: string, control: number, payload: Uint8Array, result: { frame: Ds2Frame } | { error: unknown }): void {
+    private noteRead(to: CarTarget, moduleId: string, job: string, control: number, payload: Uint8Array, result: { frame: Ds2Frame } | { error: unknown }): void {
         const onRead = this.handlers.onRead;
         if (this.modeNow !== 'vehicle' || !onRead) return;
         try {
@@ -599,7 +581,7 @@ export class LinkSession {
      * is (variants). Silence is not kept — a module asleep now may answer in a minute — and an
      * address whose common IDENT is not its own is refused rather than asked.
      */
-    private async identify(link: Ds2Link, address: number, fresh = false): Promise<Fitted> {
+    private async identify(link: CarLink, address: number, fresh = false): Promise<Fitted> {
         const known = this.fitmentNow.get(address);
         if (known && !fresh) return known;
         const id = this.identity;
@@ -635,21 +617,20 @@ export class LinkSession {
         this.update({ fitment: current });
     }
 
-    private async resolveFitted(link: Ds2Link, address: number, answer: Uint8Array | null) {
+    private async resolveFitted(link: CarLink, address: number, answer: Uint8Array | null) {
         const id = this.identity;
         let f = fittedFrom(id.rules, id.modules, address, answer);
         let identifiedPayload: Uint8Array | null = null;
         // The gearbox group tries KWP after silence or rejection of common IDENT.
         // A positive DS2 answer at 0x32 stays on the DS2 branch even when its variant is unknown.
         const kwp = kwpIdentityGroup(id.rules, address);
-        if (this.link === link && !this.snap.lineLost && !f.sgbd && kwp && this.transport &&
+        if (this.link === link && !this.snap.lineLost && !f.sgbd && kwp &&
             (address === DME_ADDRESS || !answer || answer[2] !== 0xa0)) {
             const data = Uint8Array.of(0x1a,0x80);
             const request = toHex(kwpRequest(address,data));
             try {
-                const transport = this.transport;
                 this.append('tx', kwp.name + ' IDENT ' + request);
-                const reply = await link.withGate(() => kwpExchange(transport,{target:address,data,hex:request,source:kwp.name + ' IDENT'}));
+                const reply = await link.kwp({target:address,data,hex:request,source:kwp.name + ' IDENT'});
                 this.append('rx', toHex(reply.bytes));
                 if (reply.data[0] === 0x5a && reply.data[1] === 0x80 && reply.data.length >= 14) {
                     const key = [...reply.data.slice(10,14)].map(b => b.toString(16).padStart(2,'0')).join('');
@@ -689,7 +670,7 @@ export class LinkSession {
      * `exchangeWithRetry`, with the read told to `onRead` whichever way it went — after `clearFor`
      * has said the module is the one at that address, for every frame but the common IDENT.
      */
-    private async readFrame(to: Ds2Target, moduleId: string, job: string, control: number, payload: Uint8Array, options?: AskOptions): Promise<Ds2Frame> {
+    private async readFrame(to: CarTarget, moduleId: string, job: string, control: number, payload: Uint8Array, options?: AskOptions): Promise<Ds2Frame> {
         if (!isCommonIdent(buildDs2Frame(to.address, control, payload))) await this.clearFor(to.address, moduleId);
         try {
             const frame = await to.exchangeWithRetry(control, payload, options);
@@ -733,7 +714,7 @@ export class LinkSession {
      * `sourceOnCar`: the speed job has been seen above 0 on a car (this answer included), so its 0 means
      * stationary (owner, 2026-11-26, docs/NO-STOP.md D3). A shipped source marked `usable` counts as seen.
      */
-    private async readDmeState(link: Ds2Link): Promise<{ moduleId: string; speedKmh: number | null; voltageV: number | null; rpm: number | null; sourceOnCar: boolean } | null> {
+    private async readDmeState(link: CarLink): Promise<{ moduleId: string; speedKmh: number | null; voltageV: number | null; rpm: number | null; sourceOnCar: boolean } | null> {
         const moduleId = this.fitmentNow.get(DME_ADDRESS)?.moduleId;
         if (!moduleId) return null;
         const candidate = speedSourcesFor(moduleId, null).find((x) => x.moduleId === moduleId);
@@ -796,7 +777,7 @@ export class LinkSession {
      * measurement taken immediately before the bytes go. Anything short of a decoded zero —
      * no DME, a refusal, a short block, a speed above zero — is not `parked`.
      */
-    private async measureMotion(link: Ds2Link): Promise<Motion> {
+    private async measureMotion(link: CarLink): Promise<Motion> {
         // Which DME answers decides how it is measured: the common IDENT first, when this connection has not asked yet.
         if (!this.fitmentNow.has(DME_ADDRESS) && this.identity.identOk.has(DME_ADDRESS)) await this.identify(link, DME_ADDRESS).catch(() => null);
         // Block 19 has MSS54 semantics. A different or unidentified DME cannot attest stationary this way.
@@ -839,7 +820,7 @@ export class LinkSession {
      * 0 km/h in the same call. The verdict that let a control light was computed earlier and is not
      * evidence about this moment. Returns the motion measured, or null when none was needed.
      */
-    private async preflight(link: Ds2Link, what: string, requires: SendRequirement): Promise<Motion | null> {
+    private async preflight(link: CarLink, what: string, requires: SendRequirement): Promise<Motion | null> {
         if (requires !== 'parked') return null;
         this.motionWhy = null;
         const measured = await this.measureMotion(link);
@@ -861,7 +842,7 @@ export class LinkSession {
      * OWNER_RULES.measureBeforeSend). Anything unmeasured, a battery under MIN_RUN_VOLTAGE, or the
      * engine not as the job's own SGBD asks, and nothing is sent.
      */
-    private async preflightRun(link: Ds2Link, what: string, engine: 'off' | 'run' | null): Promise<void> {
+    private async preflightRun(link: CarLink, what: string, engine: 'off' | 'run' | null): Promise<void> {
         const block = blockBySelection(ENGINE_BLOCK);
         const wanted = engine ?? undefined;
         const notSent = (reason: 'link' | 'voltage' | 'engine', why: string, measured: { voltageV?: number | null; rpm?: number | null } = {}) =>
@@ -908,7 +889,7 @@ export class LinkSession {
         if (engine === 'run' && (rpm === null || rpm < ENGINE_RUNNING_RPM)) throw notSent('engine', `its SGBD asks for the engine running, and it reads ${rpm ?? '—'} rpm`, measured);
     }
 
-    private async readNativeMeasurement(link: Ds2Link, module: string, spec: NativeMeasurement, ledger: Ledger, job: CatalogJob) {
+    private async readNativeMeasurement(link: CarLink, module: string, spec: NativeMeasurement, ledger: Ledger, job: CatalogJob) {
         if (!validMeasurement(spec, module, job.id)) throw new Error('Invalid measurement definition');
         if (withdrawn(ledger, module + ':' + job.id)) throw new Error('This measurement was withdrawn');
         if (job.class !== 'read' || job.args.length || job.catalogOnly) throw new Error('Invalid measurement job');
@@ -916,14 +897,13 @@ export class LinkSession {
         if (!controller || controller.address !== (module === 'gs30' ? 0x32 : DME_ADDRESS)) throw new Error('Invalid measurement target');
         const decision = decisionFor(module, job, controller.group);
         if (decision.how !== 'run') throw new Error('Measurement is disabled');
-        const port = this.transport ?? refuse('No open transport.');
         await this.clearFor(controller.address, module);
         await this.preflight(link, job.id, decision.when === 'moving' || mayReadWhileMoving(ledger, module + ':' + job.id) ? 'none' : 'parked');
-        const reading = await link.withGate(() => {
-            if (this.link !== link || this.transport !== port || this.snap.lineLost || this.fitmentNow.get(controller.address)?.moduleId !== module) {
+        const reading = await link.withGate((line) => {
+            if (this.link !== link || this.snap.lineLost || this.fitmentNow.get(controller.address)?.moduleId !== module) {
                 throw new Error('The identified controller connection has changed.');
             }
-            return exchangeMeasurement(port, controller.address, spec, this.modeNow === 'practice');
+            return exchangeMeasurement(line, controller.address, spec, this.modeNow === 'practice');
         });
         this.append('tx', reading.request);
         this.append('rx', reading.response);
@@ -936,14 +916,13 @@ export class LinkSession {
      * reads, 2026-11-10, were parked only). A caller that holds a ledger verdict passes its `requires`.
      * Under the link's gate, so one frame is in flight; recorded like a read.
      *
-     * These frames go on the transport, under the link's gate but not through its send guard, so the
+     * These frames go under the link's gate but not through its send guard, which knows DS2 only, so the
      * module is cleared here as `readFrame` clears every DS2 frame: on a car not identified as an M3,
      * which DSC is fitted is not known, and nothing is sent.
      */
-    private async kwpRead(link: Ds2Link, address: number, moduleId: string, job: string, frame: KwpFrame, requires: SendRequirement = 'none', sampled = false) {
+    private async kwpRead(link: CarLink, address: number, moduleId: string, job: string, frame: KwpFrame, requires: SendRequirement = 'none', sampled = false) {
         await this.clearFor(address, moduleId);
         await this.preflight(link, `${moduleId} ${job}`, requires);
-        const transport = this.transport ?? refuse('No open transport.');
         // A recording's samples are not each told in the comms log, as a DS2 module's are not.
         if (!sampled) this.append('tx', `${job} ${frame.hex} (${frame.source})`);
         const record = (response: string | null, outcome: 'ok' | 'rejected' | 'failed', reason: string | null) => {
@@ -959,11 +938,11 @@ export class LinkSession {
         try {
             // One more try on silence, after a longer quiet: the answer to the first may be what
             // the line lacked (2026-11-10). A refusal or a wrong answer is an answer, not tried again.
-            const answer = await link.withGate(() => kwpExchange(transport, frame)).catch(async (e) => {
+            const answer = await link.kwp(frame).catch(async (e) => {
                 if (!(isDs2Error(e) && e.code === 'READ_TIMEOUT')) throw e;
                 this.append('warn', `${job}: no answer; once more after 500 ms of quiet`);
                 await new Promise((r) => setTimeout(r, 500));
-                return link.withGate(() => kwpExchange(transport, frame));
+                return link.kwp(frame);
             });
             if (!sampled) this.append('rx', toHex(answer.bytes));
             record(toHex(answer.bytes), 'ok', null);
@@ -1017,35 +996,28 @@ export class LinkSession {
         this.scanLink = null;
         this.update({ state: 'connecting', scanLive: false });
         try {
-            // PRACTICE deliberately does not go through createDs2Transport: it wraps the
-            // simulated port in a REAL WebSerialTransport, so the simulator drives the actual
-            // transport class rather than a mock of it.
+            // PRACTICE deliberately does not go through createCable: it wraps the simulated port in
+            // the REAL Web Serial cable, so the simulator drives that class rather than a mock of it.
             const address = this.target.address;
             // PRACTICE answers the frames EdiabasLib was run with as its simulation did (practiceEcu).
             if (nextMode === 'practice') setPracticeAnswers(await loadJobFramesOracle());
             const selected =
                 nextMode === 'practice'
-                    ? {
-                          kind: 'web-serial' as const,
-                          transport: new WebSerialTransport({
-                              // The practice car: the DME, the module asked for, and every module such a
-                              // car carries (practiceCar), so a scan finds what a car would.
-                              requestPort: async () => {
-                                  const fleet = await loadPracticeFleet();
-                                  const ident = practiceCar.idents[DME_ADDRESS];
-                                  const dme = practiceModelFor(fleet, ident)?.module ?? practiceDmeOf(ident);
-                                  const table = dme ? await loadSgbdResults(dme) : null;
-                                  const model = practiceModelFor(fleet, ident);
-                                  return new PracticePort([address, ...practiceCar.fitted], table?.practiceLearned, fleet, model && table ? practiceBatteryOf(model, table, await loadJobFramesOracle()) : null);
-                              },
-                          }),
-                      }
+                    ? // The practice car: the DME, the module asked for, and every module such a
+                      // car carries (practiceCar), so a scan finds what a car would.
+                      serialCable(async () => {
+                          const fleet = await loadPracticeFleet();
+                          const ident = practiceCar.idents[DME_ADDRESS];
+                          const dme = practiceModelFor(fleet, ident)?.module ?? practiceDmeOf(ident);
+                          const table = dme ? await loadSgbdResults(dme) : null;
+                          const model = practiceModelFor(fleet, ident);
+                          return new PracticePort([address, ...practiceCar.fitted], table?.practiceLearned, fleet, model && table ? practiceBatteryOf(model, table, await loadJobFramesOracle()) : null);
+                      })
                     : permittedOnly
-                      ? permittedTransport()
-                      : createDs2Transport();
-            // The link's own address is the DME's only because it has to be something; every
-            // operation below names the module it sends to (`session`).
-            const link = new OrderedLink(selected.transport, { address: Ds2Address.DME }, this.markersFor);
+                      ? permittedCable()
+                      : createCable();
+            // Every operation below names the module it sends to (`session`).
+            const link = new CarLink(selected.cable, { markers: this.markersFor, identity: this.identityAt });
             // Which module is where is asked again on every link, and nothing but a common IDENT
             // goes anywhere until it has been (variants): the guard is on before the port opens.
             this.identity = await (this.identityLoad ??= loadIdentity());
@@ -1056,7 +1028,6 @@ export class LinkSession {
             await link.connect();
             this.link = link;
             this.sessionAddress = address;
-            this.transport = selected.transport;
             this.transportKindNow = selected.kind;
             this.modeNow = nextMode;
             this.missedBeats = 0;
@@ -1069,7 +1040,6 @@ export class LinkSession {
             );
         } catch (e) {
             this.link = null;
-            this.transport = null;
             this.sessionAddress = null;
             this.update({ state: 'disconnected' });
             // Closing the picker is not a failure. Turning "changed their mind" into a red
@@ -1104,7 +1074,6 @@ export class LinkSession {
         this.polling = false;
         const link = this.link;
         this.link = null;
-        this.transport = null;
         this.transportKindNow = null;
         this.sessionAddress = null;
         // Back to the strict default. A field left reading 'practice' after the
@@ -1127,18 +1096,18 @@ export class LinkSession {
      * A heartbeat in flight holds the gate for one exchange (longer on a dead line): an operation —
      * above all a STOP — waits it out rather than failing on GATE_HELD.
      */
-    private async lineFree(link: Ds2Link): Promise<void> {
+    private async lineFree(link: CarLink): Promise<void> {
         for (let waited = 0; link.isBusy && waited < 3000; waited += 20) await new Promise((r) => setTimeout(r, 20));
     }
 
     /** Wraps an operation in the busy state and the shared error handling. */
-    private async run<T>(what: string, fn: (link: Ds2Link) => Promise<T>, stop = false): Promise<T | null> {
+    private async run<T>(what: string, fn: (link: CarLink) => Promise<T>, stop = false): Promise<T | null> {
         const link = this.link;
         if (!link) return null;
         // A stop goes ahead of a marker being waited for and of a read about to be asked again.
-        if (!stop) return this.runNow(what, fn, link);
+        if (!stop) return this.runNow(what, fn, link, false);
         this.stopping++;
-        return link.first(() => this.runNow(what, fn, link)).finally(() => this.stopping--);
+        return link.first(() => this.runNow(what, fn, link, true)).finally(() => this.stopping--);
     }
 
     /** Stops on their way out: the IDENT one of them needs first (`clearFor`) goes with it, not behind it. */
@@ -1147,13 +1116,14 @@ export class LinkSession {
         return { attempts: 2, urgent: this.stopping > 0 };
     }
 
-    private async runNow<T>(what: string, fn: (link: Ds2Link) => Promise<T>, link: OrderedLink): Promise<T | null> {
+    private async runNow<T>(what: string, fn: (link: CarLink) => Promise<T>, link: CarLink, stop: boolean): Promise<T | null> {
         this.unansweredRunNow = false;
         this.clearError();
         this.update({ state: 'busy' });
         this.busy = true;
         try {
-            await this.lineFree(link);
+            // A stop does not wait for the gate: the link puts it ahead of what is on the line.
+            if (!stop) await this.lineFree(link);
             const result = await fn(link);
             this.update({ state: 'connected' });
             // The line answered this operation.
@@ -1179,7 +1149,7 @@ export class LinkSession {
      * and `readFrame` (so the module must be the one at the address). Candidates are tried in turn
      * while one refuses; a silent address is not asked again. Null: no candidate carries the job.
      */
-    private async jobFaultRead(link: Ds2Link, address: number, modules: readonly string[]): Promise<{ module: string; read: JobFaultRead } | null> {
+    private async jobFaultRead(link: CarLink, address: number, modules: readonly string[]): Promise<{ module: string; read: JobFaultRead } | null> {
         let last: { module: string; read: JobFaultRead } | null = null;
         for (const m of modules) {
             const table = await loadSgbdResults(m);
@@ -1478,7 +1448,7 @@ export class LinkSession {
             return this.sendJob(link, moduleProtocol(moduleId, address, table), jobId, frame.hex, verdict.requires, undefined, readFramesOf(verdict));
         });
 
-    private async sendJob(link: Ds2Link, target: ModuleProtocol, jobId: string, hex: string, requires: SendRequirement, permit?: ActuationPermit, read?: ReadFrames): Promise<JobRunResult> {
+    private async sendJob(link: CarLink, target: ModuleProtocol, jobId: string, hex: string, requires: SendRequirement, permit?: ActuationPermit, read?: ReadFrames): Promise<JobRunResult> {
         const vin = await loadEcuCatalog(target.moduleId)
             .then((p) => jobReturnsVin(p.jobs.find((j) => j.id === jobId) ?? {}))
             .catch(() => false);
@@ -1491,7 +1461,7 @@ export class LinkSession {
         }
     }
 
-    private async sendJobAs(link: Ds2Link, target: ModuleProtocol, jobId: string, hex: string, requires: SendRequirement, permit?: ActuationPermit, read?: ReadFrames): Promise<JobRunResult> {
+    private async sendJobAs(link: CarLink, target: ModuleProtocol, jobId: string, hex: string, requires: SendRequirement, permit?: ActuationPermit, read?: ReadFrames): Promise<JobRunResult> {
         const to = link.to(target.address);
         // A job that sends nothing is answered by its own code here (runGate: `local`).
         if (!permit && read?.local) return this.answerLocally(target.moduleId, jobId);
@@ -1602,9 +1572,9 @@ export class LinkSession {
      * goes only if it is the next of the permit's frames — the ones its code and EdiabasLib send
      * (sgbd/agreedFrame) — or one already sent, asked again (a status it polls). A frame the module's
      * answer led somewhere else is not sent, and the run ends there. DS2 frames go as every frame does
-     * (`readFrame`); a KWP-on-DS2 module's (the DSC MK60) as its reads do (`kwpExchange`).
+     * (`readFrame`); a KWP-on-DS2 module's (the DSC MK60) as its reads do (`CarLink.kwp`).
      */
-    private async runByCode(link: Ds2Link, jobId: string, hex: string, permit: ActuationPermit): Promise<JobRunResult> {
+    private async runByCode(link: CarLink, jobId: string, hex: string, permit: ActuationPermit): Promise<JobRunResult> {
         const { target, to } = this.session(link);
         if (!permitCovers(permit, target.moduleId, jobId, hex, Date.now())) throw new NotSentError(jobId, 'permission', 'the permit does not cover this frame');
         const table = await loadSgbdResults(target.moduleId);
@@ -1617,7 +1587,6 @@ export class LinkSession {
             await this.preflightRun(link, jobId, permit.engine);
         }
         if (target.kwp) await this.clearFor(target.address, target.moduleId);
-        const transport = target.kwp ? (this.transport ?? refuse('No open transport.')) : null;
         const sent: string[] = [];
         let last: { payload: string; length: number } = { payload: '', length: 0 };
         let rejected = false;
@@ -1651,10 +1620,10 @@ export class LinkSession {
                         this.append('rx', `${f.payload.length} bytes (${other.module})`);
                         return answerFrame(f.address, f.controlOrStatus, f.payload);
                     }
-                    if (transport) {
+                    if (target.kwp) {
                         const f = kwpFrameOf(built.hex, `${jobId} (its own code)`);
                         if (!f) throw new Error(`${jobId}: ${built.hex} is not a KWP-on-DS2 frame`);
-                        const answer = await link.withGate(() => kwpExchange(transport, f)).catch(unanswered);
+                        const answer = await link.kwp(f, { urgent: permit.kind === 'stop' }).catch(unanswered);
                         this.append('rx', toHex(answer.bytes));
                         last = { payload: toHex(answer.data), length: answer.data.length };
                         return answer.bytes;
@@ -1712,10 +1681,10 @@ export class LinkSession {
     }
 
     /** Addresses that answered the common IDENT the link sent them itself (otherAddress `askIdent`), per link. */
-    private answered = new WeakMap<Ds2Link, Set<number>>();
+    private answered = new WeakMap<CarLink, Set<number>>();
 
     /** Send `address` the common IDENT once a link; whether it answered. Silence is asked again next time. */
-    private async answersIdent(link: Ds2Link, address: number): Promise<boolean> {
+    private async answersIdent(link: CarLink, address: number): Promise<boolean> {
         const seen = this.answered.get(link) ?? new Set<number>();
         this.answered.set(link, seen);
         if (seen.has(address)) return true;
@@ -1739,7 +1708,7 @@ export class LinkSession {
      * when that address says it is a module the list names — by its IDENT where the address has a rule,
      * as any module's frames (`clearFor`). The module that answers there, or a refusal (S5).
      */
-    private async otherFor(link: Ds2Link, moduleId: string, address: number, jobId: string): Promise<{ module: string }> {
+    private async otherFor(link: CarLink, moduleId: string, address: number, jobId: string): Promise<{ module: string }> {
         const o = otherAddressFor(moduleId, address) ?? refuse(`${jobId}: ${moduleId}'s job sends to 0x${address.toString(16)}, which is not listed for it; nothing is sent there`);
         if (this.link !== link) refuse('The identified connection has changed.');
         // Each module the list names, the one already identified there first: the first its IDENT allows.
@@ -1768,7 +1737,7 @@ export class LinkSession {
      * the gate opened (its own code and EdiabasLib build them alike, sgbd/agreedFrame), or one already
      * sent asked again, and only if it reads (runGate.frameReadsInJob). The answer is read by the job itself.
      */
-    private async readByCode(link: Ds2Link, jobId: string, hex: string, requires: SendRequirement, read?: ReadFrames): Promise<JobRunResult> {
+    private async readByCode(link: CarLink, jobId: string, hex: string, requires: SendRequirement, read?: ReadFrames): Promise<JobRunResult> {
         const { target, to } = this.session(link);
         const table = await loadSgbdResults(target.moduleId);
         const code = table?.jobs[jobId];
@@ -1781,7 +1750,6 @@ export class LinkSession {
         }
         const measured = await this.preflight(link, jobId, requires);
         if (target.kwp) await this.clearFor(target.address, target.moduleId);
-        const transport = target.kwp ? (this.transport ?? refuse('No open transport.')) : null;
         const sent: string[] = [];
         let last: { answer: Uint8Array | null; payload: string; length: number } = { answer: null, payload: '', length: 0 };
         const run = await runSgbdJobLive(
@@ -1808,10 +1776,10 @@ export class LinkSession {
                         this.append('rx', `${f.payload.length} bytes (${other.module})`);
                         return answerFrame(f.address, f.controlOrStatus, f.payload);
                     }
-                    if (transport) {
+                    if (target.kwp) {
                         const f = kwpFrameOf(built.hex, `${jobId} (its own code)`);
                         if (!f) throw new Error(`${jobId}: ${built.hex} is not a KWP-on-DS2 frame`);
-                        const answer = await link.withGate(() => kwpExchange(transport, f));
+                        const answer = await link.kwp(f);
                         this.append('rx', toHex(answer.bytes));
                         last = { answer: answer.bytes, payload: toHex(answer.data), length: answer.data.length };
                         return answer.bytes;
@@ -1939,7 +1907,7 @@ export class LinkSession {
     ): void => {
         const link = this.link;
         if (!link || this.polling) return;
-        let to: Ds2Target;
+        let to: CarTarget;
         const mss54 = this.target.decoder === 'mss54' && (!this.fitmentNow.has(DME_ADDRESS) || isM3(this.fitmentNow));
         try {
             const s = this.session(link);
@@ -1976,8 +1944,7 @@ export class LinkSession {
         //
         // Null on Web Serial: no equivalent knob exists there, so a run gets whatever the
         // driver does. That is worth knowing when comparing sample rates across backends.
-        const latency = this.transport ? latencyTimerOf(this.transport) : null;
-        void latency?.('log');
+        void link.setLatency('log');
 
         /** One live block, the heartbeat's hold on the gate waited out; null when every try lost it. */
         const readBlock = async (selection: number): Promise<Ds2Frame | null> => {
@@ -2115,7 +2082,7 @@ export class LinkSession {
                             }
                             if (read.kwp) {
                                 // A KWP-on-DS2 module (the DSC MK60): its frame, as its own code and
-                                // EdiabasLib build it, goes on the transport as every read of it does
+                                // EdiabasLib build it, goes as every read of it does
                                 // (kwpRead: the module cleared first, one frame in flight), and its own
                                 // code reads the whole answer.
                                 const f = kwpFrameOf(toHex(bytes), `${read.job.id} (DATALOG)`);
@@ -2206,7 +2173,7 @@ export class LinkSession {
                 // second more than it needs to for the rest of the session, and stopLog is
                 // not that place — it only asks the loop to stop, and the loop is still
                 // finishing a sample when it returns.
-                void latency?.('idle');
+                void link.setLatency('idle');
                 if (!this.finished) {
                     this.finished = true;
                     onEnd(failure);
@@ -2380,8 +2347,7 @@ export class LinkSession {
         this.finished = false;
         this.update({ state: 'logging' });
         this.append('info', `PROBE plan v${plan.v}: ${plan.steps.length} step(s).`);
-        const latency = this.transport ? latencyTimerOf(this.transport) : null;
-        void latency?.('log');
+        void link.setLatency('log');
         try {
             await this.lineFree(link);
             // The executor sends on `link.to` directly; the link's guard holds back anything to an
@@ -2463,7 +2429,7 @@ export class LinkSession {
             this.polling = false;
             this.finished = true;
             this.update({ state: 'connected' });
-            void latency?.('idle');
+            void link.setLatency('idle');
         }
     };
 
@@ -2491,7 +2457,7 @@ export class LinkSession {
         });
 
     /** DME block 3 (the MSS54's battery and engine speed), decoded. */
-    private async readEngineBlock(link: Ds2Link): Promise<LiveValues> {
+    private async readEngineBlock(link: CarLink): Promise<LiveValues> {
         const block = blockBySelection(ENGINE_BLOCK);
         if (!block) throw new Error(`DME block ${ENGINE_BLOCK} is not defined`);
         const req = liveBlockRequest(ENGINE_BLOCK);
@@ -2574,7 +2540,7 @@ export class LinkSession {
     };
 
     /** The heartbeat's frame to the module in session, where it takes one (`heartbeat`). */
-    private beatModule(link: Ds2Link): void {
+    private beatModule(link: CarLink): void {
         const at = this.sessionAddress;
         const target = this.target;
         if (at === null || target.address !== at) return;
@@ -2647,7 +2613,7 @@ export class LinkSession {
      * not in the comms log, not in the read records (it is the heartbeat's, every few seconds). Which DME
      * answers decides how, as in `measureMotion`: the common IDENT first, when this connection has not asked.
      */
-    private async quietMotion(link: Ds2Link): Promise<void> {
+    private async quietMotion(link: CarLink): Promise<void> {
         if (!this.fitmentNow.has(DME_ADDRESS) && this.identity.identOk.has(DME_ADDRESS)) await this.identify(link, DME_ADDRESS).catch(() => null);
         if (!this.fitmentNow.has(DME_ADDRESS) || this.link !== link) return;
         if (!isM3(this.fitmentNow)) {
@@ -2673,22 +2639,22 @@ export class LinkSession {
     };
 
     /**
-     * The stops of whatever is on, written straight to the open transport, as the page goes away
+     * The stops of whatever is on, written straight to the open cable, as the page goes away
      * (pagehide): no gate, no measurement, no answer awaited — there is no later in which to await one.
      * Only frames the caller already holds as the release of an output it started (lib/arming), and
      * only to the module in session: a stop is never held back (the owner's rule: always stoppable).
-     * Returns how many were handed to the transport.
+     * Returns how many were handed to the cable.
      */
     readonly lastGasp = (stopHexes: readonly string[]): number => {
-        const transport = this.transport;
+        const link = this.link;
         const at = this.sessionAddress;
-        if (!transport || at === null) return 0;
+        if (!link || at === null) return 0;
         let n = 0;
         for (const hex of stopHexes) {
             const bytes = telegramBytes(hex);
             if (!bytes || bytes[0] !== at) continue;
             this.append('tx', `Stop at page leave: ${hex}`);
-            void transport.write(bytes).catch(() => {});
+            link.sendAtPageLeave(bytes);
             n++;
         }
         return n;

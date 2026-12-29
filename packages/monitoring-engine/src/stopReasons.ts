@@ -64,7 +64,7 @@ export const STOP_REASONS: Readonly<Record<StopId, StopReason>> = {
         en: 'The IDENT at that address (or the owner’s words) says another module is fitted there',
         nextJa: '付いている方のモジュールを画面に出す（monitoring_module）。IDENT で分からないアドレスは、オーナーに訊いて monitoring_variant で残す。',
         nextEn: 'Put the module that is fitted on the screen (monitoring_module). Where the IDENT cannot tell, ask the owner and record it with monitoring_variant.',
-        where: 'variants.ts, Ds2Link.setSendGuard, src/lib/variantChoice.ts',
+        where: 'variants.ts, CarLink.setSendGuard, src/lib/variantChoice.ts',
     },
     S6: {
         id: 'S6',

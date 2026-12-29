@@ -11,6 +11,11 @@
 /workers/                         @mushitaro
 /functions/_middleware.ts         @mushitaro
 /packages/ds2-core/               @mushitaro
+/packages/monitoring-engine/src/mate/ @mushitaro
+/packages/monitoring-engine/mate.vendor.json @mushitaro
+/packages/monitoring-engine/src/link/cable.ts @mushitaro
+/packages/monitoring-engine/src/link/ds2Peer.ts @mushitaro
+/packages/monitoring-engine/src/link/carLink.ts @mushitaro
 /public/kill-list.json            @mushitaro
 /packages/monitoring-engine/src/runGate.ts @mushitaro
 /packages/monitoring-engine/src/policy.ts @mushitaro

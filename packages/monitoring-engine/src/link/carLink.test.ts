@@ -1,6 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Ds2Error, Ds2Link, buildDs2Frame, isDs2Error, parseDs2Frame, toHex, type Ds2ByteTransport } from '@tsunagi/ds2-core';
-import { BARE_MARKER, OrderedLink, type Marker } from './orderedLink.ts';
+import { CableError, type CablePort } from '../mate/index.ts';
+import { CarLink, type CarTarget } from './carLink.ts';
+import { BARE_MARKER, IDENT_MARKER, type Marker } from './ds2Peer.ts';
 
 /**
  * SIMULATED: a K-line and a DME on a clock that does not wait. The byte time is 9600 8E1's and the
@@ -12,7 +14,11 @@ const THINKING_MS = 53;
 const DME = 0x12;
 const LENGTHS: Record<number, number> = { 3: 90, 19: 60 };
 
-class Line implements Ds2ByteTransport {
+/** One line, with the face `Ds2Link` talks to and the one Mate talks to. */
+class Line implements Ds2ByteTransport, CablePort {
+    readonly kind = 'test';
+    readonly keepsLineOnBaudChange = true;
+    readonly fault = null;
     buffer: number[] = [];
     readonly sent: { at: number; hex: string }[] = [];
     private heard = 0;
@@ -27,6 +33,34 @@ class Line implements Ds2ByteTransport {
     }
     async open() {}
     async close() {}
+    async connect() {}
+    async disconnect() {}
+    async resume() {}
+    async changeBaudRate() {}
+    observe() {}
+    send(frame: Uint8Array) {
+        return this.write(frame);
+    }
+    private ended = false;
+    endWait() {
+        this.ended = true;
+    }
+    async take(count: number, timeoutMs: number) {
+        this.ended = false;
+        try {
+            return await this.readExact(count, timeoutMs);
+        } catch {
+            throw new CableError('timeout', `Timed out waiting for ${count} byte(s) (received ${this.buffer.length})`);
+        }
+    }
+    discard() {
+        const dropped = Uint8Array.from(this.buffer);
+        this.buffer = [];
+        return dropped;
+    }
+    get queued() {
+        return this.buffer.length;
+    }
     async write(frame: Uint8Array) {
         const f = frame.slice();
         this.sent.push({ at: Date.now(), hex: toHex(f) });
@@ -52,7 +86,7 @@ class Line implements Ds2ByteTransport {
     async readExact(count: number, timeoutMs: number) {
         const end = Date.now() + timeoutMs;
         while (this.buffer.length < count) {
-            if (Date.now() >= end) throw new Ds2Error('READ_TIMEOUT', 'no answer', { kind: 'timeout' });
+            if (Date.now() >= end || this.ended) throw new Ds2Error('READ_TIMEOUT', 'no answer', { kind: 'timeout' });
             await new Promise((r) => setTimeout(r, 1));
         }
         return Uint8Array.from(this.buffer.splice(0, count));
@@ -83,14 +117,18 @@ function answerTo(f: Uint8Array): Uint8Array {
 
 const block = (i: number) => ({ control: 0x0b, payload: Uint8Array.of(i % 2 ? 19 : 3) });
 const ram = (i: number) => ({ control: 0x06, payload: Uint8Array.of(1, 0, 0x20, i * 2, 2) });
-const identAnswer = toHex(buildDs2Frame(DME, 0xa0, answerTo(buildDs2Frame(DME, 0x00, new Uint8Array(0)))));
-const ident: Marker = {
-    kind: 'ident',
-    control: 0x00,
-    payload: new Uint8Array(0),
-    answers: (f) => toHex(Uint8Array.from([f.address, f.length, f.controlOrStatus, ...f.payload, f.checksum])) === identAnswer,
-};
-const ordered = (line: Line, markers: Marker[] = [BARE_MARKER, ident]) => new OrderedLink(line, { address: DME }, () => markers);
+const IDENTITY = Uint8Array.of(0xa0, ...answerTo(buildDs2Frame(DME, 0x00, new Uint8Array(0))));
+async function carLink(line: Line, markers: Marker[] = [BARE_MARKER, IDENT_MARKER], identity = IDENTITY): Promise<Link> {
+    const link = new CarLink(line, { markers: () => markers, identity: () => identity });
+    await link.connect();
+    return Object.assign(link, asked(link.to(DME)));
+}
+const ds2Link = async (line: Line): Promise<Asked> => new Ds2Link(line, { address: DME }).to(DME);
+
+/** What both links have. */
+type Asked = Pick<CarTarget, 'exchange' | 'exchangeWithRetry'>;
+type Link = CarLink & Asked;
+const asked = ({ exchange, exchangeWithRetry }: CarTarget): Asked => ({ exchange, exchangeWithRetry });
 
 beforeEach(() => void vi.useFakeTimers({ now: 1_000_000 }));
 afterEach(() => void vi.useRealTimers());
@@ -103,7 +141,8 @@ async function finish<T>(work: Promise<T>): Promise<T> {
 }
 
 /** Reads thirty times, one answer late, and counts the values that are another request's. */
-async function wrongReads(link: Ds2Link, read: (i: number) => { control: number; payload: Uint8Array }): Promise<number> {
+async function wrongReads(made: Promise<Asked>, read: (i: number) => { control: number; payload: Uint8Array }): Promise<number> {
+    const link = await made;
     let wrong = 0;
     for (let i = 0; i < 30; i++) {
         const { control, payload } = read(i);
@@ -123,8 +162,8 @@ describe.each([['answers in order', true], ['does not hear a request while busy'
         let today = 0;
         for (let late = 250; late <= 8000; late += 250) {
             const at = (n: number) => (n === 5 ? late : 0);
-            today += await finish(wrongReads(new Ds2Link(new Line(inOrder, at), { address: DME }), read));
-            expect(await finish(wrongReads(ordered(new Line(inOrder, at)), read)), `${late} ms late`).toBe(0);
+            today += await finish(wrongReads(ds2Link(new Line(inOrder, at)), read));
+            expect(await finish(wrongReads(carLink(new Line(inOrder, at)), read)), `${late} ms late`).toBe(0);
         }
         // The same line does it to the link without the marker, so the test can fail.
         expect(today).toBeGreaterThan(0);
@@ -132,39 +171,39 @@ describe.each([['answers in order', true], ['does not hear a request while busy'
 
     it('does not take a late acknowledgement for the answer to the next command', async () => {
         const line = new Line(inOrder, (n) => (n === 0 ? 2500 : 0));
-        const link = ordered(line);
+        const link = await carLink(line);
         await finish(link.exchangeWithRetry(0x0c, Uint8Array.of(1), { attempts: 1 }).catch(() => null));
         await finish(link.exchangeWithRetry(0x0c, Uint8Array.of(2), { attempts: 1 }));
         // Another empty answer proves nothing here, so the module's identity is the marker.
-        const markers = line.sent.slice(1, -1).map((x) => x.hex);
-        expect(markers.length).toBeGreaterThan(0);
-        expect(new Set(markers)).toEqual(new Set([toHex(buildDs2Frame(DME, 0x00, new Uint8Array(0)))]));
+        // The identity is asked for first; it did not hear that, so the line's quiet decides.
+        expect(line.sent[1].hex).toBe(toHex(buildDs2Frame(DME, 0x00, new Uint8Array(0))));
+        expect(line.sent.filter((x) => x.hex === toHex(buildDs2Frame(DME, 0x0c, Uint8Array.of(2))))).toHaveLength(1);
     });
 });
 
 describe('the marker', () => {
     it('is not sent when every answer comes: the frames and their times are those of Ds2Link', async () => {
-        const run = async (make: (line: Line) => Ds2Link) => {
+        const run = async (make: (line: Line) => Promise<Asked>) => {
             vi.setSystemTime(1_000_000);
             const line = new Line(true, () => 0);
-            const link = make(line);
-            await finish(wrongReads(link, block));
-            await finish(wrongReads(link, ram));
-            await finish(link.to(DME).exchange(0x9e));
+            const link = await make(line);
+            await finish(wrongReads(Promise.resolve(link), block));
+            await finish(wrongReads(Promise.resolve(link), ram));
+            await finish(link.exchange(0x9e));
             return line.sent;
         };
-        expect(await run(ordered)).toEqual(await run((line) => new Ds2Link(line, { address: DME })));
+        expect(await run(carLink)).toEqual(await run(ds2Link));
     });
 
     it('is not needed for an address that has none, which is asked again as before', async () => {
         const line = new Line(true, (n) => (n === 0 ? Infinity : 0));
-        await finish(ordered(line, []).exchangeWithRetry(0x0b, Uint8Array.of(3)));
+        await finish((await carLink(line, [])).exchangeWithRetry(0x0b, Uint8Array.of(3)));
         expect(line.sent.map((x) => x.hex)).toEqual(['12 05 0b 03 1f', '12 05 0b 03 1f']);
     });
 
     it('is not used where the send guard keeps it back', async () => {
         const line = new Line(true, (n) => (n === 0 ? Infinity : 0));
-        const link = ordered(line, [BARE_MARKER]);
+        const link = await carLink(line, [BARE_MARKER]);
         link.setSendGuard((f) => (f[2] === 0x9e ? 'not this' : null));
         await finish(link.exchangeWithRetry(0x0b, Uint8Array.of(3)));
         expect(line.sent.map((x) => x.hex)).toEqual(['12 05 0b 03 1f', '12 05 0b 03 1f']);
@@ -172,7 +211,7 @@ describe('the marker', () => {
 
     it('does not lock out a module whose answer to it is not the one known', async () => {
         const line = new Line(true, (n) => (n === 0 ? Infinity : 0));
-        const link = ordered(line, [{ ...ident, answers: () => false }]);
+        const link = await carLink(line, [IDENT_MARKER], Uint8Array.of(0xa0, 1));
         const f = await finish(link.exchangeWithRetry(0x0b, Uint8Array.of(3), { attempts: 2 }));
         expect(f.payload).toHaveLength(90);
     });
@@ -184,7 +223,7 @@ describe('a stop', () => {
 
     it('goes at once although an answer is owed, and counts only the answer behind the marker', async () => {
         const line = new Line(true, (n) => (n === 0 ? 2300 : 0));
-        const link = ordered(line);
+        const link = await carLink(line);
         await finish(link.exchangeWithRetry(0x0c, Uint8Array.of(1), { attempts: 1 }).catch(() => null));
         const pressed = Date.now();
         await finish(link.first(() => link.exchangeWithRetry(0x0d, STOP, { urgent: true })));
@@ -196,17 +235,14 @@ describe('a stop', () => {
 
     it('does not wait for a marker being waited for', async () => {
         const line = new Line(true, (n) => (n < 3 ? Infinity : 0));
-        const link = ordered(line);
-        const read = link.exchangeWithRetry(0x0b, Uint8Array.of(3), { attempts: 3 }).catch((x: unknown) => x);
-        // The first try has failed, and the marker has gone out and is not answered.
-        await vi.advanceTimersByTimeAsync(2600);
+        const link = await carLink(line);
+        await finish(link.exchangeWithRetry(0x0b, Uint8Array.of(3), { attempts: 1 }).catch(() => {}));
+        const read = link.exchangeWithRetry(0x0b, Uint8Array.of(19), { attempts: 3 }).catch((x: unknown) => x);
+        // One read has failed, and the marker before the next has gone out and is not answered.
+        await vi.advanceTimersByTimeAsync(300);
         expect(line.sent).toHaveLength(2);
         const pressed = Date.now();
-        const stopping = link.first(async () => {
-            while (link.isBusy) await new Promise((r) => setTimeout(r, 20));
-            return link.exchangeWithRetry(0x0d, STOP, { urgent: true });
-        });
-        await finish(stopping);
+        await finish(link.first(() => link.exchangeWithRetry(0x0d, STOP, { urgent: true })));
         const e = await finish(read);
         expect(isDs2Error(e) && e.code).toBe('GATE_HELD');
         const stop = line.sent.find((x) => x.hex === stopHex)!;

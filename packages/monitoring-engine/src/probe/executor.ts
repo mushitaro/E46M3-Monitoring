@@ -26,7 +26,8 @@
  *     same cycle, and waits otherwise. Nothing here tells anyone to drive.
  */
 
-import { Ds2Address, buildDs2Frame, buildReadMemoryPayload, isDs2Error, toHex, type Ds2Frame, type Ds2Link } from '@tsunagi/ds2-core';
+import { Ds2Address, buildDs2Frame, buildReadMemoryPayload, isDs2Error, toHex, type Ds2Frame } from '@tsunagi/ds2-core';
+import type { CarLink } from '../link/carLink.ts';
 import {
     MSS54_ADAPTATION_BLOCKS,
     adaptationBlockMinLength,
@@ -108,7 +109,7 @@ export interface ProbeDeps {
     measurementExchange?(module: string, spec: NativeMeasurement, job: CatalogJob): Promise<{ value: number | null; request: string; response: string }>;
     /** Whether the connected engine supports MSS54 blocks. LinkSession supplies the identified fitment. */
     mss54?: boolean;
-    link: Ds2Link;
+    link: Pick<CarLink, 'to' | 'assertPositive'>;
     module(moduleId: string): ProbeModule | null;
     /** Read each time: a kill list that arrives mid-run applies to the next frame. */
     ledger(): Ledger;

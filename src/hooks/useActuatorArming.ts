@@ -92,7 +92,10 @@ export interface Arming {
     stopAll: (how?: StopHow) => Promise<Stopped[]>;
     /** The last stop, as the screen's notice line and the assistant say it (null while something started since is on, or its stop is on its way). */
     last: Stopped | null;
-    /** The stops sent with no answer (the line was gone): sent again once the line is back. */
+    /**
+     * The stops sent with no answer (the line was gone): sent again once the line is back. One that waited
+     * after a reconnect for a module that said nothing goes then too, by who answers.
+     */
     resendUnconfirmed: () => Promise<Stopped[]>;
     /**
      * The link was opened again: each stop still unanswered goes once more, if the module is the one it was
@@ -114,6 +117,8 @@ export function useActuatorArming(link: ArmingLink): Arming {
     const unconfirmed = useRef<ArmedJob[]>([]);
     // Who each of those was for, until it has gone once after a reconnect.
     const forConnect = useRef(new Map<ArmedJob, StopIdentity>());
+    // Of those, the ones whose module said nothing when the link was opened: asked again when it speaks.
+    const silent = useRef(new Set<ArmedJob>());
     // The link's calls, read when a stop goes rather than when a callback was made.
     const linkRef = useRef(link);
     useEffect(() => {
@@ -166,20 +171,31 @@ export function useActuatorArming(link: ArmingLink): Arming {
         return settle(entry, how, answer !== null && answer !== undefined);
     }, [settle]);
 
-    const resendAfterConnect = useCallback(async () => {
+    const sendByIdentity = useCallback(async (entries: readonly ArmedJob[]) => {
         const out: Stopped[] = [];
-        // The line of an earlier connection is over: what waited for it goes here, by who answers, or not at all.
-        unconfirmed.current = [];
-        for (const [entry, was] of [...forConnect.current]) {
-            if (!entry.stopPermit || !linkRef.current.stopAgain) continue;
+        for (const entry of entries) {
+            silent.current.delete(entry);
+            const was = forConnect.current.get(entry);
+            if (!was || !entry.stopPermit || !linkRef.current.stopAgain) continue;
             const answer = await linkRef.current.stopAgain(entry.stopJobId, entry.stopHex, entry.stopPermit, was).catch(() => null);
             // Not that module (another one on the screen, another car): nothing went, and it still waits for its own.
             if (answer === 'not-same') continue;
+            // Nobody there yet (the key is off): nothing went, and it goes when the module speaks on this link.
+            if (answer === 'no-answer') {
+                silent.current.add(entry);
+                continue;
+            }
             out.push(settle(entry, 'lineBack', answer !== null && answer !== undefined));
             forConnect.current.delete(entry);
         }
         return out;
     }, [settle]);
+
+    const resendAfterConnect = useCallback(() => {
+        // The line of an earlier connection is over: what waited for it goes here, by who answers, or not at all.
+        unconfirmed.current = [];
+        return sendByIdentity([...forConnect.current.keys()]);
+    }, [sendByIdentity]);
 
     const stopOne = useCallback(
         async (entry: ArmedJob, how: StopHow): Promise<Stopped> => {
@@ -219,9 +235,11 @@ export function useActuatorArming(link: ArmingLink): Arming {
 
     const resendUnconfirmed = useCallback(async () => {
         const out: Stopped[] = [];
+        const waiting = [...silent.current];
         for (const entry of [...unconfirmed.current]) out.push(await sendStop(entry, 'lineBack'));
+        out.push(...(await sendByIdentity(waiting)));
         return out;
-    }, [sendStop]);
+    }, [sendStop, sendByIdentity]);
 
     const leave = useCallback(() => {
         const on = pendingStops(armedRef.current);

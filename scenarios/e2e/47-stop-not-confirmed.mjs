@@ -87,6 +87,19 @@ const scenario = {
         connectPractice[0],
         { ui: 'module', value: 'smg2', means: 'SMG II を選ぶ' },
         connectPractice[1],
+        // Nothing on, and SMG II has not said who it is: the first thing it hears after the line is back has to be its IDENT.
+        check('まだ名乗っていない SMG II の線が切れて戻ると、画面の「接続が切れました」が消える', async (page) => {
+            await setCar(page, { lineDown: true });
+            for (let i = 0; i < 5 && !(await tool(page, 'monitoring_status')).lineLost; i++) {
+                await tool(page, 'monitoring_read', { module: 'smg2', job: 'IDENT' });
+                await page.waitForTimeout(1500);
+            }
+            const said = await until(page, async () => (/接続が切れました/.test(await screenText(page)) ? true : '切れたと言わない'));
+            await setCar(page, { lineDown: false });
+            if (said !== true) return said;
+            const back = await until(page, async () => ((await tool(page, 'monitoring_status')).lineLost ? '線が戻ったことに気づかない' : true));
+            return back === true && /接続が切れました/.test(await screenText(page)) ? '切れたと言ったまま' : back;
+        }),
         check('ACTUATOR のタブを押す', async (page) => {
             await page.locator('[role=tab]:visible:has-text("ACTUATOR")').first().click();
             return until(page, async () => ((await page.locator(PUMP_ROW).count()) > 0 ? true : '油圧ポンプの行が無い'));
@@ -139,9 +152,9 @@ const scenario = {
         { shot: 's03-connected-again' },
 
         // ---- 別の変速機につながった時
-        pumpOn('別の車'),
-        pulled('別の車'),
-        check('別の車：DISCONNECT のあと、身元の違う SMG II につなぐと、止める電文を送らず、確かめられていないままにする', async (page) => {
+        pumpOn('IDENT の違う相手'),
+        pulled('IDENT の違う相手'),
+        check('IDENT の違う相手：DISCONNECT のあと、身元の違う SMG II につなぐと、止める電文を送らず、確かめられていないままにする', async (page) => {
             await press(page, 'DISCONNECT');
             const d = await until(page, async () => ((await tool(page, 'monitoring_status')).link === 'disconnected' ? true : '切断されない'));
             if (d !== true) return d;
@@ -158,7 +171,7 @@ const scenario = {
             await setCar(page, { idents });
             return r;
         }),
-        check('別の車：元の車につなぎ直すと、そこで一度送って止める', async (page) => {
+        check('IDENT の違う相手：元の車につなぎ直すと、そこで一度送って止める', async (page) => {
             const from = await pageNow(page);
             await press(page, 'DISCONNECT');
             await page.waitForTimeout(1000);
@@ -166,6 +179,33 @@ const scenario = {
             const said = await until(page, async () => (/接続が戻りました。油圧ポンプを止めました/.test(await screenText(page)) ? true : '止めたと言わない'));
             const off = await stopsSince(page, from);
             return said === true && off !== 1 ? `止める電文 ${off} 通` : said;
+        }),
+
+        // ---- キーがまだ切れていて、つないでも答えない時
+        pumpOn('まだ答えない'),
+        pulled('まだ答えない'),
+        check('まだ答えない：DISCONNECT のあと、答えない車に CONNECT すると、止める電文を送らず、止めたと言わない', async (page, st) => {
+            await press(page, 'DISCONNECT');
+            const d = await until(page, async () => ((await tool(page, 'monitoring_status')).link === 'disconnected' ? true : '切断されない'));
+            if (d !== true) return d;
+            st.silent = await pageNow(page);
+            await press(page, 'CONNECT');
+            const c = await connected(page);
+            if (c !== true) return c;
+            const lost = await until(page, async () => (/接続が切れました/.test(await screenText(page)) ? true : '答えが無いと言わない'));
+            if (lost !== true) return lost;
+            await page.waitForTimeout(3000);
+            const off = await stopsSince(page, st.silent);
+            return off === 0 ? notClaimed(page) : `止める電文 ${off} 通`;
+        }),
+        check('まだ答えない：同じ接続のまま答えるようになると、一度だけ送り、答えを見てから「止めました」と言う', async (page, st) => {
+            await setCar(page, { lineDown: false });
+            const said = await until(page, async () => (/接続が戻りました。油圧ポンプを止めました/.test(await screenText(page)) ? true : '止めたと言わない'));
+            if (said !== true) return said;
+            await page.waitForTimeout(3000);
+            const off = await stopsSince(page, st.silent);
+            if (off !== 1) return `止める電文 ${off} 通`;
+            return /接続が切れました/.test(await screenText(page)) ? '切れたと言ったまま' : true;
         }),
 
         // ---- 抜けたあと STOP。その前に一度ふつうに止め、前の「止めた」が今の停止の顔で残らないことも見る

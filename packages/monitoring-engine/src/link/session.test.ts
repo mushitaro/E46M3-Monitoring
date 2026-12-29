@@ -305,7 +305,7 @@ describe.skipIf(!HAVE_SHIPPED_DATA)('a LinkSession on the practice car', () => {
             expect(r).not.toBe('not-same');
             expect(stops()).toBe(1);
         });
-        it('does not go to another car, whose SMG II identifies itself otherwise', async () => {
+        it('does not go to an SMG II that identifies itself otherwise', async () => {
             const { s, id } = await was();
             practiceCar.idents = { ...practiceCar.idents, 0x32: { hw: '2F', diag: '01' } };
             await s.connect('practice');
@@ -321,6 +321,22 @@ describe.skipIf(!HAVE_SHIPPED_DATA)('a LinkSession on the practice car', () => {
             expect(await s.stopAgain('STEUERN_STELLGLIED', STOP, { ...permit, kind: 'run' }, id)).toBe('not-same');
             expect(practiceCar.wire.length).toBe(before);
         });
+        it('waits for a module that says nothing yet, and goes when it speaks on the same link', async () => {
+            const { s, id } = await was();
+            practiceCar.lineDown = true;
+            await s.connect('practice');
+            expect(await s.stopAgain('STEUERN_STELLGLIED', STOP, permit, id)).toBe('no-answer');
+            expect(s.getSnapshot()).toMatchObject({ lineLost: true, lineReturns: 0 });
+            practiceCar.lineDown = false;
+            for (let t = 0; t < 4000 && s.getSnapshot().lineLost; t += 100) {
+                s.heartbeat();
+                await new Promise((r) => setTimeout(r, 100));
+            }
+            expect(s.getSnapshot()).toMatchObject({ lineLost: false, lineReturns: 1 });
+            expect(stops()).toBe(0);
+            expect(await s.stopAgain('STEUERN_STELLGLIED', STOP, permit, id)).toMatchObject({});
+            expect(stops()).toBe(1);
+        }, 30000);
         it('knows a module at an address no rule tells apart by its IDENT on the heartbeat', async () => {
             const s = sessionFor('ihka46');
             await s.connect('practice');
@@ -334,24 +350,6 @@ describe.skipIf(!HAVE_SHIPPED_DATA)('a LinkSession on the practice car', () => {
             expect(s.identityNow('ihka46')).not.toBeNull();
         });
     });
-
-    it('hears the line come back although SMG II had not identified itself before it was lost', async () => {
-        const s = sessionFor('smg2');
-        await s.connect('practice');
-        practiceCar.lineDown = true;
-        await s.readIdent();
-        await s.readIdent();
-        expect(s.getSnapshot().lineLost).toBe(true);
-        practiceCar.lineDown = false;
-        for (let t = 0; t < 4000 && s.getSnapshot().lineLost; t += 100) {
-            s.heartbeat();
-            await new Promise((r) => setTimeout(r, 100));
-        }
-        expect(s.getSnapshot()).toMatchObject({ lineLost: false, lineReturns: 1 });
-        await s.disconnect();
-        await s.connect('practice');
-        expect(s.getSnapshot().lineReturns).toBe(1);
-    }, 30000);
 
     it('reads the speed on the heartbeat while a parked-only screen is open, quietly', async () => {
         const s = sessionFor('mss54');

@@ -1180,8 +1180,9 @@ export class LinkSession {
             await this.lineFree(link);
             const result = await fn(link);
             this.update({ state: 'connected' });
-            // The line answered this operation.
-            this.lineAnswered();
+            // The line answered this operation, or its IDENT went unanswered (`stopAgain`).
+            if (result === 'no-answer') this.lineSilent(link);
+            else this.lineAnswered();
             return result;
         } catch (e) {
             this.update({ state: 'connected' });
@@ -1486,23 +1487,35 @@ export class LinkSession {
     /**
      * The stop nobody answered, after a reconnect (owner, 2026-12-29): sent only when the module in
      * session is the one it was for and answers its IDENT exactly as it did while the part was on. Another
-     * module, another car or PRACTICE in place of the car is `not-same`, and nothing but the IDENT goes.
+     * module, one with another IDENT, or PRACTICE in place of the car is `not-same`, and nothing but the IDENT goes.
+     * The IDENT names a part and its version, not a car: the same part in another car answers the same.
+     * One that says nothing (the key is off) is `no-answer`: the line is lost until it speaks, and is asked then.
      */
-    readonly stopAgain = async (jobId: string, hex: string, permit: ActuationPermit, was: StopIdentity): Promise<JobRunResult | 'not-same' | null> => {
+    readonly stopAgain = async (jobId: string, hex: string, permit: ActuationPermit, was: StopIdentity): Promise<JobRunResult | 'not-same' | 'no-answer' | null> => {
         const target = this.target;
         if (permit.kind !== 'stop' || this.modeNow !== was.mode || this.sessionAddress !== was.address || target.moduleId !== was.moduleId) return 'not-same';
-        return this.run<JobRunResult | 'not-same'>(`Run ${jobId}`, async (link) => {
+        return this.run<JobRunResult | 'not-same' | 'no-answer'>(`Run ${jobId}`, async (link) => {
             const to = this.session(link).to;
+            const b = was.request === null ? null : (telegramBytes(was.request) ?? refuse(`${jobId}: the IDENT kept for ${was.moduleId} is not a frame`));
             let answer: string | null;
-            if (was.request === null) answer = (await this.identify(link, was.address)).answer;
-            else {
-                const b = telegramBytes(was.request) ?? refuse(`${jobId}: the IDENT kept for ${was.moduleId} is not a frame`);
-                answer = toHex((await this.readFrame(to, was.moduleId, 'IDENT', b[2], b.slice(3, b.length - 1), this.identAsk())).payload);
+            try {
+                answer = b
+                    ? toHex((await this.readFrame(to, was.moduleId, 'IDENT', b[2], b.slice(3, b.length - 1), this.identAsk())).payload)
+                    : (await this.identify(link, was.address)).answer;
+            } catch (e) {
+                answer = isDs2Error(e) && e.code === 'NEGATIVE_RESPONSE' ? '' : null;
+            }
+            if (answer === null) {
+                this.append('warn', `${jobId}: ${hex2(was.address)} does not answer its IDENT; its stop waits until it does.`);
+                return 'no-answer';
             }
             if (answer !== was.answer) {
                 this.append('warn', `${jobId}: the module at ${hex2(was.address)} does not answer its IDENT as it did when the part was on; its stop is not sent.`);
                 return 'not-same';
             }
+            // Asked while it was silent, its answers may still come, and a stop sent over them goes twice (`OrderedLink`).
+            // This one goes once: its IDENT is asked again first, which hears them out.
+            if (this.link === link && this.link.owes(was.address)) await to.exchangeWithRetry(0x00, new Uint8Array(0), this.identAsk()).catch(() => undefined);
             return this.sendJob(link, target, jobId, hex, 'none', permit);
         }, true);
     };
@@ -2697,6 +2710,13 @@ export class LinkSession {
         this.lastErrorNow = LINE_LOST_MESSAGE;
         this.lastNotSentNow = null;
         this.update({ lineLost: true, error: LINE_LOST_MESSAGE, errorKind: null, notSent: null });
+    }
+
+    /** An IDENT asked twice went unanswered: the line is lost now, so the module is beaten until it speaks and its return is counted. */
+    private lineSilent(link: Ds2Link): void {
+        if (this.link !== link) return;
+        this.missedBeats = Math.max(this.missedBeats, LINE_LOST_BEATS - 1);
+        this.lineMissed();
     }
 
     /** The module answered: the line is up (and back, if it was lost). */

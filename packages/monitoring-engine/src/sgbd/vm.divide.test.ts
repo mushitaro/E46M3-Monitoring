@@ -10,7 +10,7 @@ import { traceSgbdJob } from './vm.ts';
  * Jobs that divide and use the remainder, against EdiabasLib's run of the same code on the same
  * answers: the dates of the programming record (AIF), EWS's check character, and the logins.
  *
- * Before 0.10.3 the interpreter left the divisor where the remainder belongs, and nothing noticed: the
+ * Before 0.10.10 the interpreter left the divisor where the remainder belongs, and nothing noticed: the
  * recorded frames compare what a job SENDS, on answers of nothing but zeros.
  */
 interface Case { module: string; job: string; exchanges: [string, string][]; results: [string, string][] }

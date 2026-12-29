@@ -21,6 +21,15 @@ class Line implements Ds2ByteTransport, CablePort {
     readonly fault = null;
     buffer: number[] = [];
     readonly sent: { at: number; hex: string }[] = [];
+    /** Until then nothing reaches the app, its own bytes included; the module hears and answers. */
+    stillUntil = 0;
+    private held: number[] = [];
+    readonly answered: { at: number; hex: string; askedAt: number }[] = [];
+    private arrive(bytes: Uint8Array) {
+        if (Date.now() >= this.stillUntil) return void this.buffer.push(...bytes);
+        if (this.held.length === 0) setTimeout(() => this.buffer.push(...this.held.splice(0)), this.stillUntil - Date.now());
+        this.held.push(...bytes);
+    }
     private heard = 0;
     private busy = false;
     private waiting: Uint8Array[] = [];
@@ -66,7 +75,7 @@ class Line implements Ds2ByteTransport, CablePort {
         this.sent.push({ at: Date.now(), hex: toHex(f) });
         const ms = f.length * BYTE_MS;
         setTimeout(() => {
-            this.buffer.push(...f);
+            this.arrive(f);
             if (!this.busy) this.work(f);
             else if (this.inOrder) this.waiting.push(f);
         }, ms);
@@ -75,9 +84,11 @@ class Line implements Ds2ByteTransport, CablePort {
         const late = this.lateMs(this.heard++);
         if (late === Infinity) return;
         this.busy = true;
+        const askedAt = Date.now();
         const answer = buildDs2Frame(f[0], 0xa0, answerTo(f));
         setTimeout(() => {
-            this.buffer.push(...answer);
+            this.arrive(answer);
+            this.answered.push({ at: Date.now(), hex: toHex(f), askedAt });
             this.busy = false;
             const next = this.waiting.shift();
             if (next) this.work(next);
@@ -257,5 +268,63 @@ describe('a stop', () => {
         const f = await finish(link.first(() => link.exchangeWithRetry(0x0d, STOP, { urgent: true })));
         expect(f.controlOrStatus).toBe(0xa0);
         expect(line.sent[2].hex).toBe(stopHex);
+    });
+});
+
+/** A computer or a cable that stands still for seconds: the module hears and answers, and the app gets all of it later, at once. */
+describe('a line that stands still', () => {
+    const START = Uint8Array.of(5, 1);
+    const startHex = toHex(buildDs2Frame(DME, 0x0c, START));
+    const STOP = Uint8Array.of(0);
+    const stopHex = toHex(buildDs2Frame(DME, 0x0d, STOP));
+    const still = async (ms: number) => {
+        const line = new Line(true, () => 0);
+        const link = await carLink(line);
+        line.stillUntil = Date.now() + ms;
+        return { line, link, stop: () => link.first(() => link.exchangeWithRetry(0x0d, STOP, { urgent: true })) };
+    };
+
+    it('is not given a command that would be said to have failed', async () => {
+        for (const first of ['read', 'stop'] as const) {
+            const { line, link, stop } = await still(60_000);
+            await finish((first === 'read' ? link.exchangeWithRetry(0x0b, Uint8Array.of(3), { attempts: 1 }) : stop()).catch(() => null));
+            const e = await finish(link.exchangeWithRetry(0x0c, START, { attempts: 1, drives: true }).catch((x: unknown) => x));
+            expect(isDs2Error(e) && e.code, first).toBe('READ_TIMEOUT');
+            expect(line.sent.map((x) => x.hex), first).not.toContain(startHex);
+        }
+    });
+
+    it('takes the command again once the module is heard', async () => {
+        const { line, link } = await still(2500);
+        await finish(link.exchangeWithRetry(0x0b, Uint8Array.of(3), { attempts: 1 }).catch(() => null));
+        await vi.advanceTimersByTimeAsync(1000);
+        await finish(link.exchangeWithRetry(0x0c, START, { attempts: 1, drives: true }));
+        expect(line.sent.filter((x) => x.hex === startHex)).toHaveLength(1);
+    });
+
+    it('does not call a command failed that went out behind a late sign of life', async () => {
+        // The sign's answer comes at the end of its wait; the command has a whole wait of its own behind it.
+        for (let late = 1700; late <= 1950; late += 5) {
+            const line = new Line(true, (n) => (n === 1 ? late : 0));
+            const link = await carLink(line);
+            line.stillUntil = Date.now() + 2500;
+            await finish(link.exchangeWithRetry(0x0b, Uint8Array.of(3), { attempts: 1 }).catch(() => null));
+            await vi.advanceTimersByTimeAsync(1000);
+            const got = await finish(link.exchangeWithRetry(0x0c, START, { attempts: 1, drives: true }).catch(() => null));
+            if (!got) expect(line.sent.map((x) => x.hex), `${late} ms`).not.toContain(startHex);
+        }
+    });
+
+    it('never has a stop confirmed by an answer from before it', async () => {
+        for (const first of ['read', 'stop'] as const) {
+            for (let ms = 1950; ms <= 2450; ms += 5) {
+                const { line, link, stop } = await still(ms);
+                await finish((first === 'read' ? link.exchangeWithRetry(0x0b, Uint8Array.of(3)) : stop()).catch(() => null));
+                const pressed = Date.now();
+                const got = await finish(stop().catch(() => null));
+                const own = line.answered.some((a) => a.hex === stopHex && a.askedAt >= pressed && a.at <= Date.now());
+                if (got) expect(own && got.payload.length === 0, `${first}, ${ms} ms`).toBe(true);
+            }
+        }
     });
 });

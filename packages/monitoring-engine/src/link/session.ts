@@ -1874,7 +1874,7 @@ export class LinkSession {
             this.append('tx', `Clear fault memory ${target.clear.hex} (${target.clear.source})`);
             // Recorded like a read (operator, 2026-11-09): the frame sent and what came back, so
             // the owner's record shows the clear and the read after it side by side.
-            const frame = await this.readFrame(to, target.moduleId, 'FS_LOESCHEN', control, payload, { attempts: 1 });
+            const frame = await this.readFrame(to, target.moduleId, 'FS_LOESCHEN', control, payload, { drives: true });
             link.assertPositive(frame, 'Clear fault memory');
             this.append('info', 'fault memory cleared — freeze frames are gone with it');
             // The displayed faults are now a claim about a memory that no

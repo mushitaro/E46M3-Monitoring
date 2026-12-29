@@ -102,6 +102,8 @@ export class CarLink {
     private readonly open = new Map<number, Uint8Array[]>();
     /** Addresses whose identity is not used as a marker right now. */
     private readonly unsure = new Set<number>();
+    /** Addresses whose last request did not come back from the line at all: the cable is off, or stands still and carries on later. */
+    private readonly unproven = new Set<number>();
     private repeated = false;
 
     constructor(cable: CablePort, options: CarLinkOptions = {}) {
@@ -117,6 +119,7 @@ export class CarLink {
         });
         const { answerMs: _, ...steps } = this.waits;
         this.open.clear();
+        this.unproven.clear();
         this.peers.clear();
         this.link = new Link({
             cable: this.cable,
@@ -230,6 +233,7 @@ export class CarLink {
         const peer = this.ds2(address, marked, drives);
         const { signal } = this.letGo;
         const once = async () => {
+            if (marked && tries === 1 && this.unproven.has(address)) await this.signOfLife(address, tries, answerMs);
             if (marked) await this.untilTold(address, body, tries, answerMs, () => signal.aborted);
             this.repeated = false;
             const sent = drives ? link.write(peer, body, permitWrite(peer, body, FOR_ITS_TURN_MS), { answerMs, signal }) : link.read(peer, body, { tries, answerMs, steps, signal });
@@ -268,6 +272,7 @@ export class CarLink {
             const sent = await link.writeAtOnce(peer, body, permit(), { answerMs, ...(marked ? { again: permit() } : {}) });
             if (sent.kind === 'answered') return { sure: frameOf(address, await this.keepBooks(link, peer, body, Promise.resolve(sent.body))), reply: null };
             this.note(link, peer, body);
+            if (!sent.reply) this.unproven.add(address);
             last = this.cable.fault
                 ? new Ds2Error('READ_FAILED', `${sent.message} (${this.cable.fault.name})`, { kind: 'electrical', detail: { errorName: this.cable.fault.name } })
                 : new Ds2Error('READ_TIMEOUT', sent.message, { kind: 'timeout' });
@@ -314,10 +319,13 @@ export class CarLink {
     private async keepBooks(link: Link, peer: Peer, body: Uint8Array, sent: Promise<Uint8Array>): Promise<Uint8Array> {
         try {
             const answer = await sent;
+            this.unproven.delete(peer.address);
             if (this.repeated || link.openRequests(peer) === 0) this.note(link, peer, body);
             return answer;
         } catch (e) {
             this.note(link, peer, body);
+            if (e instanceof LinkError && e.code === 'not-returned' && e.returned === 'nothing') this.unproven.add(peer.address);
+            else if (e instanceof LinkError && e.reply) this.unproven.delete(peer.address);
             // What a module says when it refuses is an answer; the caller reads it.
             if (e instanceof LinkError && e.code === 'declined' && e.reply) return e.reply;
             throw e;
@@ -341,12 +349,7 @@ export class CarLink {
         const sign = this.usable(address)[0];
         const peer = this.ds2(address, false, false);
         if (!open || link.openRequests(peer) === 0 || !sign || markerBetween(this.known(address), open, next)) return;
-        const alive: Peer = { ...peer, judge: () => 'answer' };
-        try {
-            await link.read(alive, sign.body, { tries, answerMs, signal: this.stops > 0 ? undefined : this.letGo.signal });
-        } catch (e) {
-            await this.explain(e, peer, sign.body);
-        }
+        await this.signOfLife(address, tries, answerMs);
         for (let last = Date.now(); Date.now() - last < QUIET_MS; ) {
             if (givesWay()) throw gateHeld('A stop is going out');
             await sleep(POLL_MS);
@@ -357,6 +360,23 @@ export class CarLink {
         }
         link.forgetOpen(peer);
         this.open.delete(address);
+    }
+
+    /**
+     * Any answer from the module. What goes once goes behind it when the request before did not even come back
+     * from the line: a line that only stands still carries it to the module all the same, and the app would
+     * have said that it failed. Mate asks its marker first as well, but out of the command's own wait: with a
+     * late marker the command goes out with no time left for its answer.
+     */
+    private async signOfLife(address: number, tries: number, answerMs: number | undefined): Promise<void> {
+        const sign = this.usable(address)[0];
+        const peer = this.ds2(address, false, false);
+        try {
+            await this.connected().read({ ...peer, judge: () => 'answer' }, sign.body, { tries, answerMs, signal: this.stops > 0 ? undefined : this.letGo.signal });
+        } catch (e) {
+            await this.explain(e, peer, sign.body);
+        }
+        this.unproven.delete(address);
     }
 
     private ds2(address: number, marked: boolean, drives: boolean): Peer {

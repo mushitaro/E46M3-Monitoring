@@ -248,4 +248,14 @@ describe('a stop', () => {
         const stop = line.sent.find((x) => x.hex === stopHex)!;
         expect(stop.at - pressed).toBeLessThanOrEqual(40);
     });
+
+    it('is certain of the answer after neither the stop nor the marker behind it was answered', async () => {
+        const line = new Line(true, (n) => (n > 0 && n < 4 ? Infinity : 0));
+        const link = await carLink(line);
+        await finish(link.exchangeWithRetry(0x0b, Uint8Array.of(3)));
+        await finish(link.exchangeWithRetry(0x0b, Uint8Array.of(3), { attempts: 1 }).catch(() => {}));
+        const f = await finish(link.first(() => link.exchangeWithRetry(0x0d, STOP, { urgent: true })));
+        expect(f.controlOrStatus).toBe(0xa0);
+        expect(line.sent[2].hex).toBe(stopHex);
+    });
 });

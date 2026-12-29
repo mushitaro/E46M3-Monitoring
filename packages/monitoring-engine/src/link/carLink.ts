@@ -255,32 +255,47 @@ export class CarLink {
     }
 
     /**
-     * A stop. It goes out at once. While an earlier answer may still come, what answers it could be that one,
-     * so it is sent again behind a marker, and that answer is the one that counts.
+     * A stop. It goes out at once, and again when nothing answers. While an earlier answer may still come,
+     * what answers it could be that one, so it is sent again behind a marker, and that answer is the one that
+     * counts.
      */
     private async stop(address: number, body: Uint8Array, attempts: number, answerMs?: number): Promise<Ds2Frame> {
         const link = this.connected();
         const marked = body[0] !== Ds2Control.IDENT && this.usable(address).length > 0;
         const peer = this.ds2(address, marked, true);
         const permit = () => permitWrite(peer, body, FOR_ITS_TURN_MS);
+        const send = async () => {
+            const sent = await link.writeAtOnce(peer, body, permit(), { answerMs, ...(marked ? { again: permit() } : {}) });
+            if (sent.kind === 'answered') return { sure: frameOf(address, await this.keepBooks(link, peer, body, Promise.resolve(sent.body))), reply: null };
+            this.note(link, peer, body);
+            last = this.cable.fault
+                ? new Ds2Error('READ_FAILED', `${sent.message} (${this.cable.fault.name})`, { kind: 'electrical', detail: { errorName: this.cable.fault.name } })
+                : new Ds2Error('READ_TIMEOUT', sent.message, { kind: 'timeout' });
+            return { sure: null, reply: sent.reply };
+        };
         let last: unknown;
-        for (let attempt = 1; attempt <= attempts; attempt++) {
-            try {
-                if (attempt > 1 && marked) await this.untilTold(address, body, 1, answerMs, () => false);
-                const sent = await link.writeAtOnce(peer, body, permit(), { answerMs, ...(marked ? { again: permit() } : {}) });
-                if (sent.kind === 'answered') return frameOf(address, await this.keepBooks(link, peer, body, Promise.resolve(sent.body)));
-                this.note(link, peer, body);
-                if (sent.reply && !marked) return frameOf(address, sent.reply);
-                last = this.cable.fault
-                    ? new Ds2Error('READ_FAILED', `${sent.message} (${this.cable.fault.name})`, { kind: 'electrical', detail: { errorName: this.cable.fault.name } })
-                    : new Ds2Error('READ_TIMEOUT', sent.message, { kind: 'timeout' });
-                // It was answered, only not for certain: there is nothing to wait for.
-                if (sent.reply) continue;
-            } catch (e) {
-                last = await this.explain(e, peer, body).catch((x: unknown) => x);
-                if (last instanceof Ds2Error && last.code === 'NOT_SENT') throw last;
+        try {
+            for (let attempt = 1; attempt <= attempts; attempt++) {
+                try {
+                    const { sure, reply } = await send();
+                    if (sure) return sure;
+                    // The marker behind it was not answered either, or not in a way that tells: it is no help now.
+                    this.unsure.add(address);
+                    if (reply && !marked) return frameOf(address, reply);
+                    if (reply) {
+                        // The module talks and the stop has gone out. Once the line is quiet, one more is certain.
+                        await this.untilTold(address, body, 1, answerMs, () => false);
+                        const again = await send();
+                        if (again.sure) return again.sure;
+                    }
+                } catch (e) {
+                    last = await this.explain(e, peer, body).catch((x: unknown) => x);
+                    if (last instanceof Ds2Error && last.code === 'NOT_SENT') throw last;
+                }
+                if (attempt < attempts) await sleep((this.cable.fault ? this.waits.faultRestMs : this.waits.againAfterMs) * attempt);
             }
-            if (attempt < attempts) await sleep((this.cable.fault ? this.waits.faultRestMs : this.waits.againAfterMs) * attempt);
+        } finally {
+            this.unsure.delete(address);
         }
         throw last;
     }

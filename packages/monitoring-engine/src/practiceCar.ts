@@ -174,6 +174,12 @@ export interface PracticeCar {
     /** How many times the cluster has been asked for it: the scan's "once", seen from the car. */
     clusterVinReads: number;
     /**
+     * Where the DME and the gearbox say their programming record (AIF_LESEN) is, and how many entries it
+     * holds; the rest of it is blank. Made up. Null: they answer `0d` with nothing, as EdiabasLib's
+     * simulation does.
+     */
+    programmingRecord: { at: number; entries: number } | null;
+    /**
      * Every frame the practice car heard, in order (practiceEcu's port), so a test judges what was sent
      * on the wire rather than what the app says it sent. Kept to the last 20,000.
      */
@@ -479,6 +485,7 @@ function defaults(): PracticeCar {
         idents: { ...M3_IDENTS },
         clusterVin: PRACTICE_VIN_SHORT,
         clusterVinReads: 0,
+        programmingRecord: null,
         wire: [],
         inject: [],
         drive: null,

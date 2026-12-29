@@ -92,7 +92,7 @@ import { exchangeMeasurement, nativeMeasurement, validMeasurement, type NativeMe
 import { moduleLogGate, moduleLogHeldValues, moduleLogHeldWants, moduleLogKwpValues, moduleLogSequence, moduleLogValues, type ModuleLogRead } from '../sgbd/logChannels.ts';
 import { DME_ADDRESS, commonIdent, fittedFrom, frameVerdict, isCommonIdent, isM3, kwpIdentityGroup, mayModuleBeSent, ruleFor, type Fitment, type Fitted } from '../variants.ts';
 import type { Ledger } from '../ledger.ts';
-import { mayRun, clearFaultsCommand, frameReadsInJob, readerOf, isReadOnlyControl, permitCovers, readFramesOf, telegramBytes, type ActuationPermit, type ReadFrames, type SendRequirement } from '../runGate.ts';
+import { mayRun, clearFaultsCommand, frameReadsInJob, readerOf, isReadOnlyControl, permitCovers, programmingRecordFrames, PROGRAMMING_RECORD_JOBS, readFramesOf, telegramBytes, type ActuationPermit, type ReadFrames, type SendRequirement } from '../runGate.ts';
 import { isReadNature, natureOf, MIN_RUN_VOLTAGE, ENGINE_RUNNING_RPM } from '../policy.ts';
 import { NotSentError, notSentOf, type NotSent } from './notSent.ts';
 import {
@@ -1698,7 +1698,7 @@ export class LinkSession {
         const table = await loadSgbdResults(target.moduleId);
         const code = table?.jobs[jobId];
         if (!table || !code) throw new Error(`${jobId}: its code is not carried, so its frames cannot be built here`);
-        const frames = (read?.sequence?.length ? [...read.sequence] : [hex]).map((h) => h.trim().toLowerCase().replace(/\s+/g, ' '));
+        let frames = (read?.sequence?.length ? [...read.sequence] : [hex]).map((h) => h.trim().toLowerCase().replace(/\s+/g, ' '));
         for (const f of frames) {
             const b = telegramBytes(f);
             const own = b && b[0] === (target.kwp ? 0xb8 : target.address);
@@ -1709,6 +1709,11 @@ export class LinkSession {
         const transport = target.kwp ? (this.transport ?? refuse('No open transport.')) : null;
         const sent: string[] = [];
         let last: { answer: Uint8Array | null; payload: string; length: number } = { answer: null, payload: '', length: 0 };
+        // The programming record's reads go where the module's own answer says it is (runGate
+        // `programmingRecordFrames`). The job then reads its last entry dozens of times over; an entry this
+        // run has already read is given back to it, and the line carries each read once.
+        const record = PROGRAMMING_RECORD_JOBS.has(`${target.moduleId}:${jobId}`);
+        const held = new Map<string, Uint8Array>();
         const run = await runSgbdJobLive(
             { code: Uint8Array.from(atob(code.code), (c) => c.charCodeAt(0)), base: code.base },
             {
@@ -1716,10 +1721,12 @@ export class LinkSession {
                 tables: table.tables as SgbdTables,
                 shm: initialShm(table),
                 padAnswers: this.modeNow === 'practice',
-                maxSends: 16,
+                maxSends: record ? 64 : 16,
                 exchange: async (req) => {
                     const built = finishFrame(req, target.address, otherAddressesOf(target.moduleId));
                     if (!built.ok) throw new Error(`${jobId}: ${built.why}`);
+                    const again = held.get(built.hex);
+                    if (again) return again;
                     const i = sent.length;
                     if (built.hex !== frames[i] && !(i >= frames.length && sent.includes(built.hex))) {
                         throw new NotSentError(jobId, 'permission', `frame ${i + 1}: the job would send ${built.hex}, not ${frames[i] ?? 'more than it was compared with'}`);
@@ -1746,6 +1753,8 @@ export class LinkSession {
                     this.append('rx', `${f.payload.length} bytes`);
                     const reply = answerFrame(f.address, f.controlOrStatus, f.payload);
                     last = { answer: reply, payload: toHex(f.payload), length: f.payload.length };
+                    if (record && i === 0) frames = programmingRecordFrames(target.moduleId, jobId, frames, f.payload) ?? frames;
+                    else if (record) held.set(built.hex, reply);
                     return reply;
                 },
             },

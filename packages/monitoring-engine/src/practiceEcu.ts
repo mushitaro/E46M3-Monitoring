@@ -223,6 +223,21 @@ function lineScript(): ExchangeBehavior[] {
 /** The length of a PRACTICE module's status or calibration answer. */
 export const PRACTICE_MODULE_BLOCK = 128;
 
+/** The programming record (practiceCar `programmingRecord`): where it is, or one entry of it. Null: not that read. */
+function programmingRecordAnswer(control: number, payload: Uint8Array): { payload: Uint8Array } | null {
+    const record = practiceCar.programmingRecord;
+    if (!record) return null;
+    if (control === Ds2Control.READ_SYSTEM_ADDRESSES) {
+        const out = new Uint8Array(96);
+        out.set([record.at >> 16, (record.at >> 8) & 0xff, record.at & 0xff], 60);
+        return { payload: out };
+    }
+    if (control !== Ds2Control.READ_MEMORY || payload.length !== 5) return null;
+    const entry = (payload[1] * 0x10000 + payload[2] * 0x100 + payload[3] - record.at) / payload[4];
+    if (!Number.isInteger(entry) || entry < 0 || entry > 13) return null;
+    return { payload: Uint8Array.from({ length: payload[4] }, (_, k) => (entry < record.entries ? 0x30 + ((k + entry) % 10) : 0xff)) };
+}
+
 /** A module other than the DME: its fault memory from the practice car, the rest the DME's responder. */
 function practiceModule(address: number, fleet: PracticeFleet | null): SimulatedEcuOptions {
     const dme = practiceEcu();
@@ -238,6 +253,8 @@ function practiceModule(address: number, fleet: PracticeFleet | null): Simulated
             if (request.controlOrStatus === Ds2Control.READ_ERROR_MEMORY) {
                 return { payload: new Uint8Array(practiceCar.moduleFaults[address] ?? cleanAnswer(address)) };
             }
+            const record = address === 0x32 ? programmingRecordAnswer(request.controlOrStatus, request.payload) : null;
+            if (record) return record;
             // The instrument cluster's VIN read (AIF block 2), answered as the SGBD reads it; refused without one.
             if (address === 0x80 && request.controlOrStatus === 0x02 && request.payload.length === 1 && request.payload[0] === 0x02) {
                 practiceCar.clusterVinReads++;
@@ -304,6 +321,8 @@ export function practiceEcu(learned?: SgbdResultsTable['practiceLearned'], fleet
         address: 0x12,
         respond: (request) => {
             const arg = request.payload[0];
+            const record = programmingRecordAnswer(request.controlOrStatus, request.payload);
+            if (record) return record;
             switch (request.controlOrStatus) {
                 case 0x00: // IDENT
                     // Laid out as the group files read a DS2 IDENT answer (practiceCar

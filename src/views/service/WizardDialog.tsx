@@ -8,7 +8,7 @@ import { useProcedureRun, type ProcedureOutcome } from '@/hooks/useProcedureRun'
 import type { JobRunResult } from '@/hooks/useDs2Link';
 import type { CatalogJob } from '@tsunagi/monitoring-engine';
 import { useLang } from '@/lib/i18n';
-import { planProcedure, type ProcedureBlockKey } from '@/lib/procedureRun';
+import { START_JOB, planProcedure, stillRunning, type ProcedureBlockKey } from '@/lib/procedureRun';
 import type { ActuationPermit, Ledger, Motion, NotSent, SendRequirement } from '@tsunagi/monitoring-engine';
 import { notSentLine } from '@/lib/notSentText';
 import type { Smg2Procedure, Smg2Workflows } from '@/lib/smg2Workflows';
@@ -172,6 +172,13 @@ export function WizardDialog({
         (a) => Number.parseInt(a.code, 16) === run.state.infoByte,
     );
 
+    // The stop, said by its answer: never as a stop when nothing came back (lib/stopWords has the same rule).
+    const moduleEnded = run.state.statusByte !== null && !stillRunning(run.state.statusByte);
+    const stopText =
+        run.state.stopAnswered === null ? t.wiz_stop.pending
+        : run.state.stopAnswered ? t.wiz_stop.answered
+        : t.wiz_stopUnanswered(moduleEnded, jobs.get(START_JOB)?.op?.ecuTimeoutSec ?? null);
+
     return (
         <DialogFrame
             title={t.wiz_title(pick(procedure.name))}
@@ -316,7 +323,7 @@ export function WizardDialog({
                             : 'text-red-400'
                         }`}
                     >
-                        {state.result?.aborted ? t.wiz_result_aborted
+                        {state.result?.aborted ? (run.state.stopAnswered ? t.wiz_result_aborted : t.wiz_result_aborting)
                             : outcome?.ended === 'refused' ? t.wiz_result_refused(`0x${(outcome.refusedStatus ?? 0).toString(16).toUpperCase().padStart(2, '0')}`)
                             : outcome?.ended === 'failed' ? t.wiz_result_failed
                             : run.finishedWell ? t.wiz_result_ok
@@ -328,7 +335,7 @@ export function WizardDialog({
                     {outcome?.ended === 'failed' && !outcome.notSent && outcome.error && (
                         <p className="mt-1 break-words font-mono text-[10px] text-slate-500">{outcome.error}</p>
                     )}
-                    <p className="mt-1 text-[11px] text-slate-500">{t.wiz_stopSent}</p>
+                    <p className={`mt-1 text-[11px] ${run.state.stopAnswered === false ? 'text-amber-400' : 'text-slate-500'}`}>{stopText}</p>
 
                     {statusText && (
                         <>

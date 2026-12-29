@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { StopHow, Stopped } from './arming';
 import { en } from './i18n/en';
 import { ja } from './i18n/ja';
+import { procedureReason } from './procedureEnd';
 import { stopHowWord, stopSentence } from './stopWords';
 
 const HOWS: StopHow[] = ['stop', 'timeout', 'switch', 'lineBack', 'leave'];
@@ -32,5 +33,17 @@ describe('a stop nobody answered is never said as a stop', () => {
         expect(stopSentence(stopped('stop', false), 'X', ja)).not.toMatch(/時間切れ/);
         expect(ja.actuation_leftRunning('X', null)).not.toMatch(/時間切れ|止めました/);
         expect(ja.actuation_leftRunning('X', 10)).toMatch(/確かめられていません.*10 秒/);
+    });
+});
+
+describe("a procedure's stop nobody answered", () => {
+    it('is not said as a stop, to the owner or the assistant', () => {
+        for (const end of ['refused', 'failed', 'aborted'] as const) {
+            expect(procedureReason(end, 'no answer', 0xb1, false)).toMatch(/not confirmed\. Do not say it stopped/);
+            expect(procedureReason(end, 'no answer', 0xb1, true)).toMatch(/was answered\./);
+        }
+        expect(ja.wiz_stopUnanswered(false, 10)).toMatch(/確かめられていません.*10 秒/);
+        expect(ja.wiz_stopUnanswered(true, 10)).not.toMatch(/確かめられていません/);
+        for (const t of [ja, en]) expect(`${t.link_lost}${t.wiz_result_refused('0xB1')}${t.wiz_result_failed}${t.wiz_result_aborting}`).not.toMatch(/止め(た|まし)|止まり|stop/i);
     });
 });

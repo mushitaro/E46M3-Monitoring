@@ -1776,7 +1776,7 @@ export default function Home() {
                             name: procedure.name.en,
                             nameJa: procedure.name.ja,
                             ended: o.ended,
-                            reason: procedureReason(o.ended, o.error, o.refusedStatus),
+                            reason: procedureReason(o.ended, o.error, o.refusedStatus, o.stopAnswered),
                             at: new Date().toISOString(),
                         })
                     }

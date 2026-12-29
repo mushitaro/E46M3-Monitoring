@@ -175,7 +175,11 @@ export interface Localised {
     /** What the owner does while it runs. */
     wiz_owner: string;
     wiz_result_aborted: string;
-    wiz_stopSent: string;
+    /** ABORT pressed, before the module has answered the stop. */
+    wiz_result_aborting: string;
+    wiz_stop: Record<'pending' | 'answered', string>;
+    /** The ending's stop had no answer. `ended`: the module itself had said that the program ended. */
+    wiz_stopUnanswered: (ended: boolean, ecuTimeoutS: number | null) => string;
     wiz_offsetsInferred: string;
     procBlock: Record<'proc_block_vehicle' | 'proc_block_noJob' | 'proc_block_selection' | 'proc_block_frame', string>;
     /** The visual frame block: what goes out, and whether it will. */

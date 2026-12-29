@@ -43,6 +43,30 @@ const pumpOn = (when) =>
         const on = (await wireSince(page, st.t0)).filter((f) => f.hex === PUMP_ON).length;
         return on === 1 ? r : `始めの電文 ${on} 通`;
     });
+const dialogText = (page) => page.locator('[role=dialog]').first().innerText().catch(() => '');
+/** SERVICE's 0x08, by its row, its hub button and its dialog, until it runs. */
+const startProcedure = (when) =>
+    check(`${when}：SERVICE で手順 0x08 を選び、前提に印を付けて始める`, async (page) => {
+        await page.locator('[role=tab]:visible:has-text("SERVICE")').first().click();
+        await page.waitForTimeout(1200);
+        const more = page.locator('details[data-procedures-more]:visible > summary').first();
+        if ((await more.count()) && !(await more.evaluate((s) => s.parentElement.open))) await more.click();
+        await page.locator('button:has-text("0x08")').first().click();
+        await page.waitForTimeout(800);
+        await page.locator('button.rounded-full:has-text("Start"):not([disabled])').first().click();
+        const dialog = page.locator('[role=dialog]').first();
+        await dialog.waitFor({ timeout: 5000 });
+        for (let i = 0; i < 6; i++) {
+            for (const box of await dialog.locator('input[type=checkbox]').all()) if (await box.isEnabled()) await box.check();
+            const start = dialog.locator('button:has-text("Start"):not([disabled])');
+            if (await start.count()) {
+                await start.first().click();
+                return until(page, async () => (/ABORT/.test(await dialogText(page)) ? true : '始まらない'), 5000);
+            }
+            await dialog.locator('button:has-text("Next"):not([disabled])').first().click({ timeout: 5000 });
+        }
+        return '始められない';
+    });
 const pulled = (when) =>
     check(`${when}：ケーブルが抜け、画面が切れたと言う`, async (page, st) => {
         st.down = await pageNow(page);
@@ -103,7 +127,12 @@ const scenario = {
         }),
         { shot: 's03-connected-again' },
 
-        // ---- 抜けたあと STOP
+        // ---- 抜けたあと STOP。その前に一度ふつうに止め、前の「止めた」が今の停止の顔で残らないことも見る
+        pumpOn('ふつうの STOP'),
+        check('ふつうの STOP：答えがあれば「止めました」と言う', async (page) => {
+            await page.locator(PUMP_ROW).first().locator('[data-test="tj-stop"]').click();
+            return until(page, async () => (/油圧ポンプを止めました/.test(await screenText(page)) ? true : '止めたと言わない'));
+        }),
         pumpOn('抜けて STOP'),
         check('抜けて STOP：抜けた直後に STOP を押しても、止めたとは言わない', async (page, st) => {
             st.down = await pageNow(page);
@@ -117,7 +146,7 @@ const scenario = {
             }
             return true;
         }),
-        check('抜けて STOP：AI の道具で止めても、止めたものに数えない', async (page) => {
+        check('抜けて STOP：AI の状態も、答えが無かったと言う', async (page) => {
             const l = (await tool(page, 'monitoring_status')).lastStop;
             return l && l.answered === false ? true : JSON.stringify(l);
         }),
@@ -130,6 +159,16 @@ const scenario = {
         }),
         { shot: 's04-line-back' },
 
+        // ---- AI の道具で止める
+        pumpOn('AI の停止'),
+        check('AI の停止：抜けた後に monitoring_stop_outputs で止めても、止めたものに数えない', async (page) => {
+            await setCar(page, { lineDown: true });
+            const r = await tool(page, 'monitoring_stop_outputs');
+            await setCar(page, { lineDown: false });
+            const ok = Array.isArray(r?.stopped) && r.stopped.length === 0 && r.unconfirmed?.length === 1 && /do not say/i.test(r.note ?? '');
+            return ok ? true : JSON.stringify(r);
+        }),
+
         // ---- 動いたまま画面を開き直す
         pumpOn('開き直し'),
         check('開き直し：前回のことを、止めたとは言わずに伝える', async (page) => {
@@ -137,9 +176,50 @@ const scenario = {
             await page.reload();
             await page.waitForFunction(() => !!window.__monitoringE2E, null, { timeout: 15000 });
             await page.waitForTimeout(1500);
-            return notClaimed(page);
+            const r = await notClaimed(page);
+            if (r !== true) return r;
+            const p = (await tool(page, 'monitoring_status')).previousPage;
+            return /Not confirmed stopped/.test(p?.[0]?.note ?? '') ? true : `AI には：${JSON.stringify(p)}`;
         }),
         { shot: 's05-reopened' },
+
+        // ---- SERVICE の手順（0x08）
+        { ui: 'module', value: 'smg2', means: 'SMG II を選ぶ' },
+        connectPractice[0],
+        connectPractice[1],
+        { car: { engineRunning: false }, means: 'エンジンを止める' },
+        startProcedure('手順の途中で抜ける'),
+        check('手順の途中で抜ける：止まったとは言わず、確かめられていないと言う', async (page) => {
+            await setCar(page, { lineDown: true });
+            const r = await until(page, async () => (/手順が止まったか確かめられていません/.test(await dialogText(page)) ? true : (await dialogText(page)).slice(0, 300)), 40000);
+            if (r !== true) return r;
+            const claim = /止まりました|止めました|中止しました|送信済み/.exec(await dialogText(page));
+            if (claim) return `止まったと言う：${claim[0]}`;
+            const p = (await tool(page, 'monitoring_status')).lastProcedure;
+            return /not confirmed/.test(p?.reason ?? '') ? true : `AI には：${JSON.stringify(p)}`;
+        }),
+        { shot: 's06-procedure-pulled' },
+        check('線を戻し、手順の画面を閉じる', async (page) => {
+            await setCar(page, { lineDown: false });
+            await page.locator('[role=dialog] button:has-text("Close"), [role=dialog] button:has-text("閉じる")').last().click();
+            return until(page, async () => ((await page.locator('[role=dialog]').count()) === 0 ? true : '閉じない'));
+        }),
+        startProcedure('抜けて ABORT'),
+        check('抜けて ABORT：答えが無ければ「中止しました」と言わない', async (page) => {
+            await setCar(page, { lineDown: true });
+            await page.locator('[role=dialog] button:has-text("ABORT")').first().click();
+            const t0 = Date.now();
+            let known = false;
+            while (Date.now() - t0 < 25000 && !known) {
+                const t = await dialogText(page);
+                if (/中止しました|止まりました|止めました|送信済み/.test(t)) return `止まったと言う：${t.slice(0, 200)}`;
+                known = /手順が止まったか確かめられていません/.test(t);
+                await page.waitForTimeout(300);
+            }
+            await setCar(page, { lineDown: false });
+            return known ? true : '確かめられていないと言わない';
+        }),
+        { shot: 's07-procedure-aborted' },
     ]),
 };
 

@@ -1,5 +1,6 @@
-import { toHex, type Ds2ByteTransport } from '@tsunagi/ds2-core';
-import { kwpExchange, kwpRequest } from '../kwpOnDs2.ts';
+import { toHex } from '@tsunagi/ds2-core';
+import { kwpRequest } from '../kwpOnDs2.ts';
+import type { HeldLine } from '../link/carLink.ts';
 import type { SgbdResultsTable } from './results.ts';
 
 const RPM_JOB = 'STATUS_MOTORDREHZAHL';
@@ -105,25 +106,19 @@ export function fastFrame(target: number, from: number, data: number[]): Uint8Ar
     return Uint8Array.from([...head, head.reduce((sum,b) => sum+b,0) & 255]);
 }
 
-/** Caller owns the connection gate and has identified the exact module before every read. */
-export async function exchangeMeasurement(transport: Ds2ByteTransport, address: number, spec: NativeMeasurement, practice: boolean) {
+/** Caller holds the connection gate and has identified the exact module before every read. */
+export async function exchangeMeasurement(line: HeldLine, address: number, spec: NativeMeasurement, practice: boolean) {
     const data = Uint8Array.from(spec.service);
     if (spec.format === 'kwp-star') {
-        const request = kwpRequest(address, data);
-        const reply = await kwpExchange(transport, {target: address, data, hex: toHex(request), source: spec.job}, spec.timeout);
-        return { request: toHex(request), response: toHex(reply.bytes), value: measurementValue(spec, reply.data) };
+        const request = toHex(kwpRequest(address, data));
+        const reply = await line.kwp({ target: address, data, hex: request, source: spec.job }, spec.timeout);
+        return { request, response: toHex(reply.bytes), value: measurementValue(spec, reply.data) };
     }
     if (!practice) throw new Error('このECUにはBMW-FAST対応の接続が必要です。');
-    const request = fastFrame(address,0xf1,spec.service);
-    transport.purge();
-    await transport.write(request);
-    const echo = await transport.readExact(request.length,spec.timeout);
-    if (toHex(echo) !== toHex(request)) throw new Error('BMW-FAST echo mismatch');
-    const head = await transport.readExact(3,spec.timeout);
-    if ((head[0]&0xc0)!==0x80 || head[1]!==0xf1 || head[2]!==address || !(head[0]&63)) throw new Error('Unexpected BMW-FAST response header');
-    const tail = await transport.readExact((head[0]&63)+1,spec.timeout);
-    const payload = tail.subarray(0,-1);
-    const expected = fastFrame(0xf1,address,[...payload]);
-    if (expected.at(-1)!==tail.at(-1)) throw new Error('BMW-FAST checksum mismatch');
-    return {request: toHex(request), response: toHex(expected), value: measurementValue(spec,payload)};
+    const payload = await line.fast(address, data, spec.timeout);
+    return {
+        request: toHex(fastFrame(address, 0xf1, spec.service)),
+        response: toHex(fastFrame(0xf1, address, [...payload])),
+        value: measurementValue(spec, payload),
+    };
 }

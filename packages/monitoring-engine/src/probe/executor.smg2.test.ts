@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import { Ds2Link, Ds2Status, minPayloadLength, simulatedPort, type SimulatedEcuOptions } from '@tsunagi/ds2-core';
+import { Ds2Status, minPayloadLength, simulatedPort, type SimulatedEcuOptions } from '@tsunagi/ds2-core';
 import { serialTransport, type CableTransport } from '../link/cable.ts';
+import { CarLink } from '../link/carLink.ts';
 import { blockBySelection } from '@tsunagi/ds2-mss54';
 import { jobIndex, type EcuProfile } from '../ecuCatalog.ts';
 import { EMPTY_LEDGER, type Ledger } from '../ledger.ts';
@@ -79,7 +80,7 @@ async function harness(speed: () => number, cyclesToRun = 4, ledger: Ledger = EM
     const { port, requestPort } = simulatedPort(bus(speed, faults));
     const transport = serialTransport(requestPort);
     opened.push(transport);
-    const link = new Ds2Link(transport, { address: 0x12, timings: { responseTimeoutMs: 40, retryDelayMs: 1, resyncSettleMs: 0, breakSettleMs: 1 } });
+    const link = new CarLink(transport, { practice: true, waitMs: 40 });
     await link.connect();
     let cycles = 0;
     let clock = 1_000_000;
@@ -234,7 +235,7 @@ describe.skipIf(!HAVE_SHIPPED_DATA)('a fault step on a module whose job reads it
         const { port, requestPort } = simulatedPort([dme, { address: 0x56, respond, script }]);
         const transport = serialTransport(requestPort);
         opened.push(transport);
-        const link = new Ds2Link(transport, { address: 0x12, timings: { responseTimeoutMs: 40, retryDelayMs: 1, resyncSettleMs: 0, breakSettleMs: 1 } });
+        const link = new CarLink(transport, { practice: true, waitMs: 40 });
         await link.connect();
         let cycles = 0;
         let clock = 1_000_000;

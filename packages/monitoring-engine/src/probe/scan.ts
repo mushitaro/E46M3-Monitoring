@@ -84,7 +84,9 @@
  *
  * Pure apart from its deps, so the rules hold in a test with a simulated K-line.
  */
-import { isDs2Error, isPositiveResponse, toHex, type Ds2Frame, type RetryOptions } from '@tsunagi/ds2-core';
+import { isDs2Error, toHex, type Ds2Frame } from '@tsunagi/ds2-core';
+import { isPositiveResponse } from '../ds2Frame.ts';
+import type { RetryOptions } from '../link/carLink.ts';
 import type { Ledger } from '../ledger.ts';
 import { clusterVinShort } from '../clusterVin.ts';
 import { clusterOdometerKm } from '../clusterOdometer.ts';
@@ -506,7 +508,7 @@ export async function runScan(targets: readonly ScanTarget[], deps: ScanDeps): P
         // Decoded only when the module that answered is the decoded one, as its IDENT chose.
         if (whole && t.decoder === 'mss54' && deps.decode && verdict.basis === 'identified' && chosen === 'mss54') {
             try {
-                result.decoded = deps.decode(target, frames);
+                result.decoded = await deps.decode(target, frames);
             } catch (e) {
                 result.reason = `decoder: ${e instanceof Error ? e.message : String(e)}`;
             }

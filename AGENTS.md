@@ -49,9 +49,10 @@ Next.js 16 / React 19 / Tailwind v4、`output: 'export'` の静的書き出し�
   `runGate`・変種・走査・記録の形・練習の車はここで、React も画面も持たない（`boundary.test.ts` が見る）。
   画面（views・文言・facade・ヘッダ）は `src/`。GREN BLUE SUITE も同じエンジンを使うので、エンジンに画面の
   都合を入れない。境目と公開する関数は `docs/ENGINE.md`。
-- **ケーブルの接続は Mate の写し（`packages/monitoring-engine/src/mate`）。** ここで編集しない。`mushitaro/mate-tsunagi` を直して
-  `node scripts/verify-mate-sync.mjs --update <clone>`（照合は `npm test` の中）。DS2 の回線の設定・エラーの番号・
-  `?transport=` は `src/link/cable.ts`。
+- **ケーブルと一往復は Mate、電文は ds2-next の写し（`packages/monitoring-engine/src/mate`・`src/ds2-next`）。** ここで編集しない。
+  元のリポジトリを直して `node scripts/verify-mate-sync.mjs --update mate|ds2-next <clone>`（どの版かと照合は
+  `mate.vendor.json` 一つ。照合は `npm test` の中）。このアプリの側は `src/link/carLink.ts`（送る門・モジュールごとの休み・
+  エラーの番号）と `src/link/cable.ts`（DS2 の回線の設定・`?transport=`）。
 - **UI は `src/components/ui.tsx` のプリミティブから組む。** 生の Tailwind で行を書き起こさない。
   `DataRow` の主スロットは `HumanName` しか受け取らないので、SGBD 識別子を人間向けの位置に
   入れるとコンパイルエラーになる。これは規約ではなく機構。
@@ -101,7 +102,7 @@ Next.js 16 / React 19 / Tailwind v4、`output: 'export'` の静的書き出し�
   `tools/sgbd/gen_variants.py` が作り EDIABAS 自身の選び方と突き合わせる）、このアプリが載せている
   SGBD に当たったときだけ、そのモジュールの電文を送る。0x12 が MSS54 と答えた車（M3）では、規則の無い
   アドレスは M3 の装備として扱う（DSC MK60 もこのときだけ読む）。それ以外の車では、変種の分からないアドレスは「?」で、IDENT のほかは
-  送らない。`Ds2Link.setSendGuard` が全経路の最後の砦。推測で変種を決めない。規則は 0x12（D_0012）・
+  送らない。`CarLink.setSendGuard` が全経路の最後の砦。推測で変種を決めない。規則は 0x12（D_0012）・
   0x32（D_0032）・0x80（D_0080。診断インデックスを BCD の数として範囲で選ぶ）。
 - **VIN はメーターから一度だけ読む。** 全モジュールの読取で、0x80 の IDENT が KOMBI46・46R を選んだときだけ、
   そのメーター自身の `80 05 02 02`（AIF ブロック 2）を送り、VIN の下 7 桁の文字だけを走査の `vin` に置く

@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import { Ds2Link, Ds2Status, minPayloadLength, simulatedPort, type SimulatedEcuOptions } from '@tsunagi/ds2-core';
+import { Ds2Status, minPayloadLength, simulatedPort, type SimulatedEcuOptions } from '@tsunagi/ds2-core';
 import { serialTransport, type CableTransport } from '../link/cable.ts';
+import { CarLink } from '../link/carLink.ts';
 import { MSS54_ADAPTATION_BLOCKS, blockBySelection } from '@tsunagi/ds2-mss54';
 import type { CatalogJob } from '../ecuCatalog.ts';
 import { EMPTY_LEDGER, type Ledger } from '../ledger.ts';
@@ -80,7 +81,7 @@ async function harness(opts: Parameters<typeof car>[0], stopAfterCycles = 6, led
     const { port, requestPort } = simulatedPort(car(opts));
     const transport = serialTransport(requestPort);
     opened.push(transport);
-    const link = new Ds2Link(transport, { address: 0x12, timings: { responseTimeoutMs: 40, retryDelayMs: 1, resyncSettleMs: 0, breakSettleMs: 1 } });
+    const link = new CarLink(transport, { practice: true, waitMs: 40 });
     await link.connect();
     let cycles = 0;
     const observed: string[] = [];
@@ -281,7 +282,7 @@ describe('what it refuses, and how it says so', () => {
                 await new Promise((r) => setTimeout(r, 0));
                 if (beats < 5) {
                     beats++;
-                    void h.deps.link.keepAlive();
+                    void h.deps.link.keepAlive(0x12);
                 }
             },
             onSample: () => samples++,

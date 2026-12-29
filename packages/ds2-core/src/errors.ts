@@ -42,7 +42,7 @@ export type Ds2ErrorCode =
     | 'GATE_HELD'
     | 'NOT_CONNECTED'
     /**
-     * The link's send guard held the frame back (Ds2Link.setSendGuard): nothing went on the wire.
+     * The link's send guard held the frame back (CarLink.setSendGuard): nothing went on the wire.
      * The app's decision, not the line's or the ECU's — never retried, never "check the cable".
      */
     | 'NOT_SENT';

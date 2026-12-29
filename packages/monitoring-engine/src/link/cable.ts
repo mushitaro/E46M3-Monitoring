@@ -1,6 +1,6 @@
 /**
- * The cable the session talks through: Mate (`../mate`, a copy of mushitaro/mate-tsunagi) behind the
- * contract `Ds2Link` calls.
+ * The cable the session talks through: Mate (`../mate`, a copy of mushitaro/mate-tsunagi) with the
+ * settings and words of this app. `CarLink` talks through it.
  *
  * Mate moves bytes and knows neither DS2 nor its errors. The line settings, the error codes the
  * screens and the failure reports read, and `?transport=` are added here.
@@ -23,7 +23,7 @@ import {
  * DS2 uses even parity: with 8N1 every byte that has an even number of set bits is a framing error, and
  * the first byte of every DME answer is one. DTR and RTS stay low; some K+DCAN cables switch on them.
  */
-const DS2_LINE: LineSettings = { baudRate: 9600, dataBits: 8, parity: 'even', stopBits: 1, dtr: false, rts: false };
+export const DS2_LINE: LineSettings = { baudRate: 9600, dataBits: 8, parity: 'even', stopBits: 1, dtr: false, rts: false };
 
 /**
  * How long the FTDI chip holds a short answer, in ms. A recording asks in small round trips, so it
@@ -90,7 +90,9 @@ export function serialTransport(requestPort: () => Promise<SerialPortLike>): Cab
 }
 
 export class CableTransport implements Ds2ByteTransport {
-    private readonly cable: CablePort;
+    readonly cable: CablePort;
+    /** Whether a recording runs. It asks in many small round trips. */
+    private recording = false;
 
     constructor(cable: CablePort) {
         this.cable = cable;
@@ -147,16 +149,32 @@ export class CableTransport implements Ds2ByteTransport {
         );
     }
 
+    /**
+     * How long bytes may be held between the wire and the page. The link adds it to its waits, and listens
+     * that long after every answer for bytes that do not belong there. In a recording that listening would
+     * be the largest part of the pause between two polls, so it is given up there: the waits themselves are
+     * long enough for the cable (`CarLink`), and stray bytes are thrown away before the next request.
+     */
+    get deliveryMs(): number {
+        return this.recording ? 0 : LATENCY_MS.idle;
+    }
+
     /** Never rejects: a chip that refuses records more slowly, and the recording is what matters. */
     async setLatency(mode: 'log' | 'idle'): Promise<void> {
+        this.recording = mode === 'log';
         await this.cable.setLatency?.(LATENCY_MS[mode]).catch(() => {});
     }
 }
 
 /** Anything that is not the cable's own error, such as a closed port chooser, passes through. */
 function asDs2Error(e: unknown, detail: Record<string, unknown> = {}): never {
-    if (!(e instanceof CableError)) throw e;
+    throw cableError(e, detail) ?? e;
+}
+
+/** The cable's own error in the app's words, or null when it is something else. */
+export function cableError(e: unknown, detail: Record<string, unknown> = {}): Ds2Error | null {
+    if (!(e instanceof CableError)) return null;
     const { code, kind } = DS2_CODE[e.code];
     const errorName = e.cause instanceof Error ? { errorName: e.cause.name } : {};
-    throw new Ds2Error(code, e.message, { kind, detail: { ...detail, ...errorName }, cause: e });
+    return new Ds2Error(code, e.message, { kind, detail: { ...detail, ...errorName }, cause: e });
 }

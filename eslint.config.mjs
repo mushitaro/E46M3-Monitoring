@@ -12,6 +12,9 @@ const eslintConfig = defineConfig([
     "next-env.d.ts",
     // wrangler pages dev bundles functions/ here; generated, and gitignored.
     ".wrangler/**",
+    // Copies of other repositories, checked there (scripts/verify-mate-sync.mjs).
+    "packages/monitoring-engine/src/mate/**",
+    "packages/monitoring-engine/src/ds2-next/**",
   ]),
 ]);
 

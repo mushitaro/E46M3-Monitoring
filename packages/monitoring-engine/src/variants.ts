@@ -238,7 +238,7 @@ export function isCommonIdent(frame: Uint8Array): boolean {
 }
 
 /**
- * The link's last word before bytes go (Ds2Link `setSendGuard`): null to send, else why not. Knows
+ * The link's last word before bytes go (CarLink `setSendGuard`): null to send, else why not. Knows
  * only the address — the module behind a frame is the caller's to check (`mayModuleBeSent`) — so it
  * is the backstop under every path, not the whole rule.
  *

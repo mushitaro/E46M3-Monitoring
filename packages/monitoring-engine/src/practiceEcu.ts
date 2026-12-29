@@ -340,7 +340,7 @@ export function practiceEcu(learned?: SgbdResultsTable['practiceLearned'], fleet
                     const ident = practiceCar.idents[0x12];
                     if (!ident || !('hw' in ident) || ident.hw.toUpperCase() !== '1B') return { status: Ds2Status.PARAMETER_ERROR };
                     return arg === 0x00
-                        ? { payload: new Uint8Array([0x02, 0x00, 0x02, 0x00, 0x00]) } // quicktest
+                        ? { payload: new Uint8Array([practiceCar.dmeFaults.length, 0x00, 0x02, 0x00, 0x00]) } // how many there are
                         : { payload: faultPayload() };
                 }
 
@@ -421,10 +421,12 @@ export function practiceEcu(learned?: SgbdResultsTable['practiceLearned'], fleet
 
                 case Ds2Control.READ_MEMORY: {
                     // Length is the last argument byte in the DS2 read-memory
-                    // request. Answer with that many bytes so a caller that
-                    // checks the length gets a truthful one.
-                    const want = request.payload[request.payload.length - 1] || 1;
-                    return { payload: new Uint8Array(Math.min(want, 64)).fill(0xa5) };
+                    // request. Answer with that many bytes: the link does not take
+                    // an answer of another size for the one it asked for. The
+                    // cluster counts its EEPROM (segment 3) in words of two.
+                    const want = request.payload[request.payload.length - 1] ?? 0;
+                    const size = request.address === 0x80 && request.payload[0] === 0x03 ? 2 : 1;
+                    return { payload: new Uint8Array(Math.min(want * size, 251)).fill(0xa5) };
                 }
 
                 // --- the actuator control byte -------------------------
@@ -635,6 +637,15 @@ export class PracticePort implements SerialPortLike {
         return this._writable;
     }
 
+    /** Every responder begins with the request as the wire returned it. That has been put out already. */
+    private echoOut = false;
+    private answerAfterEcho(emissions: readonly Uint8Array[]): void {
+        for (const out of emissions) {
+            if (this.echoOut) this.echoOut = false;
+            else this.controller?.enqueue(out);
+        }
+    }
+
     private readonly sampleNumbers = new Map<string, number>();
     private async nativeAnswer(chunk: Uint8Array): Promise<Uint8Array[] | null> {
         const address = chunk[1];
@@ -673,7 +684,7 @@ export class PracticePort implements SerialPortLike {
             for (;;) {
                 const { value, done } = await reader.read().catch(() => ({ value: undefined, done: true }));
                 if (done) return;
-                if (value) this.controller?.enqueue(value);
+                if (value) this.answerAfterEcho([value]);
             }
         })();
         const writer = this.inner.writable!.getWriter();
@@ -682,13 +693,16 @@ export class PracticePort implements SerialPortLike {
                 const kwp = isKwp(chunk);
                 hear(chunk, kwp);
                 const injected = practiceCar.lineDown ? undefined : takeInjection(chunk, kwp);
-                if (injected?.kind === 'slow') await new Promise((r) => setTimeout(r, injected.delayMs ?? 300));
-                else if (injected) {
+                if (injected && injected.kind !== 'slow') {
                     for (const out of injectedAnswer(injected, chunk, kwp)) this.controller?.enqueue(out);
                     return;
                 }
+                // The wire gives a request back at once, however long the module then takes.
+                this.echoOut = !practiceCar.lineDown;
+                if (this.echoOut) this.controller?.enqueue(Uint8Array.from(chunk));
+                if (injected) await new Promise((r) => setTimeout(r, injected.delayMs ?? 300));
                 const answer = await this.nativeAnswer(chunk) ?? practiceKwpAnswer(chunk);
-                if (answer) for (const out of answer) this.controller?.enqueue(out);
+                if (answer) this.answerAfterEcho(answer);
                 else await writer.write(chunk);
             },
         });

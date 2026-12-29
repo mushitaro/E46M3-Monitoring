@@ -4,7 +4,7 @@
  * This is NOT a mock of the link. A mock link proves the UI works; it proves
  * nothing about the link. To test the protocol — and above all to test a
  * destructive path — you simulate the DEVICE and drive the real
- * WebSerialTransport and Ds2Link classes through it.
+ * cable and link classes through it.
  *
  * What that buys:
  *   - the echo is produced by the "device", so echo verification is genuinely

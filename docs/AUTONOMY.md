@@ -108,7 +108,7 @@ guide が名乗るツールは `src/lib/bridge/tools.ts` の一覧だけ（`guid
 | どのモジュールがいるかは IDENT で選ぶ。非 M3 の車に M3 の電文を送らない。変種の分からないアドレスは「?」で IDENT だけ | `packages/monitoring-engine/src/variants.ts`（規則は `tools/sgbd/gen_variants.py`）、`Ds2Link.setSendGuard`、`packages/monitoring-engine/src/probe/scan.ts` | 0x12・0x32 は済（2026-11-10）。0x80（D_0080、KOMBI）は 2026-11-11。ほかのアドレスの規則は未 |
 | 停車中だけの読取（運営者の表の `r_misc`、学習値ほか）は、送る直前に DME の車速が 0 と読めたときだけ。読めなければ出さない。識別・故障・状態の値の読取は表で走行中も（2026-11-15） | `packages/monitoring-engine/src/link/session.ts` の事前読取（`preflight`）、`packages/monitoring-engine/src/vehicleState.ts` | 済（2026-10-27） |
 | 表が停車中だけにした読取を走行中にも送るかはオーナーが決める。アプリもアシスタントも格上げしない | `packages/monitoring-engine/src/ledger.ts` の `grantMovingOk`。画面は SESSION SYNC の WHILE MOVING（`views/sessions/MovingOkSection.tsx`、確認のあと、走行中は押せない）。`monitoring_ledger` は読むだけ | 済（画面は #9、2026-10-28）。認めた分はページを開いている間だけ |
-| 意味的失敗（0xB0 など）は再送しない。再送は transport の失敗だけ | `packages/ds2-core/src/link.ts` | 済（以前から） |
+| 意味的失敗（0xB0 など）は再送しない。再送は transport の失敗だけ | `packages/monitoring-engine/src/mate/link.ts` | 済（以前から） |
 | 読取以外は、運営者の表（`policy.ts`）の「誰が」に従う。画面の人のものは画面に置くだけ（`monitoring_stage`）。AI に開いたものは、AI が読み返してオーナーの「いいよ」のあと、停車中に、画面の RUN と同じ関門・測定・時間切れで始める（`monitoring_actuate`。SMG II の手順は `monitoring_procedure` が画面の手順のダイアログで最後まで走らせる）。走行中の AI は始めない。止めるは誰でもいつでも（`monitoring_stop_outputs`） | `mayRun`・`mayActuate`、`src/lib/actuation.ts`（`assistantMayStart`・`startActuation`、画面と AI が同じ道） | stage は段 3。AI の口は 2026-11-16（デモテスト S24） |
 | 値を取るジョブ（SMG II の STEUERN_STELLGLIED など）は、選んだ値の組でジョブ自身の SGBD のコードが組む電文が、EdiabasLib が同じ値で組む電文と一致する組だけを送る。画面も AI も、その組の中から組ごと選ぶ（値を一つずつ選ばせない）。オンのまま残る始めは、止める電文（同じ部品で止めの値）も一致しているときだけ、送る前に止めを手元に置く。PRACTICE と記録は部品ごと（`STEUERN_STELLGLIED(HYDROPUMPE)`） | `packages/monitoring-engine/src/sgbd/agreedFrame.ts`（`agreedFrameFrom`・`isAgreedFor`）、`mayRun`・`mayActuate` の `agreed`、`src/lib/agreedChoices.ts`、`startActuation` の `stop`。答えは `job-frames.oracle.json`（`tools/sgbd/gen_job_frames.py`） | 2026-11-17。一致を示すのは電文のバイトまで。部品が動くかは実車で |
 | キルリストで任意のジョブを即時に止める | `public/kill-list.json`、`packages/monitoring-engine/src/ledger.ts`、SW は precache しない | 取得と適用は済。D1 からの配信は段 2 |
@@ -134,7 +134,7 @@ guide が名乗るツールは `src/lib/bridge/tools.ts` の一覧だけ（`guid
 自動マージ（運営者 2026-11-13「取り込みを止めるのをやめてほしい」。2026-10-23 の PLAN §8-3 より広げた）：
 CI が通れば、どの変更も自動で取り込まれる。人の承認が残るのは表の `human` だけ——決まりそのもの（`.github/`・
 `.claude/`・`AGENTS.md`・`CLAUDE.md`・分類と声の OK の判定器・机の CLI と受け口）と、車に何を送ってよいかを決める所
-（`runGate`・台帳・作動のゲート・車両状態・変種の選び方 `variants`・`packages/ds2-core`・キルリスト・ゲートの入口。前の五つはエンジン `packages/monitoring-engine/src/` の中）。配信の前には
+（`runGate`・台帳・作動のゲート・車両状態・変種の選び方 `variants`・`packages/ds2-core`・リンクとその写し（`link/carLink.ts`・`mate`・`ds2-next`）・キルリスト・ゲートの入口。前の五つはエンジン `packages/monitoring-engine/src/` の中）。配信の前には
 デモテストが毎回回り、落ちれば配信しない。分類はパスの許可表と CI で決め、
 エージェントの判断にしない。`autonomy.yml` が PR に `autonomy:auto` か `autonomy:human` を付ける（ラベルは
 無ければ作る）。`autonomy-merge.yml` は、Claude のブランチ（`claude/*`。自律ループと開発のセッション）で `auto` のものだけを、CI が
@@ -148,7 +148,7 @@ CI が通れば、どの変更も自動で取り込まれる。人の承認が�
 `wait: 理由` を言う。`merge` の条件は三つ：その項目を書いたのが机でないこと（机のトークンは `desk` としてしか
 書けないので、ループは自分で OK を書けない）、項目が PR の最後のコミットより新しいこと（OK は言われた時点の
 中身にだけ効く）、変更が表の `owner` のパスに触れていないこと。`owner` は、決まりそのもの（`.github/`・
-`.claude/`・`AGENTS.md`・`CLAUDE.md`・分類と OK の判定）、`runGate`・台帳・作動のゲート・車両状態・変種の選び方・`ds2-core`・キルリスト、
+`.claude/`・`AGENTS.md`・`CLAUDE.md`・分類と OK の判定）、`runGate`・台帳・作動のゲート・車両状態・変種の選び方・`ds2-core`・リンクとその写し・キルリスト、
 机とゲートの入口で、これらは今までどおり運営者のアカウントだけが取り込む。声の OK は PR ごとで、「これからの
 分は全部」は無い。信頼の置き場所は 2026-11-09 の決まり（会話が運営者のアカウントで取り込む）と同じ——運営者の
 言葉を書き取るアシスタント——で、変わるのは取り込む手だけ。`src/lib/ownerOk.test.ts` が見る。

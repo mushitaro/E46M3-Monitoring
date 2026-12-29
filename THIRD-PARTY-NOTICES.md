@@ -257,14 +257,17 @@ concern code this deployment still does not run.
 ## 5. Shared code
 
 `packages/monitoring-engine/src/mate` is a copy of the sources of TSUNAGI///Mate
-(`mushitaro/mate-tsunagi`, MIT, same author): the USB cable, reached from a browser. Where each of its
-files comes from is in its own `PROVENANCE.md`.
+(`mushitaro/mate-tsunagi`, MIT, same author): the USB cable reached from a browser, and the exchange of
+one question and its answer. Where each of its files comes from is in its own `PROVENANCE.md`.
+
+`packages/monitoring-engine/src/ds2-next` is a copy of parts written for this app by the same author:
+the framing of the messages, the reads, and the logins.
 
 `packages/ds2-core` is extracted from the MSS54HP CSL Convert Tuner
-(`E46M3CSL_TuningTool`, MIT, same author). The DS2 conventions it encodes —
-echo verification, the electrical-vs-desync classifier, the retry/resync ordering,
-the CommandGate, the timing constants — were established by measurement on a real
-vehicle.
+(`E46M3CSL_TuningTool`, MIT, same author). Its link, logins and memory reads were replaced by the two
+copies above and removed. What is left is the names of addresses, statuses and errors, the
+electrical-vs-desync classifier, the field decoder, the simulated car, and cable classes this app does
+not use.
 
 **The comments in that package are the specification.** They record measurements,
 corrections, hypotheses that were tested and rejected, and the specific incident

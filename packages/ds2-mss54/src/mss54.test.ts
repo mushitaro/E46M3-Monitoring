@@ -8,7 +8,6 @@ import {
     toHex,
 } from '@tsunagi/ds2-core';
 import {
-    ERROR_MEMORY_RECORD_LENGTH,
     MSS54_BLOCKS_BY_SYMBOL,
     MSS54_CHANNELS,
     channelId,
@@ -16,13 +15,9 @@ import {
     MSS54_LIVE_COVERAGE,
     MSS54_LIVE_FIELD_COUNT,
     MSS54_LIVE_JOIN_REFUSALS,
-    SHADOW_RECORD_LENGTH,
     blockBySelection,
     decodeLiveBlock,
     liveBlockRequest,
-    maxRecordsPerResponse,
-    parseErrorMemoryEntries,
-    parseQuickTest,
     planBlockReads,
     type ChannelId,
 } from './index.ts';
@@ -326,92 +321,5 @@ describe('planBlockReads', () => {
         ]);
         // 'rpm' was the old PWA's dead default selection; block 99 does not exist.
         expect(unknown).toEqual(['3:rpm', '99:n']);
-    });
-});
-
-describe('error memory', () => {
-    it('reads an empty memory as no faults', () => {
-        expect(parseErrorMemoryEntries(positive([0x00, 0x00]), 'errorMemory')).toEqual([]);
-    });
-
-    it('decodes a record with its three freeze frames', () => {
-        const record = [
-            0x2a, // error code
-            0x08, // error type
-            0x03, // frequency counter
-            0x05, // logistics counter
-            // env set 1
-            0x11, 0x22, 0x33, 0x44, 0x01, 0x00,
-            // env set 2
-            0x55, 0x66, 0x77, 0x88, 0x00, 0x0a,
-            // env set 3
-            0x99, 0xaa, 0xbb, 0xcc, 0x12, 0x34,
-        ];
-        expect(record).toHaveLength(ERROR_MEMORY_RECORD_LENGTH);
-
-        const [entry] = parseErrorMemoryEntries(positive([0x01, ...record]), 'errorMemory');
-        expect(entry).toMatchObject({
-            source: 'errorMemory',
-            number: 1,
-            errorCode: 0x2a,
-            errorType: 0x08,
-            frequencyCounter: 0x03,
-            logisticsCounter: 0x05,
-            currentErrorType: null,
-        });
-        expect(entry.environmentSets).toHaveLength(3);
-        expect(entry.environmentSets[0]).toEqual({
-            condition1: 0x11, condition2: 0x22, condition3: 0x33, condition4: 0x44, counter: 0x0100,
-        });
-        expect(entry.environmentSets[2].counter).toBe(0x1234);
-    });
-
-    it('decodes shadow records, which carry two extra bytes', () => {
-        const record = new Array(SHADOW_RECORD_LENGTH).fill(0);
-        record[0] = 0x7f; // code
-        record[1] = 0x01; // type
-        record[2] = 0x02; // current error type
-        record[3] = 0x03; // current filter
-        record[4] = 0x04; // frequency
-        record[5] = 0x05; // logistics
-
-        const [entry] = parseErrorMemoryEntries(positive([0x01, ...record]), 'shadow');
-        expect(entry).toMatchObject({
-            source: 'shadow',
-            errorCode: 0x7f,
-            currentErrorType: 0x02,
-            currentFilter: 0x03,
-            frequencyCounter: 0x04,
-            logisticsCounter: 0x05,
-        });
-    });
-
-    it('continues numbering across batched reads', () => {
-        const two = [...new Array(ERROR_MEMORY_RECORD_LENGTH).fill(0), ...new Array(ERROR_MEMORY_RECORD_LENGTH).fill(0)];
-        const entries = parseErrorMemoryEntries(positive([0x02, ...two]), 'errorMemory', 12);
-        expect(entries.map((e) => e.number)).toEqual([12, 13]);
-    });
-
-    it('rejects a payload that is not a whole number of records', () => {
-        // Truncating here would silently drop the tail of the fault list, which
-        // for a diagnostic tool looks exactly like a clean car.
-        const partial = new Array(ERROR_MEMORY_RECORD_LENGTH - 3).fill(0);
-        expect(() => parseErrorMemoryEntries(positive([0x01, ...partial]), 'errorMemory')).toThrowError(
-            expect.objectContaining({ code: 'PAYLOAD_TOO_SHORT' }),
-        );
-    });
-
-    it('sizes a batch so it fits one DS2 response', () => {
-        expect(maxRecordsPerResponse('errorMemory')).toBe(11); // floor(250/22)
-        expect(maxRecordsPerResponse('shadow')).toBe(10); // floor(250/24)
-    });
-
-    it('parses a quicktest', () => {
-        const q = parseQuickTest(positive([0x02, 0x00, 0x05, 0x01, 0x00]), 'errorMemory');
-        expect(q).toEqual({ source: 'errorMemory', status: 0x02, counterA: 5, counterB: 256 });
-    });
-
-    it('rejects a quicktest of the wrong length', () => {
-        expect(() => parseQuickTest(positive([0x02, 0x00]), 'errorMemory')).toThrow();
     });
 });

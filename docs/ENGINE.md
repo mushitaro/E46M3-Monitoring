@@ -26,6 +26,7 @@ E46M3 /// MONITORING の診断エンジンを、画面から切り離した部�
 | 役目 | ファイル |
 |---|---|
 | リンクのセッション（React を持たない核）。送るガード・停車の事前読取・IDENT による変種の確認・走行の境目・ハートビートの判断 | `link/session.ts`（`src/hooks/useDs2Link.ts` から移した）、`link/types.ts` |
+| 車との一往復。門に訊いてから送る・モジュールごとの休み・エラーの番号 | `link/carLink.ts`、`ds2Frame.ts`、`mss54Faults.ts` |
 | 薄い React のフック（`@tsunagi/monitoring-engine/react`） | `react.ts` の `useLinkSession` |
 | 電文の台帳と送るかの判断 | `telegrams.ts`、`moduleProtocol.ts`、`kwpOnDs2.ts`、`policy.ts`、`runGate.ts`、`stopReasons.ts`、`actuationGate.ts`、`ledger.ts`、`vehicleState.ts` |
 | SGBD の分類を読む（`classify.py` の結果） | `ecuCatalog.ts`、`jobOps.ts`、`humanName.ts` |
@@ -41,14 +42,24 @@ E46M3 /// MONITORING の診断エンジンを、画面から切り離した部�
 | 非公開データの受け取り口 | `ecuData.ts`（§4） |
 | 試験の道具（入口には入れない。`/testing/*`） | `testing/shipped.ts`、`testing/variantFixture.ts` |
 
-電文の符号化そのもの（フレーム、エコー、再送）は前からの `packages/ds2-core`、
-MSS54 の表と解読は `packages/ds2-mss54`。エンジンはこの二つに名前で依存する。
+車との通信は二つの写しで動く（2026-12-29）。
 
-ブラウザからケーブルにつなぐ所（Web Serial / WebUSB）は Mate（`mushitaro/mate-tsunagi`）で、その `src/` の写しが
-`src/mate/` にある（2026-12-29）。DS2 の回線の設定、エラーの番号、`?transport=` は `src/link/cable.ts` が付ける。
-写しをパッケージにせずエンジンの中に置くのは、エンジンを submodule で取り込む Mainstay のロックファイルを変えずに
-済ませるため。ここで編集せず、向こうを直して `node scripts/verify-mate-sync.mjs --update <clone>`。`ds2-core` にも
-前からの接続の部品が残っているが、このアプリは使っていない（`ds2-core` 自身の試験と、写しを持つほかのアプリのため）。
+| 写し | 元 | 持つもの |
+|---|---|---|
+| `src/mate/` | Mate（`mushitaro/mate-tsunagi`）の `src/` | ケーブル（Web Serial / WebUSB）、一往復、聞き直し、休みの取り方、送る前に訊く門の口 |
+| `src/ds2-next/` | `E46M3-Monitoring-data` の `ds2-next/src/` | 電文の枠、識別・故障・番地の読み取り、ログイン |
+
+二つは `peer.ts` という同じ約束でつながり、どちらも車のどのモジュールに何を送ってよいかを知らない。それを決めるのは
+今までどおり `runGate.ts` と、`link/carLink.ts` の `setSendGuard`（送る直前にどの電文も通る）。どの版の写しかは
+`mate.vendor.json` 一つに書いてあり、`node scripts/verify-mate-sync.mjs --update mate|ds2-next <clone>` で替える。
+写しは編集しない。写しをパッケージにせずエンジンの中に置くのは、エンジンを submodule で取り込む Mainstay の
+ロックファイルを変えずに済ませるため。
+
+前からの部品で残っているもの：
+
+- `packages/ds2-core`：名前と番号（宛先・状態・エラー）、エコーの食い違いの見分け、値の読み出し、模擬の車。ケーブルの部品も
+  残っているが、このアプリは使っていない。
+- `packages/ds2-mss54`：MSS54 の状態の値と学習値の表と解読、故障の記録の形。
 
 ### 画面に残したもの（`src/`）
 
@@ -114,7 +125,7 @@ MSS54 の表と解読は `packages/ds2-mss54`。エンジンはこの二つに�
 
 ### 使う側の決まり（GREN BLUE SUITE も同じ）
 
-- **車に送れるのは `LinkSession` の操作だけ。** 送るガード（`Ds2Link.setSendGuard`）、IDENT での変種の確認、
+- **車に送れるのは `LinkSession` の操作だけ。** 送るガード（`CarLink.setSendGuard`）、IDENT での変種の確認、
   停車の事前読取（DME の車速 0。部品を動かすものは電圧とエンジンの状態も）、`runGate` の判断は全部セッションの中にあり、画面からは迂回できない。
 - **`clearFaults` は確認しない。** 呼ぶ前に、停車中に、画面で人に確かめるのは呼ぶ側の仕事（このアプリでは
   確認ダイアログ）。送る関数が確認を持つと、確認なしで呼べる関数になるから。

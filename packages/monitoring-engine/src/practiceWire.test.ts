@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import { Ds2Address, Ds2Link } from '@tsunagi/ds2-core';
 import { serialTransport, type CableTransport } from './link/cable.ts';
+import { CarLink } from './link/carLink.ts';
 import { PracticePort } from './practiceEcu.ts';
 import { driveNow, practiceCar, practiceSpeed, resetPracticeCar } from './practiceCar.ts';
 
@@ -19,7 +19,7 @@ async function link() {
     const port = new PracticePort([0x32, 0x56]);
     const transport = serialTransport(async () => port as never);
     opened.push(transport);
-    const l = new Ds2Link(transport, { address: Ds2Address.DME, timings: { responseTimeoutMs: 120, retryDelayMs: 1 } });
+    const l = new CarLink(transport, { practice: true, waitMs: 120 });
     await l.connect();
     return l;
 }

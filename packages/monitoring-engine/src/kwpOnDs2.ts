@@ -10,15 +10,15 @@
  *
  * Only the framing differs from DS2's: the length is in the fourth byte and counts the data alone, so
  * an answer is `byte[3] + 5` bytes long; the first answer byte may take 1000 ms; the next request
- * waits 25 ms after an answer (the SGBD's own timings). The link's DS2 exchange reads the length from
- * the second byte, so this one is its own, run under the link's gate so one frame is in flight at a time.
+ * waits 25 ms after an answer (the SGBD's own timings). The framing is `ds2-next`'s, and the frames go
+ * through the link (`HeldLine.kwp` in link/carLink.ts), under its gate, so one frame is in flight at a time.
  *
  * Nothing here is observed yet: no answer from a MK60 has been read. What an answer must look like
  * is ISO 14230's convention (format B8, target the tester F1, source the module, positive SID + 0x40,
  * negative 7F <SID> <code>) and is checked only as far as it decides where a frame ends. An answer
  * that does not fit is kept with its bytes in the error, because those bytes are the finding.
  */
-import { Ds2Error, toHex, type Ds2ByteTransport } from '@tsunagi/ds2-core';
+import { kwpFraming } from './ds2-next/index.ts';
 
 /** The first byte of every frame: on the K-line it is where DS2 keeps its address, so 0xB8 is the module's wire address. */
 export const KWP_FORMAT = 0xb8;
@@ -51,9 +51,7 @@ export const xorOf = (bytes: ArrayLike<number>): number => {
 
 /** The wire frame for `data` to `target`. */
 export function kwpRequest(target: number, data: Uint8Array): Uint8Array {
-    const head = [KWP_FORMAT, target, KWP_TESTER, data.length];
-    const body = [...head, ...data];
-    return Uint8Array.from([...body, xorOf(body)]);
+    return kwpFraming.encode(target, data);
 }
 
 /** A telegram as KWP-on-DS2 — the right shape, length and checksum — or null. */
@@ -71,52 +69,6 @@ export interface KwpAnswer {
     data: Uint8Array;
     /** The whole answer frame as it came. */
     bytes: Uint8Array;
-}
-
-const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
-
-/**
- * Send one frame and read its answer. Throws a Ds2Error — the link's own vocabulary, so the screen and
- * the read records classify it as they classify a DS2 failure — with the bytes read in its message.
- */
-export async function kwpExchange(transport: Ds2ByteTransport, frame: KwpFrame, timeoutMs = KWP_TIMEOUT_MS): Promise<KwpAnswer> {
-    const request = kwpRequest(frame.target, frame.data);
-    await sleep(KWP_IDLE_MS);
-    // Whatever the line carried in the quiet (a module talking to itself) is not this answer.
-    transport.purge();
-    await transport.write(request);
-    // The K-line is half-duplex: the request comes back first.
-    const echo = await transport.readExact(request.length, timeoutMs);
-    if (toHex(echo) !== toHex(request)) {
-        throw new Ds2Error('ECHO_MISMATCH', `Unexpected K-line echo (sent ${toHex(request)}, got ${toHex(echo)})`, {
-            kind: 'desync',
-            detail: { sent: toHex(request), got: toHex(echo) },
-        });
-    }
-    const head = await transport.readExact(4, timeoutMs);
-    if (head[0] !== KWP_FORMAT || head[1] !== KWP_TESTER || head[2] !== frame.target) {
-        throw new Ds2Error('ADDRESS_MISMATCH', `KWP answer out of frame: expected b8 f1 ${frame.target.toString(16)}, got ${toHex(head)}`, {
-            kind: 'desync',
-            detail: { got: toHex(head) },
-        });
-    }
-    const rest = await transport.readExact(head[3] + 1, timeoutMs);
-    const bytes = new Uint8Array(4 + rest.length);
-    bytes.set(head, 0);
-    bytes.set(rest, 4);
-    if (xorOf(bytes.subarray(0, bytes.length - 1)) !== bytes[bytes.length - 1]) {
-        throw new Ds2Error('CHECKSUM_MISMATCH', `KWP answer checksum does not add up: ${toHex(bytes)}`, { kind: 'desync', detail: { got: toHex(bytes) } });
-    }
-    const data = bytes.slice(4, 4 + head[3]);
-    // The SGBD's next request waits this long after an answer.
-    await sleep(KWP_REGEN_MS);
-    if (data[0] === 0x7f) {
-        throw new Ds2Error('NEGATIVE_RESPONSE', `The module refused service 0x${(data[1] ?? 0).toString(16)} (code 0x${(data[2] ?? 0).toString(16)}): ${toHex(bytes)}`, {
-            kind: 'refused',
-            detail: { got: toHex(bytes), service: data[1] ?? null, code: data[2] ?? null },
-        });
-    }
-    return { data, bytes };
 }
 
 export interface KwpDtc {

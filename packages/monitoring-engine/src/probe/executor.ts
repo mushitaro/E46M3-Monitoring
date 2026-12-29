@@ -26,7 +26,7 @@
  *     same cycle, and waits otherwise. Nothing here tells anyone to drive.
  */
 
-import { Ds2Address, buildDs2Frame, buildReadMemoryPayload, isDs2Error, toHex, type Ds2Frame, type Ds2Link } from '@tsunagi/ds2-core';
+import { Ds2Address, isDs2Error, toHex, type Ds2Frame } from '@tsunagi/ds2-core';
 import {
     MSS54_ADAPTATION_BLOCKS,
     adaptationBlockMinLength,
@@ -36,14 +36,17 @@ import {
     decodeLiveBlock,
     formatErrorCode,
     liveBlockRequest,
-    parseErrorMemoryEntries,
     planBlockReads,
     type ChannelId,
     type LiveValueBlock,
 } from '@tsunagi/ds2-mss54';
+import { mss54 } from '../ds2-next/index.ts';
+import { bodyOf, buildDs2Frame } from '../ds2Frame.ts';
 import type { CatalogJob } from '../ecuCatalog.ts';
 import type { Ledger } from '../ledger.ts';
+import type { CarLink } from '../link/carLink.ts';
 import type { ModuleProtocol } from '../moduleProtocol.ts';
+import { mss54FaultsIn } from '../mss54Faults.ts';
 import { isReadOnlyControl, mayRun, mayRunProtocolRead, telegramBytes, type RunBlockKey } from '../runGate.ts';
 import { nativeMeasurement, type NativeMeasurement } from '../sgbd/nativeMeasurement.ts';
 import { answerFrame, decodeFaultRead, decodeRead, telemetryValues, foldResults, type ReadValue, type SgbdFaultRead, type SgbdResultsTable } from '../sgbd/results.ts';
@@ -106,7 +109,7 @@ export interface ProbeDeps {
     measurementExchange?(module: string, spec: NativeMeasurement, job: CatalogJob): Promise<{ value: number | null; request: string; response: string }>;
     /** Whether the connected engine supports MSS54 blocks. LinkSession supplies the identified fitment. */
     mss54?: boolean;
-    link: Ds2Link;
+    link: CarLink;
     module(moduleId: string): ProbeModule | null;
     /** Read each time: a kill list that arrives mid-run applies to the next frame. */
     ledger(): Ledger;
@@ -386,9 +389,19 @@ export async function runProbe(plan: ProbePlan, deps: ProbeDeps): Promise<ProbeR
                 continue;
             }
             try {
-                const frame = await dme.exchangeWithRetry(0x06, buildReadMemoryPayload(segment, parseInt(s.address, 16), s.bytes), { attempts: 2 });
-                deps.link.assertPositive(frame, `RAM ${s.address}`);
-                values[`ram:${s.address}`] = frame.payload.length >= s.bytes ? beUint(frame.payload.slice(0, s.bytes)) : null;
+                const bytes = await mss54.memory(
+                    {
+                        read: async (body) => {
+                            const frame = await dme.exchangeWithRetry(body[0], body.slice(1), { attempts: 2 });
+                            deps.link.assertPositive(frame, `RAM ${s.address}`);
+                            return bodyOf(frame.controlOrStatus, frame.payload);
+                        },
+                    },
+                    segment,
+                    parseInt(s.address, 16),
+                    s.bytes,
+                );
+                values[`ram:${s.address}`] = beUint(bytes);
             } catch (e) {
                 if (gateHeld(e)) {
                     held = true;
@@ -816,7 +829,7 @@ export async function runProbe(plan: ProbePlan, deps: ProbeDeps): Promise<ProbeR
                 }
                 answers.push({ request: f.hex, frame });
                 // A fault read's faults, once every frame has answered: on its last exchange.
-                const faults = s.kind === 'faults' && answers.length === frames.length ? faultsOf(mod, answers) : null;
+                const faults = s.kind === 'faults' && answers.length === frames.length ? await faultsOf(mod, answers) : null;
                 record({ step: s.n, module: s.module, what, request: f.hex, response, outcome: 'ok', motion, ...(decoded ? { values: decoded.values } : {}), ...(faults ? { faults } : {}) });
                 if (motion === 'parked') deps.onObserved?.({ id: `${s.module}:${what}`, telegram: f.hex, response, at: deps.now() });
             } catch (e) {
@@ -1044,13 +1057,13 @@ export async function runProbe(plan: ProbePlan, deps: ProbeDeps): Promise<ProbeR
     }
 
     /** A DS2 fault read's faults: the MSS54's from its layout, any other module's by its own FS_LESEN code. */
-    function faultsOf(mod: ProbeModule, answers: Array<{ request: string; frame: Ds2Frame }>): ProbeFault[] | null {
+    async function faultsOf(mod: ProbeModule, answers: Array<{ request: string; frame: Ds2Frame }>): Promise<ProbeFault[] | null> {
         try {
             if (mod.protocol.decoder === 'mss54') {
                 const i = mod.protocol.faults.findIndex((f) => f.payload[0] === 0x01);
                 const a = i >= 0 ? answers[i] : undefined;
                 if (!a) return null;
-                return parseErrorMemoryEntries(a.frame, 'errorMemory').map((f) => {
+                return (await mss54FaultsIn(a.frame)).map((f) => {
                     const code = formatErrorCode(f.errorCode);
                     return { code, text: mod.faultText?.(code) ?? null, kinds: [`type ${formatErrorCode(f.errorType)}`, `count ${f.frequencyCounter}`] };
                 });

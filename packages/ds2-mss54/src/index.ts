@@ -33,26 +33,13 @@ export {
 } from './liveValues.ts';
 
 export {
-    parseErrorMemoryEntries,
-    parseQuickTest,
-    maxRecordsPerResponse,
-    recordLength,
     formatErrorCode,
     ERROR_MEMORY_RECORD_LENGTH,
-    SHADOW_RECORD_LENGTH,
-    MAX_RESPONSE_PAYLOAD_LENGTH,
     type ErrorMemoryEntry,
     type ErrorMemoryQuickTest,
     type ErrorMemorySource,
     type EnvironmentSet,
 } from './errorMemory.ts';
-
-export {
-    IDENT_REQUEST,
-    ERROR_MEMORY_QUICKTEST,
-    ERROR_MEMORY_ENTRIES,
-    SHADOW_MEMORY_ENTRIES,
-} from './requests.ts';
 
 // Adaptations are a separate export from live values on purpose — see the note
 // in adaptations.ts about why a lifetime misfire counter must not turn up in

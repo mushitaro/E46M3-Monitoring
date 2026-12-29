@@ -263,7 +263,7 @@ export class WebUsbFtdiTransport extends BufferedByteTransport implements Ds2Byt
      * run is the thing that matters.
      *
      * **Deliberately not on `Ds2ByteTransport`.** Only this backend has a latency timer at all, and
-     * `Ds2Link` must not know which backend it is holding; the hook that owns the run boundary
+     * the link must not know which backend it is holding; the hook that owns the run boundary
      * operates it instead.
      */
     async setLatencyTimer(mode: 'log' | 'idle'): Promise<void> {
@@ -585,7 +585,7 @@ export class WebUsbFtdiTransport extends BufferedByteTransport implements Ds2Byt
      * flush is a real one that reaches the chip's FIFO rather than only the bytes already handed to
      * us. The settle default is 100 ms and identical to that backend's, because it is sized to the
      * break/idle condition on the wire, not to anything about the host API — and it is a parameter
-     * for the same reason: `Ds2Link.drainUntilQuiet` lengthens it on each attempt, and a hardcoded
+     * for the same reason: the link lengthens it on each attempt, and a hardcoded
      * wait would put that number where the link's escalation cannot reach it.
      */
     async recoverRead(settleMs = 100): Promise<void> {

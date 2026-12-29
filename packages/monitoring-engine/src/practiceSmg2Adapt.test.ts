@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import { Ds2Address, Ds2Link, simulatedPort } from '@tsunagi/ds2-core';
+import { simulatedPort } from '@tsunagi/ds2-core';
 import { serialTransport, type CableTransport } from './link/cable.ts';
+import { CarLink } from './link/carLink.ts';
 import { SMG2_ADAPT_BYTES, SMG2_CLUTCH_DEFAULT_BYTES, practiceCar, resetPracticeCar } from './practiceCar.ts';
 import { practiceBus } from './practiceEcu.ts';
 import { answerFrame, foldResults, type SgbdResultsTable } from './sgbd/results.ts';
@@ -25,7 +26,7 @@ async function smg() {
     const { requestPort } = simulatedPort(practiceBus([0x32]));
     const transport = serialTransport(requestPort);
     opened.push(transport);
-    const link = new Ds2Link(transport, { address: Ds2Address.DME, timings: { responseTimeoutMs: 80, retryDelayMs: 1 } });
+    const link = new CarLink(transport, { practice: true, waitMs: 80 });
     await link.connect();
     return link.to(0x32);
 }

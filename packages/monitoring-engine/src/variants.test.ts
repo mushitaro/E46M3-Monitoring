@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import { Ds2Address, Ds2Link, isDs2Error, simulatedPort, toHex } from '@tsunagi/ds2-core';
+import { isDs2Error, simulatedPort, toHex } from '@tsunagi/ds2-core';
 import { serialTransport, type CableTransport } from './link/cable.ts';
+import { CarLink } from './link/carLink.ts';
 import { blockBySelection, liveBlockRequest } from '@tsunagi/ds2-mss54';
 import type { EcuIndex } from './ecuCatalog.ts';
 import { moduleProtocol } from './moduleProtocol.ts';
@@ -172,7 +173,7 @@ describe('over the PRACTICE bus', () => {
         const { port, requestPort } = simulatedPort(practiceBus([0x32]));
         const transport = serialTransport(requestPort);
         opened.push(transport);
-        const link = new Ds2Link(transport, { address: Ds2Address.DME, timings: { responseTimeoutMs: 80, retryDelayMs: 1 } });
+        const link = new CarLink(transport, { practice: true, waitMs: 80 });
         const fitment = new Map<number, Fitted>();
         link.setSendGuard((frame) => frameVerdict(frame, fitment, FIXTURE_RULES, new Set([0x12, 0x32])));
         await link.connect();

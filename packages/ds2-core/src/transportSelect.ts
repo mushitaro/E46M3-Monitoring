@@ -132,7 +132,7 @@ interface LatencyTunable {
  *
  * Asked of the OBJECT rather than with `instanceof`, so the caller never has to import the FTDI
  * class to find out. That matters more than it looks: the hook operates this at a run boundary,
- * and the whole reason the knob is off `Ds2ByteTransport` is that `Ds2Link` must not know which
+ * and the whole reason the knob is off `Ds2ByteTransport` is that the link must not know which
  * backend it is holding. A hook that reached for the class would put that knowledge back one layer
  * up.
  *

@@ -1,18 +1,15 @@
 /**
  * @tsunagi/ds2-core — ECU-agnostic BMW DS2 protocol core.
  *
- * Layering (keep these separate; most link bugs are a layer reaching past its
- * own concern):
+ * The link (exchanges, repeats, the gate before every send), the logins and the
+ * memory reads are not here any more: `packages/monitoring-engine/src/link/carLink.ts`
+ * runs them on `src/mate` and `src/ds2-next`. What is left:
  *
- *   codec      this package's pure modules — frame, echo, login, memory,
- *              blockDecoder. No I/O, no DOM, no framework. Testable offline,
- *              and where the highest-value diagnostics live.
- *   transport  owns the port, a read buffer, readExact, purge/recover.
- *              Must not know the protocol.
- *   link       exchanges, retries, the command gate, high-level operations.
- *              Must not know about React.
- *   hook       link *state* for the UI, error surfacing, the heartbeat timer.
- *              Must not contain protocol logic.
+ *   codec      frame, echo, blockDecoder, and the errors the screens name.
+ *              No I/O, no DOM, no framework.
+ *   transport  owns the port and a read buffer. The app opens its cable through
+ *              `src/link/cable.ts` instead; these stay for the copies that use them.
+ *   simulator  the made-up car the tests and PRACTICE talk to.
  *
  * The comments in this package are the specification. They record measurements
  * taken on a real vehicle, corrections to earlier conclusions, hypotheses that
@@ -43,27 +40,6 @@ export {
     ELECTRICAL_FAULT_CHECKLIST,
     type EchoMismatchAnalysis,
 } from './echo.ts';
-
-export {
-    calculateLoginKey,
-    buildSeedRequestPayload,
-    buildKeyPayload,
-    isAlreadyUnlockedResponse,
-    isSeedResponse,
-    DS2_DEFAULT_ACCESS_LEVEL,
-    DS2_SEED_FRAME_LENGTH,
-    DS2_ALREADY_UNLOCKED_LENGTH,
-} from './login.ts';
-
-export {
-    buildReadMemoryPayload,
-    buildWriteMemoryPayload,
-    parseWriteResult,
-    describeVerifyByte,
-    isVerifyByteOk,
-    DS2_MAX_WRITE_COUNT,
-    type Ds2WriteResult,
-} from './memory.ts';
 
 export {
     decodeField,
@@ -104,16 +80,6 @@ export {
 
 export { isWebUsbSupported, getUsb } from './webUsbTypes.ts';
 export type { USBDevice, USBLike, USBConnectionEvent } from './webUsbTypes.ts';
-
-export {
-    Ds2Link,
-    DS2_DEFAULT_TIMINGS,
-    type Ds2Timings,
-    type Ds2LinkOptions,
-    type Ds2Target,
-    type RetryOptions,
-    type SendGuard,
-} from './link.ts';
 
 export { isWebSerialSupported, getSerial } from './webSerialTypes.ts';
 export type {

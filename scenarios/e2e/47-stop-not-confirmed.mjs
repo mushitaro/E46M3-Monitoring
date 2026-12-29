@@ -1,5 +1,5 @@
 import { connectPractice, tool } from './_lib.mjs';
-import { PUMP_OFF, PUMP_ON, always, armedOnScreen, check, pageNow, screenText, setCar, wireSince } from './_ij.mjs';
+import { PUMP_OFF, PUMP_ON, always, armedOnScreen, check, getCar, pageNow, screenText, setCar, wireSince } from './_ij.mjs';
 
 /**
  * A stop nobody answered is never said as a stop (2026-12-29).
@@ -73,26 +73,16 @@ const pulled = (when) =>
         await setCar(page, { lineDown: true });
         return until(page, async () => (/接続が切れました/.test(await screenText(page)) ? true : '切れたと言わない'));
     });
-const connectAgain = (when) =>
-    check(`${when}：CONNECT でつなぎ直しても、止まったとは言わない`, async (page, st) => {
-        st.up = await pageNow(page);
-        await setCar(page, { lineDown: false });
-        await press(page, 'CONNECT');
-        const r = await until(page, async () => ((await tool(page, 'monitoring_status')).link === 'connected' ? true : 'つながらない'));
-        if (r !== true) return r;
-        await page.waitForTimeout(2500);
-        const t = await screenText(page);
-        const claim = t.split('\n').find((l) => /油圧ポンプ/.test(l) && CLAIMS.test(l));
-        if (claim) return `止まったと言う：${claim}`;
-        return (await armedOnScreen(page)) ? '動作中の表示が残る' : true;
-    });
+const connected = async (page) => until(page, async () => ((await tool(page, 'monitoring_status')).link === 'connected' ? true : 'つながらない'));
+const stopsSince = async (page, t) => (await wireSince(page, t)).filter((f) => f.hex === PUMP_OFF).length;
 
 const scenario = {
     id: 'S47',
     title: '止まったと確かめられない時に「止めた」と言わない',
     story:
         '油圧ポンプの動作中にケーブルが抜け、DISCONNECT を押す。止める電文は車に届いていないので、画面は「止めました」とも' +
-        '「接続が戻りました」とも言わず、確かめられていないことを言う。STOP を押した時も、画面を開き直した時も同じ。',
+        '「接続が戻りました」とも言わず、確かめられていないことを言う。STOP を押した時も、画面を開き直した時も同じ。' +
+        'CONNECT でつなぎ直すと、同じモジュールにだけ、止める電文を一度送り、答えを見てから「止めました」と言う。',
     steps: always([
         connectPractice[0],
         { ui: 'module', value: 'smg2', means: 'SMG II を選ぶ' },
@@ -118,14 +108,65 @@ const scenario = {
             const l = (await tool(page, 'monitoring_status')).lastStop;
             return l && l.answered === false && l.how !== 'lineBack' && /not confirmed/i.test(l.note ?? '') ? true : JSON.stringify(l);
         }),
-        connectAgain('抜けて DISCONNECT'),
-        // While the line is down the practice wire keeps what was written to it, though the car hears nothing:
-        // what counts is what goes once the car hears again.
-        check('抜けて DISCONNECT：車に聞こえるようになってからも、止める電文は出ていない（だから止めたと言えない）', async (page, st) => {
-            const off = (await wireSince(page, st.up)).filter((f) => f.hex === PUMP_OFF).length;
+        // The operator, 2026-12-29: a stop nobody answered goes once more when the link is opened again.
+        check('挿し直して CONNECT：止める電文が一度だけ車に届き、答えを見てから「止めました」と言う', async (page, st) => {
+            st.up = await pageNow(page);
+            await setCar(page, { lineDown: false });
+            await press(page, 'CONNECT');
+            const c = await connected(page);
+            if (c !== true) return c;
+            const said = await until(page, async () => (/接続が戻りました。油圧ポンプを止めました/.test(await screenText(page)) ? true : '止めたと言わない'));
+            if (said !== true) return said;
+            await page.waitForTimeout(1500);
+            const off = await stopsSince(page, st.up);
+            return off === 1 ? true : `止める電文 ${off} 通`;
+        }),
+        check('挿し直して CONNECT：動かす電文は送っていない', async (page, st) => {
+            const on = (await wireSince(page, st.up)).filter((f) => f.hex === PUMP_ON).length;
+            return on === 0 ? true : `動かす電文 ${on} 通`;
+        }),
+        check('もう一度 DISCONNECT・CONNECT しても、止める電文は送らない', async (page) => {
+            const from = await pageNow(page);
+            await press(page, 'DISCONNECT');
+            await page.waitForTimeout(1000);
+            await press(page, 'CONNECT');
+            const c = await connected(page);
+            if (c !== true) return c;
+            await page.waitForTimeout(2000);
+            const off = await stopsSince(page, from);
             return off === 0 ? true : `止める電文 ${off} 通`;
         }),
         { shot: 's03-connected-again' },
+
+        // ---- 別の変速機につながった時
+        pumpOn('別の車'),
+        pulled('別の車'),
+        check('別の車：DISCONNECT のあと、身元の違う SMG II につなぐと、止める電文を送らず、確かめられていないままにする', async (page) => {
+            await press(page, 'DISCONNECT');
+            const d = await until(page, async () => ((await tool(page, 'monitoring_status')).link === 'disconnected' ? true : '切断されない'));
+            if (d !== true) return d;
+            const from = await pageNow(page);
+            const { idents } = await getCar(page);
+            const other = { ...idents, 0x32: { hw: '2F', diag: '01' } };
+            await setCar(page, { lineDown: false, idents: other });
+            await press(page, 'CONNECT');
+            const c = await connected(page);
+            if (c !== true) return c;
+            await page.waitForTimeout(2500);
+            const off = await stopsSince(page, from);
+            const r = off === 0 ? await notClaimed(page) : `止める電文 ${off} 通`;
+            await setCar(page, { idents });
+            return r;
+        }),
+        check('別の車：元の車につなぎ直すと、そこで一度送って止める', async (page) => {
+            const from = await pageNow(page);
+            await press(page, 'DISCONNECT');
+            await page.waitForTimeout(1000);
+            await press(page, 'CONNECT');
+            const said = await until(page, async () => (/接続が戻りました。油圧ポンプを止めました/.test(await screenText(page)) ? true : '止めたと言わない'));
+            const off = await stopsSince(page, from);
+            return said === true && off !== 1 ? `止める電文 ${off} 通` : said;
+        }),
 
         // ---- 抜けたあと STOP。その前に一度ふつうに止め、前の「止めた」が今の停止の顔で残らないことも見る
         pumpOn('ふつうの STOP'),

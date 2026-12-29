@@ -11,7 +11,7 @@ import {
     type StopHow,
     type Stopped,
 } from '../lib/arming';
-import type { ActuationPermit, SendRequirement } from '@tsunagi/monitoring-engine';
+import type { ActuationPermit, SendRequirement, StopIdentity } from '@tsunagi/monitoring-engine';
 
 /**
  * The React skin over `lib/arming`. The rules live there and are tested there;
@@ -41,6 +41,10 @@ import type { ActuationPermit, SendRequirement } from '@tsunagi/monitoring-engin
 export interface ArmingLink {
     /** Send a job's telegram. The same call the run path uses. */
     send: (jobId: string, hex: string, requires?: SendRequirement, permit?: ActuationPermit) => Promise<unknown>;
+    /** Who is at the module's address, as heard while its part was on (link session `identityNow`). */
+    identityNow?: (moduleId: string) => StopIdentity | null;
+    /** A stop after a reconnect, only to a module that identifies itself the same (link session `stopAgain`). */
+    stopAgain?: (jobId: string, hex: string, permit: ActuationPermit, was: StopIdentity) => Promise<unknown>;
     /** The stops, written straight to the transport as the page goes away (link session `lastGasp`). */
     lastGasp?: (stopHexes: readonly string[]) => number;
 }
@@ -90,6 +94,11 @@ export interface Arming {
     last: Stopped | null;
     /** The stops sent with no answer (the line was gone): sent again once the line is back. */
     resendUnconfirmed: () => Promise<Stopped[]>;
+    /**
+     * The link was opened again: each stop still unanswered goes once more, if the module is the one it was
+     * for (owner, 2026-12-29). Once: a second reconnect does not send it again.
+     */
+    resendAfterConnect: () => Promise<Stopped[]>;
     /** The page is going away: write every stop to the wire now, and leave word of it for the next page. */
     leave: () => void;
 }
@@ -103,6 +112,8 @@ export function useActuatorArming(link: ArmingLink): Arming {
     const armedRef = useRef<ArmedMap>(NO_ARMED);
     // Stops nobody answered (the line was gone), oldest first.
     const unconfirmed = useRef<ArmedJob[]>([]);
+    // Who each of those was for, until it has gone once after a reconnect.
+    const forConnect = useRef(new Map<ArmedJob, StopIdentity>());
     // The link's calls, read when a stop goes rather than when a callback was made.
     const linkRef = useRef(link);
     useEffect(() => {
@@ -132,19 +143,43 @@ export function useActuatorArming(link: ArmingLink): Arming {
         [write],
     );
 
+    /** One stop's outcome: kept for the line or the next connection when nothing answered it, and said. */
+    const settle = useCallback((entry: ArmedJob, how: StopHow, confirmed: boolean): Stopped => {
+        for (const e of unconfirmed.current) if (e.jobId === entry.jobId) forConnect.current.delete(e);
+        unconfirmed.current = unconfirmed.current.filter((e) => e.jobId !== entry.jobId);
+        if (!confirmed) {
+            unconfirmed.current.push(entry);
+            const was = entry.moduleId ? linkRef.current.identityNow?.(entry.moduleId) : null;
+            if (was) forConnect.current.set(entry, was);
+        }
+        const done: Stopped = { entry, how, at: Date.now(), confirmed };
+        setLast(done);
+        return done;
+    }, []);
+
     const sendStop = useCallback(async (entry: ArmedJob, how: StopHow): Promise<Stopped> => {
         // `none`: a STOP is never held back by the speed preflight. A failed speed read must not
         // be the reason an output stays energised. On a car it carries the permit its start was given.
         // A failure is swallowed on purpose: the link's own log records it, and rethrowing here would
         // abort `stopAll` partway and leave later outputs energised because an earlier one failed.
         const answer = await linkRef.current.send(entry.stopJobId, entry.stopHex, 'none', entry.stopPermit).catch(() => null);
-        const confirmed = answer !== null && answer !== undefined;
-        unconfirmed.current = unconfirmed.current.filter((e) => e.jobId !== entry.jobId);
-        if (!confirmed) unconfirmed.current.push(entry);
-        const done: Stopped = { entry, how, at: Date.now(), confirmed };
-        setLast(done);
-        return done;
-    }, []);
+        return settle(entry, how, answer !== null && answer !== undefined);
+    }, [settle]);
+
+    const resendAfterConnect = useCallback(async () => {
+        const out: Stopped[] = [];
+        // The line of an earlier connection is over: what waited for it goes here, by who answers, or not at all.
+        unconfirmed.current = [];
+        for (const [entry, was] of [...forConnect.current]) {
+            if (!entry.stopPermit || !linkRef.current.stopAgain) continue;
+            const answer = await linkRef.current.stopAgain(entry.stopJobId, entry.stopHex, entry.stopPermit, was).catch(() => null);
+            // Not that module (another one on the screen, another car): nothing went, and it still waits for its own.
+            if (answer === 'not-same') continue;
+            out.push(settle(entry, 'lineBack', answer !== null && answer !== undefined));
+            forConnect.current.delete(entry);
+        }
+        return out;
+    }, [settle]);
 
     const stopOne = useCallback(
         async (entry: ArmedJob, how: StopHow): Promise<Stopped> => {
@@ -209,7 +244,7 @@ export function useActuatorArming(link: ArmingLink): Arming {
         }
     }, []);
 
-    return { armed, anyArmed: armed.size > 0, arm, stop, stopAll, last, resendUnconfirmed, leave };
+    return { armed, anyArmed: armed.size > 0, arm, stop, stopAll, last, resendUnconfirmed, resendAfterConnect, leave };
 }
 
 /** What the page before this one left running, read once and forgotten (the screen and the assistant keep it for the session). */

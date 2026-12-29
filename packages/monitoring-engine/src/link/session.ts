@@ -311,6 +311,11 @@ export interface LinkSnapshot {
      * the K-line is gone. Cleared, with its error, by the first beat that answers again.
      */
     lineLost: boolean;
+    /**
+     * How many times the line came back after being lost: counted when the module answers again, never when
+     * the session ends or opens. `lineLost` turning false is not that: DISCONNECT clears it too.
+     */
+    lineReturns: number;
 }
 
 /** Who is told what, as it happens. Each may change at any time (`setHandlers`). */
@@ -355,6 +360,7 @@ const INITIAL: LinkSnapshot = {
     motion: 'unknown',
     notSent: null,
     lineLost: false,
+    lineReturns: 0,
 };
 
 /** Heartbeats (or operations) in a row without an answer before the line is taken as lost (beats 2 s apart). */
@@ -2631,7 +2637,7 @@ export class LinkSession {
         if (!this.snap.lineLost) return;
         this.append('info', 'The module answers its heartbeat again: the line is back.');
         if (this.lastErrorNow === LINE_LOST_MESSAGE) this.clearError();
-        this.update({ lineLost: false });
+        this.update({ lineLost: false, lineReturns: this.snap.lineReturns + 1 });
     }
 
     /** A screen that sends only on a standing car is open: read the speed on the heartbeat (`MOTION_WATCH_BEATS`). */

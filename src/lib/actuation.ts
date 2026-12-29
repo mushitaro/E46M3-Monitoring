@@ -98,6 +98,7 @@ export async function startActuation(p: StartActuation): Promise<Started> {
         at: p.now,
         stopPermit: permit && stopTelegram ? stopPermitOf(permit, stopName, stopTelegram, p.stop?.args) : undefined,
         timeoutS,
+        ...(p.job.op?.ecuTimeoutSec ? { ecuTimeoutS: p.job.op.ecuTimeoutSec } : {}),
         moduleId: p.moduleId,
         ...(withValues && p.args ? { args: [...p.args] } : {}),
     });

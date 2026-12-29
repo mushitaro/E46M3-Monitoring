@@ -22,6 +22,7 @@ import { takeLeftRunning, useActuatorArming, type LeftRunning } from '@/hooks/us
 import type { Stopped } from '@/lib/arming';
 import { partName, partTable } from '@/lib/partName';
 import { notSentLine } from '@/lib/notSentText';
+import { stopSentence } from '@/lib/stopWords';
 import { carKey, choiceFor, decidedByYear, identifiedAt, readChoices, silentAt, variantRefusal, variantState, withChoice, VARIANT_CHOICE_KEY, type VariantChoices, type VariantState } from '@/lib/variantChoice';
 import type { ProcedureEnd } from '@/lib/procedureEnd';
 import { procedureReason } from '@/lib/procedureEnd';
@@ -470,20 +471,17 @@ export default function Home() {
 
     // The line came back after it was lost: what is on is stopped first, and every stop that went
     // unanswered while it was gone is sent again (IJ04). Said on the notice line.
-    const lineLost = link.lineLost;
-    const wasLost = useRef(false);
+    // Only the module answering again is that: DISCONNECT ends the lost session too, and nothing can be sent then.
+    const lineReturns = link.lineReturns;
+    const returnsSeen = useRef(lineReturns);
     useEffect(() => {
-        if (lineLost) {
-            wasLost.current = true;
-            return;
-        }
-        if (!wasLost.current) return;
-        wasLost.current = false;
+        if (lineReturns === returnsSeen.current) return;
+        returnsSeen.current = lineReturns;
         void (async () => {
             await armingRef.current.stopAll('lineBack');
             await armingRef.current.resendUnconfirmed();
         })();
-    }, [lineLost]);
+    }, [lineReturns]);
 
     // The last thing said about what was driven: a stop, a time-out, a switch, the line back. It stays in
     // the reserved notice line until the next start (U4: 「止まった」 is left behind).
@@ -1112,15 +1110,11 @@ export default function Home() {
     const stopLine = stopNotice?.length
         ? (() => {
               const s = stopNotice[0];
-              const name = partJa(s.entry.moduleId, s.entry.jobId, s.entry.args);
-              const said =
-                  s.how === 'timeout' ? t.actuation_timedOut(name, s.entry.timeoutS ?? 10)
-                  : s.how === 'switch' ? t.actuation_switched(name)
-                  : s.how === 'lineBack' ? t.actuation_lineBack(name)
-                  : t.actuation_stopped(name);
-              return s.confirmed || s.how === 'lineBack' ? said : `${said}${t.actuation_unanswered}`;
+              return stopSentence(s, partJa(s.entry.moduleId, s.entry.jobId, s.entry.args), t);
           })()
         : null;
+    // A stop nobody answered is not news of something done.
+    const stopTone = stopNotice?.[0] && !stopNotice[0].confirmed ? ('warn' as const) : ('info' as const);
     const sentLine = sentOnce ? t.actuation_sentOnce(partJa(sentOnce.moduleId, sentOnce.jobId, sentOnce.args ?? undefined)) : null;
     // A page before this one died without closing: said once, until the owner moves to another tab or connects.
     const [crashSeenOn, setCrashSeenOn] = useState<Tab | null>(null);
@@ -1134,7 +1128,7 @@ export default function Home() {
     const crashLine = crash.notice ? (({ when, doing }) => t.crash_notice(when, doing))(crashText(crash.notice, t)) : null;
     const crashPinned = crash.found.length ? (({ when, what }) => t.crash_logLine(when, what))(crashText(crash.found[crash.found.length - 1], t)) : null;
     const crashReopened = crash.found.length ? t.crash_reopened(crashText(crash.found[crash.found.length - 1], t).when) : null;
-    const leftLine = leftRunning.length ? t.actuation_leftRunning(partJa(leftRunning[0].moduleId ?? undefined, leftRunning[0].jobId, leftRunning[0].args ?? undefined), leftRunning[0].timeoutS ?? 10) : null;
+    const leftLine = leftRunning.length ? t.actuation_leftRunning(partJa(leftRunning[0].moduleId ?? undefined, leftRunning[0].jobId, leftRunning[0].args ?? undefined), leftRunning[0].ecuTimeoutS ?? null) : null;
     // A tab of jobs that wait for the car to stop, while the DME says it moves: the ring waits, and says why (canvas N2).
     const kmh = link.vehicleState?.speedKmh ?? null;
     const movingLine = link.state === 'connected' && link.motion === 'moving' && (tab === 'adaptation' || tab === 'service' || tab === 'actuator') ? t.hub_moving(kmh) : null;
@@ -1150,11 +1144,11 @@ export default function Home() {
               ? { text: onLine, tone: 'info' as const }
               // On ACTUATOR a stop just made outranks the car moving: what the press did is said first (U4, IJ12).
               : tab === 'actuator' && stopLine
-                ? { text: stopLine, tone: 'info' as const }
+                ? { text: stopLine, tone: stopTone }
               : movingLine
                 ? { text: movingLine, tone: 'info' as const }
               : stopLine
-                ? { text: stopLine, tone: 'info' as const }
+                ? { text: stopLine, tone: stopTone }
                 : sentLine
                   ? { text: sentLine, tone: 'info' as const }
                 : leftLine

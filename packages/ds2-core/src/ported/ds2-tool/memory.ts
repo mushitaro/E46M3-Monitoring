@@ -2,11 +2,14 @@
  * DS2 memory read/write payloads (controls 0x06 / 0x07) and programming
  * response parsing.
  *
+ * Ported from karter16's Mss54Ds2Tool, by way of the MSS54HP CSL Convert Tuner's ds2.ts.
+ * Terms: README.md in this folder. The guards and the notes on retrying are this project's.
+ *
  * The payload shapes are universal DS2. The *addresses and segments* they are
  * used with are not — those are per-ECU and belong in an ECU layer, never here.
  */
 
-import { Ds2Error } from './errors.ts';
+import { Ds2Error } from '../../errors.ts';
 import type { Ds2Frame } from './frame.ts';
 
 /**

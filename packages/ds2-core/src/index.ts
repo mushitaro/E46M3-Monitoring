@@ -4,9 +4,10 @@
  * Layering (keep these separate; most link bugs are a layer reaching past its
  * own concern):
  *
- *   codec      this package's pure modules — frame, echo, login, memory,
- *              blockDecoder. No I/O, no DOM, no framework. Testable offline,
- *              and where the highest-value diagnostics live.
+ *   codec      the pure modules — echo here; frame, login, memory and
+ *              blockDecoder in ported/ds2-tool, which is karter16's work on its
+ *              own terms (README.md there). No I/O, no DOM, no framework.
+ *              Testable offline, and where the highest-value diagnostics live.
  *   transport  owns the port, a read buffer, readExact, purge/recover.
  *              Must not know the protocol.
  *   link       exchanges, retries, the command gate, high-level operations.
@@ -22,7 +23,6 @@
  */
 
 export {
-    Ds2Address,
     Ds2Control,
     Ds2Status,
     DS2_MIN_FRAME_LENGTH,
@@ -33,10 +33,12 @@ export {
     isPositiveResponse,
     frameToBytes,
     describeStatus,
-    toHex,
     type Ds2Frame,
-    type Ds2AddressValue,
-} from './frame.ts';
+} from './ported/ds2-tool/frame.ts';
+
+export { Ds2Address, type Ds2AddressValue } from './addresses.ts';
+
+export { toHex } from './hex.ts';
 
 export {
     classifyEchoMismatch,
@@ -53,7 +55,7 @@ export {
     DS2_DEFAULT_ACCESS_LEVEL,
     DS2_SEED_FRAME_LENGTH,
     DS2_ALREADY_UNLOCKED_LENGTH,
-} from './login.ts';
+} from './ported/ds2-tool/login.ts';
 
 export {
     buildReadMemoryPayload,
@@ -63,7 +65,7 @@ export {
     isVerifyByteOk,
     DS2_MAX_WRITE_COUNT,
     type Ds2WriteResult,
-} from './memory.ts';
+} from './ported/ds2-tool/memory.ts';
 
 export {
     decodeField,
@@ -72,7 +74,7 @@ export {
     minPayloadLength,
     type FieldDef,
     type FieldFormat,
-} from './blockDecoder.ts';
+} from './ported/ds2-tool/blockDecoder.ts';
 
 export { Ds2Error, isDs2Error, type Ds2ErrorCode, type Ds2ErrorKind } from './errors.ts';
 

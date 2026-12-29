@@ -2,7 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { Ds2Link } from './link.ts';
 import { WebSerialTransport } from './transport.ts';
 import { simulatedPort } from './simulator.ts';
-import { Ds2Address, Ds2Control } from './frame.ts';
+import { Ds2Address } from './addresses.ts';
+import { Ds2Control } from './ported/ds2-tool/frame.ts';
 
 /**
  * Guards the loop against accidental per-exchange latency.

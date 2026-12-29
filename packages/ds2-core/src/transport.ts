@@ -50,6 +50,8 @@ import { getSerial, type SerialPortLike } from './webSerialTypes.ts';
  *
  * The WebUSB backend has no equivalent knob and a far smaller margin: there the FT232R's own
  * 256-byte FIFO is drained by a read loop sharing the main thread. See webUsbFtdiTransport.
+ *
+ * The number itself is what the reference tool does.
  */
 export const RX_BUFFER_BYTES = 4096;
 
@@ -144,8 +146,8 @@ export class WebSerialTransport extends BufferedByteTransport implements Ds2Byte
     }
 
     /**
-     * Puts DTR and RTS in a known, de-asserted state — matching what native
-     * tools do on a COM-port transport (`DtrEnable = false; RtsEnable = false`).
+     * Puts DTR and RTS in a known, de-asserted state — what the reference tool does,
+     * like native tools on a COM-port transport (`DtrEnable = false; RtsEnable = false`).
      * Untouched, they sit at whatever Chromium's open() leaves behind.
      *
      * It matters more here than it does natively, because of something only a

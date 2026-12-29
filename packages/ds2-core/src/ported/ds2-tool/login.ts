@@ -1,8 +1,9 @@
 /**
  * DS2 seed/key security access (control 0x90).
  *
- * Ported exactly from the MSS54HP CSL Convert Tuner's calculateLoginKey, which
- * came from the reference Mss54SeedKeyCalculator.CalculateKey.
+ * Ported exactly from karter16's Mss54Ds2Tool (Mss54SeedKeyCalculator.CalculateKey),
+ * by way of the MSS54HP CSL Convert Tuner's calculateLoginKey. Terms: README.md in
+ * this folder.
  *
  * The algorithm is kept in the core package because the exchange shape — request
  * seed, receive a 46-byte frame or a 5-byte "already unlocked", compute, send
@@ -12,8 +13,8 @@
  * the verified-ledger discipline in the plan (§4-1).
  */
 
-import { Ds2Error } from './errors.ts';
-import { isPositiveResponse, type Ds2Frame } from './frame.ts';
+import { Ds2Error } from '../../errors.ts';
+import { Ds2Control, frameToBytes, isPositiveResponse, type Ds2Frame } from './frame.ts';
 
 /** The access level the tuner uses, and the only one proven on a real DME. */
 export const DS2_DEFAULT_ACCESS_LEVEL = 5;
@@ -70,4 +71,31 @@ export function isAlreadyUnlockedResponse(frame: Ds2Frame): boolean {
 /** A positive login response of length 46 is a genuine seed to compute a key from. */
 export function isSeedResponse(frame: Ds2Frame): boolean {
     return isPositiveResponse(frame) && frame.length === DS2_SEED_FRAME_LENGTH;
+}
+
+/**
+ * The login, step by step: ask for the seed, compute, send the key.
+ *
+ * It takes the exchange as an argument. The gate, the waits and the send guard belong to the link
+ * (`src/link.ts`), and so does `accept`, which throws on a negative status.
+ */
+export async function loginSequence(
+    exchange: (control: number, payload: Uint8Array) => Promise<Ds2Frame>,
+    accept: (frame: Ds2Frame, what: string) => Ds2Frame,
+    accessLevel: number,
+): Promise<'already-unlocked' | 'unlocked'> {
+    const seedFrame = await exchange(Ds2Control.REQUEST_LOGIN_SEED, buildSeedRequestPayload(accessLevel));
+    accept(seedFrame, 'Login seed request');
+    if (isAlreadyUnlockedResponse(seedFrame)) return 'already-unlocked';
+    if (!isSeedResponse(seedFrame)) {
+        throw new Ds2Error(
+            'SEED_LENGTH_INVALID',
+            `Unexpected login response length ${seedFrame.length} (expected 5 or 46)`,
+            { detail: { length: seedFrame.length } },
+        );
+    }
+    // The algorithm indexes the WHOLE frame, not the payload.
+    const key = calculateLoginKey(accessLevel, frameToBytes(seedFrame));
+    accept(await exchange(Ds2Control.SEND_LOGIN_KEY, buildKeyPayload(key)), 'Login key');
+    return 'unlocked';
 }

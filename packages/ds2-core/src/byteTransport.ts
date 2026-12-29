@@ -12,6 +12,9 @@ import type { LinkTiming } from './timing.ts';
  * **This is deliberately a description of the surface `Ds2Link` already calls, not a redesign of
  * it.** Every member below appears in link.ts today; nothing in that file changes.
  *
+ * The shape of the calls (open, write, read exactly so many bytes, purge) is what the reference tool does
+ * (`ported/ds2-tool/README.md`); what stands behind them is this project's own.
+ *
  * `setTiming` is OPTIONAL rather than required. The link attaches an instrument when it is given
  * one, but a backend that cannot measure — or that measures with its own instrument type — should
  * not have to supply a stub that lies about what it recorded. The call site uses `?.` accordingly.

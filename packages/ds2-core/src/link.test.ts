@@ -3,7 +3,9 @@ import { Ds2Link, DS2_DEFAULT_TIMINGS } from './link.ts';
 import { WebSerialTransport } from './transport.ts';
 import { WebUsbFtdiTransport } from './webUsbFtdiTransport.ts';
 import { simulatedFtdiEcu, simulatedPort, type ExchangeBehavior, type TraceEntry } from './simulator.ts';
-import { Ds2Address, Ds2Control, Ds2Status, toHex } from './frame.ts';
+import { Ds2Address } from './addresses.ts';
+import { toHex } from './hex.ts';
+import { Ds2Control, Ds2Status } from './ported/ds2-tool/frame.ts';
 import { isDs2Error } from './errors.ts';
 
 /**

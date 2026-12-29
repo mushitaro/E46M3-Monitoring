@@ -5,7 +5,7 @@ import {
     minPayloadLength,
     readRaw,
     type FieldDef,
-} from './blockDecoder.ts';
+} from './ported/ds2-tool/blockDecoder.ts';
 
 describe('byteLength', () => {
     it('sizes every format', () => {

@@ -5,39 +5,14 @@
  * Length counts the WHOLE frame (Address + Length + Control + Payload +
  * Checksum), minimum 4 bytes.
  *
- * Ported from the MSS54HP CSL Convert Tuner's ds2.ts, which in turn came from
- * the reference Mss54Ds2Tool (Ds2Frame.cs, Ds2Checksum.cs). Split out of that
+ * Ported from karter16's Mss54Ds2Tool (Ds2Frame.cs, Ds2Checksum.cs), by way of the
+ * MSS54HP CSL Convert Tuner's ds2.ts. Terms: README.md in this folder. Split out of that
  * file here because the tuner's version mixes universal DS2 with MSS54HP
  * product decisions (flash layout, tune masks) that a diagnostic app has no
  * business importing.
  */
 
-import { Ds2Error } from './errors.ts';
-
-/**
- * DS2 slave addresses for the E46 M3 modules this project speaks to.
- *
- * The tuner hardcoded 0x12 throughout because it only ever talks to the DME.
- * Everything else in this package takes the address as a parameter — an address
- * baked into a "pure" helper is exactly the coupling that stops the same codec
- * serving three modules.
- */
-export const Ds2Address = {
-    /** MSS54 / MSS54HP engine DME */
-    DME: 0x12,
-    /** SMG II gearbox */
-    SMG: 0x32,
-    /**
-     * DSC. Early cars answer here as ASCMK20, late ones as DSC_E46 — one
-     * address, two SGBDs, never both fitted (`docs/FITMENT.md`).
-     *
-     * NOT MK60. `DSC_MK60.prg` is a different ECU on a different protocol:
-     * its IDENT is KWP2000 to 0xB8, so a DS2 tool cannot reach it at all.
-     */
-    DSC: 0x56,
-} as const;
-
-export type Ds2AddressValue = (typeof Ds2Address)[keyof typeof Ds2Address];
+import { Ds2Error } from '../../errors.ts';
 
 /** Smallest legal frame: address + length + control + checksum. */
 export const DS2_MIN_FRAME_LENGTH = 4;
@@ -197,8 +172,4 @@ export function frameToBytes(frame: Ds2Frame): Uint8Array {
     bytes.set(frame.payload, 3);
     bytes[frame.length - 1] = frame.checksum;
     return bytes;
-}
-
-export function toHex(bytes: Uint8Array): string {
-    return Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join(' ');
 }

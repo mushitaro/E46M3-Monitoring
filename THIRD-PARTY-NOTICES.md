@@ -18,7 +18,7 @@ Ordinary npm packages, all permissively licensed. See `package.json` and
 | next, react, react-dom | MIT | bundled into the export |
 | lucide-react | ISC | bundled (the icons the UI draws) |
 | tailwindcss, @tailwindcss/postcss | MIT | build-time; its output is the shipped CSS |
-| `@tsunagi/ds2-core`, `@tsunagi/ds2-mss54` | MIT | this repository's own workspaces (§5) |
+| `@tsunagi/ds2-core`, `@tsunagi/ds2-mss54` | MIT, except what comes from the MSS54 DS2 Tool (§3.2) | this repository's own workspaces (§5) |
 
 The table used to list plotly.js, react-plotly.js, clsx, tailwind-merge and
 framer-motion, carried over from the predecessor. None of them is a dependency of
@@ -134,6 +134,11 @@ Two files of this project could not exist without it:
 |---|---|
 | `packages/ds2-mss54/src/liveValueBlocks.generated.ts` | 8 live-measurement blocks, 213 fields — byte offset, data format and scaling for each |
 | `packages/ds2-mss54/src/adaptationBlocks.generated.ts` | the adaptation block layouts, and the DTC catalogue schema |
+
+The DS2 codec is ported from it too: frame and checksum, the login, the memory payloads and the field formats.
+Those files are in one folder, `packages/ds2-core/src/ported/ds2-tool/`, which is **not covered by this
+repository's MIT licence**; its README has the credit, the terms, and the files outside it that follow the
+tool in one step or value. `npm run verify:ported` keeps it that way.
 
 **The SGBD cannot supply any of it.** BMW's `.prg` files publish job names and result
 names; they do not publish where in a response payload a value sits or what to
@@ -257,7 +262,8 @@ concern code this deployment still does not run.
 ## 5. Shared code
 
 `packages/ds2-core` is extracted from the MSS54HP CSL Convert Tuner
-(`E46M3CSL_TuningTool`, MIT, same author). The DS2 conventions it encodes —
+(`E46M3CSL_TuningTool`, MIT, same author), except `src/ported/ds2-tool/`, which is karter16's work on its own
+terms (§3.2). The DS2 conventions it encodes —
 echo verification, the electrical-vs-desync classifier, the retry/resync ordering,
 the CommandGate, the timing constants — were established by measurement on a real
 vehicle.

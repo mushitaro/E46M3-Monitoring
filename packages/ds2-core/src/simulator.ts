@@ -17,7 +17,7 @@
  *     the device at all
  */
 
-import { Ds2Status, buildDs2Frame, parseDs2Frame, type Ds2Frame } from './frame.ts';
+import { Ds2Status, buildDs2Frame, parseDs2Frame, type Ds2Frame } from './ported/ds2-tool/frame.ts';
 import { SimulatedFtdiDevice, SimulatedUsb, type SimulatedFtdiOptions } from './ftdiSimulator.ts';
 import type { SerialOptions, SerialPortLike } from './webSerialTypes.ts';
 

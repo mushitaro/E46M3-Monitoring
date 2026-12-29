@@ -49,6 +49,10 @@ export interface StartActuation {
     /** Send a job's frame: the link's run path, which owns the busy lock, the log and the preflight. */
     send: (jobId: string, hex: string, requires?: SendRequirement, permit?: ActuationPermit) => Promise<unknown>;
     arm: (entry: ArmedJob) => void;
+    /** Whether the last send went out and nothing answered it (link session `lastRunUnanswered`). */
+    unanswered?: () => boolean;
+    /** Send an armed output's stop now (useActuatorArming `stop`). */
+    stopNow?: (jobId: string) => Promise<unknown>;
     now: number;
 }
 
@@ -59,6 +63,8 @@ export interface Started {
     armed: boolean;
     /** When it stops by itself, if armed. */
     timeoutS: number | null;
+    /** The start was not answered, so the part may have come on: its stop was sent. */
+    stopped?: true;
 }
 
 export async function startActuation(p: StartActuation): Promise<Started> {
@@ -73,15 +79,17 @@ export async function startActuation(p: StartActuation): Promise<Started> {
     // the link measures the car (stationary, battery, engine) before it sends.
     const permit = permitFor(p.verdict, p.moduleId, name, p.now) ?? undefined;
     const result = await p.send(name, p.verdict.telegram.hex, p.verdict.requires, permit);
-    // Not started (refused, not measured, no answer): nothing to stop, nothing armed.
-    if (result === null || result === undefined) return { sent: false, armed: false, timeoutS: null };
+    const failed = result === null || result === undefined;
+    // Not started (refused, not measured): nothing to stop, nothing armed. A start that went out and was
+    // not answered may have been heard, and it is not sent again: its stop follows, below.
+    if (failed && !(p.phase === 'start' && p.stopNow && p.unanswered?.())) return { sent: false, armed: false, timeoutS: null };
     if (p.phase !== 'start') return { sent: true, armed: false, timeoutS: null };
     const stopTelegram = withValues ? p.stop : stopId ? bestTelegram(p.telegrams, stopId) : null;
     const stopHex = stopTelegram?.hex;
     const stopName = withValues && stopId ? runName(stopId, p.stop?.args) : stopId;
     // Cannot resolve the release? Then it was never armed: there is no state where an output is on
     // and nothing knows how to end it (lib/arming).
-    if (!stopId || !stopHex || !stopName) return { sent: true, armed: false, timeoutS: null };
+    if (!stopId || !stopHex || !stopName) return { sent: !failed, armed: false, timeoutS: null };
     const timeoutS = p.verdict.actuation?.timeoutS ?? DEFAULT_RUN_TIMEOUT_S;
     p.arm({
         jobId: p.job.id,
@@ -93,6 +101,11 @@ export async function startActuation(p: StartActuation): Promise<Started> {
         moduleId: p.moduleId,
         ...(withValues && p.args ? { args: [...p.args] } : {}),
     });
+    // Armed first, so that a stop nobody answers either is kept and sent again when the line is back.
+    if (failed) {
+        await p.stopNow?.(p.job.id);
+        return { sent: false, armed: false, timeoutS: null, stopped: true };
+    }
     return { sent: true, armed: true, timeoutS };
 }
 /**

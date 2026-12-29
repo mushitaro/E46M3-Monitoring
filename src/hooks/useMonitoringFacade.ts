@@ -896,6 +896,8 @@ export function useMonitoringFacade(input: {
                 stop: choice?.stop,
                 send: link.runRead,
                 arm: input.arming.arm,
+                unanswered: link.lastRunUnanswered,
+                stopNow: input.arming.stop,
                 now: Date.now(),
             });
             const part = partName(module, job, args, input.workflows);
@@ -912,6 +914,7 @@ export function useMonitoringFacade(input: {
                     part: part.part,
                     partNameJa: part.ja,
                     ...(ns ? { why: ns.reason, measured: ns.measured } : {}),
+                    ...(r.stopped ? { stopSent: true, note: 'The start was sent once and not answered, so the part may have come on: its stop was sent.' } : {}),
                 };
             }
             return {

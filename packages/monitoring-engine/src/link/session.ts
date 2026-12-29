@@ -1081,6 +1081,14 @@ export class LinkSession {
     };
 
     /** Wraps an operation in the busy state and the shared error handling. */
+    /**
+     * A heartbeat in flight holds the gate for one exchange (longer on a dead line): an operation —
+     * above all a STOP — waits it out rather than failing on GATE_HELD.
+     */
+    private async lineFree(link: CarLink): Promise<void> {
+        for (let waited = 0; link.isBusy && waited < 3000; waited += 20) await new Promise((r) => setTimeout(r, 20));
+    }
+
     private async run<T>(what: string, fn: (link: CarLink) => Promise<T>): Promise<T | null> {
         const link = this.link;
         if (!link) return null;
@@ -1088,9 +1096,7 @@ export class LinkSession {
         this.update({ state: 'busy' });
         this.busy = true;
         try {
-            // A heartbeat in flight holds the gate for one exchange (longer on a dead line): an
-            // operation — above all a STOP — waits it out rather than failing on GATE_HELD.
-            for (let waited = 0; link.isBusy && waited < 3000; waited += 20) await new Promise((r) => setTimeout(r, 20));
+            await this.lineFree(link);
             const result = await fn(link);
             this.update({ state: 'connected' });
             // The line answered this operation.
@@ -1922,6 +1928,8 @@ export class LinkSession {
             let failure: string | null = null;
             let gearAt = -Infinity;
             try {
+                // Asked over a heartbeat, a module that is there would be taken for silent and left out of the run.
+                await this.lineFree(link);
                 // The blocks are the MSS54's: only to a DME that has said it is one.
                 if (tuned.blocks.length) await this.clearFor(to.address, this.target.moduleId);
                 await clearReads(moduleReads);
@@ -2257,6 +2265,7 @@ export class LinkSession {
         const recordingOver = this.transport;
         void recordingOver?.setLatency('log');
         try {
+            await this.lineFree(link);
             // The executor sends on `link.to` directly; the link's guard holds back anything to an
             // address not yet identified. So identify first what the plan reaches: the DME (its speed
             // block every cycle) and every address of its modules that has a rule.

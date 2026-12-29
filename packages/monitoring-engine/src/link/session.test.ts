@@ -314,6 +314,26 @@ describe.skipIf(!HAVE_SHIPPED_DATA)('a LinkSession on the practice car', () => {
         expect(practiceCar.wire.slice(wire).some((f) => f.to === 0x12 && f.hex.startsWith('12 05 0b 13'))).toBe(false);
     });
 
+    it('records another module also when the recording begins over a heartbeat', async () => {
+        const channel = 'smg2:STATUS_IO_LESEN:STAT_PHYD_WERT';
+        const s = sessionFor('mss54');
+        await s.connect('practice');
+        await s.readIdent();
+        const { reads } = await moduleLogReads([channel], () => 0x32);
+        // The beat is still waiting for its answer when SMG II would be asked which module it is.
+        practiceCar.inject = [{ to: 0x12, kind: 'slow', delayMs: 300, times: 1 }];
+        s.heartbeat();
+        await new Promise((r) => setTimeout(r, 5));
+        const values: (number | null | undefined)[] = [];
+        await new Promise<void>((resolve, reject) => {
+            s.startLog(['3:n' as ChannelId], (sample) => {
+                values.push((sample.values as Record<string, number | null>)[channel]);
+                s.stopLog();
+            }, (failure) => (failure ? reject(new Error(failure)) : resolve()), { reads, ledger: () => EMPTY_LEDGER });
+        });
+        expect(values[0]).toBeGreaterThan(50);
+    });
+
     it.each(['mss54', 'ms430ds0', 'ms420ds0', 'dde30ds0', 'bms43ds0', 'bms46ds0', 'bms46ds1'])('%s logs the identified ECU and judges its native RPM in PROBE', async id => {
         const mss54 = id === 'mss54';
         const channel = mss54 ? '3:n' : `${id}:STATUS_MOTORDREHZAHL:STAT_MOTORDREHZAHL_WERT`;

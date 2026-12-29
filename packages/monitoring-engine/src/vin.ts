@@ -14,10 +14,13 @@ export function isVinResult(name: string): boolean {
     return VIN_RESULT.test(name);
 }
 
-/** The last seven characters of a VIN, all the screen shows of it (clusterVin.ts). */
+/**
+ * The last seven characters of a VIN, all the screen shows of it (clusterVin.ts). EWS3's C_FG_LESEN
+ * gives the 17 characters and BMW's check character after them, which is not part of the VIN.
+ */
 export function vinLastSeven(value: string): string {
     const c = value.replace(/[^0-9A-Za-z]/g, '');
-    return c.length > 7 ? c.slice(-7) : c;
+    return c.length > 7 ? c.slice(0, 17).slice(-7) : c;
 }
 
 /** Whether a job of a catalogue returns the VIN, by its SGBD's result names. */

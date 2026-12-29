@@ -63,4 +63,9 @@ describe('the jobs that return the VIN', () => {
         expect(r.decoded!.values).toEqual([{ name: 'FG_NR', value: '0AB1234', unit: null }, { name: 'KM_STAND', value: 120000, unit: 'km' }]);
         expect(r.decoded!.rawValues).toEqual([]);
     });
+
+    it('leaves out the check character that EWS3 puts after the 17', () => {
+        expect(vinLastSeven('WBS00000000A12345')).toBe('0A12345');
+        expect(vinLastSeven('WBS00000000A12345K')).toBe('0A12345');
+    });
 });

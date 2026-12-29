@@ -31,6 +31,21 @@ describe('integer arithmetic on the job’s own registers', () => {
         expect(value(r, 'MUL') | 0).toBe(-21);
     });
 
+    it('leaves the remainder and the high part of a product in the second register', () => {
+        const r = run([
+            ...movL(L0, 50), ...movL(L1, 46), ...op(0x06, L0, L1), ...ergd('DIV', L0), ...ergd('REM', L1),
+            ...movL(L0, 9), ...movL(L1, 0), ...op(0x06, L0, L1), ...ergd('DIV0', L0), ...ergd('REM0', L1),
+            ...movL(L0, 0x1234), ...movL(L1, 0x0100), 0x05, 0x33, I0, 0x12, ...ergd('LOW', L0), ...ergd('HIGH', L1),
+            ...movL(L0, 0xfff9), ...movL(L1, 2), 0x06, 0x33, I0, 0x12, ...ergd('WORD', L0), ...ergd('WREM', L1),
+            ...eoj,
+        ]);
+        expect(r.stopped).toBeNull();
+        expect(['DIV', 'REM', 'DIV0', 'REM0'].map((n) => value(r, n))).toEqual([1, 4, 9, 0]);
+        expect(['LOW', 'HIGH'].map((n) => value(r, n))).toEqual([0x3400, 0x12]);
+        // Two bytes divide unsigned, as EDIABAS does.
+        expect(['WORD', 'WREM'].map((n) => value(r, n))).toEqual([0x7ffc, 1]);
+    });
+
     it('shifts left and right, logically and arithmetically', () => {
         const r = run([
             ...movL(L0, 0x12), ...movL(L1, 8), ...op(0x1b, L0, L1), ...ergd('ASL', L0),

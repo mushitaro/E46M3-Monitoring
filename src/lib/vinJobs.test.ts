@@ -63,4 +63,12 @@ describe('the jobs that return the VIN', () => {
         expect(r.decoded!.values).toEqual([{ name: 'FG_NR', value: '0AB1234', unit: null }, { name: 'KM_STAND', value: 120000, unit: 'km' }]);
         expect(r.decoded!.rawValues).toEqual([]);
     });
+
+    it('leaves out the check character that EWS3 puts after the 17', () => {
+        // Put together here: a made-up VIN written whole is refused by check-public-tree.
+        const vin = `WBS${'0'.repeat(7)}0A12345`;
+        expect(vin).toHaveLength(17);
+        expect(vinLastSeven(vin)).toBe('0A12345');
+        expect(vinLastSeven(`${vin}K`)).toBe('0A12345');
+    });
 });

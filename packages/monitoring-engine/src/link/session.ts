@@ -23,7 +23,7 @@ import {
     Ds2Address,
     Ds2Control,
     Ds2Error,
-    Ds2Link,
+    type Ds2Link,
     FTDI_VENDOR_ID,
     buildDs2Frame,
     frameToBytes,
@@ -39,7 +39,6 @@ import {
     type Ds2ErrorKind,
     type Ds2Frame,
     type Ds2Target,
-    type RetryOptions,
     type TransportKind,
 } from '@tsunagi/ds2-core';
 import {
@@ -95,6 +94,7 @@ import type { Ledger } from '../ledger.ts';
 import { mayRun, clearFaultsCommand, frameReadsInJob, readerOf, isReadOnlyControl, permitCovers, readFramesOf, telegramBytes, type ActuationPermit, type ReadFrames, type SendRequirement } from '../runGate.ts';
 import { isReadNature, natureOf, MIN_RUN_VOLTAGE, ENGINE_RUNNING_RPM } from '../policy.ts';
 import { NotSentError, notSentOf, type NotSent } from './notSent.ts';
+import { BARE_MARKER, OrderedLink, type AskOptions, type Marker } from './orderedLink.ts';
 import {
     VEHICLE_STATE_MAX_AGE_MS,
     motionOf,
@@ -182,6 +182,16 @@ const TRANSPORT_LABEL: Record<Exclude<TransportKind, 'none'>, string> = {
 function isUserCancel(e: unknown): boolean {
     if (!(e instanceof Error)) return false;
     return e.name === 'NotFoundError' || /no (port|device) selected/i.test(e.message);
+}
+
+/**
+ * How a job's frame is asked. One that drives something goes once: with no answer nobody knows whether it
+ * was heard, and sending it again could do it twice. A stop is sent until it is answered, ahead of
+ * everything else. A read inside such a job is asked again as any read is.
+ */
+function askingFor(permit: ActuationPermit | undefined, bytes: Uint8Array, moduleId: string): AskOptions | undefined {
+    if (permit?.kind === 'stop') return { urgent: true };
+    return frameReadsInJob(bytes, readerOf(bytes, moduleId)) ? undefined : { attempts: 1 };
 }
 
 /**
@@ -387,7 +397,7 @@ export class LinkSession {
     private faultLayoutsLoad: Promise<FaultLayouts> | null = null;
     private vehicleNow: VehicleState | null = null;
 
-    private link: Ds2Link | null = null;
+    private link: OrderedLink | null = null;
     /** Held alongside the link because the latency timer is a BACKEND capability, not a link one,
      *  and the run boundary that operates it lives here. */
     private transport: Ds2ByteTransport | null = null;
@@ -526,6 +536,29 @@ export class LinkSession {
     }
 
     /**
+     * What tells the module at `address` that every earlier request has been answered (orderedLink): the
+     * heartbeat where that module takes one, and its common IDENT where this link knows its answer. Both
+     * are frames this link sends to it anyway.
+     */
+    private readonly markersFor = (address: number): readonly Marker[] => {
+        const fitted = this.fitmentNow.get(address);
+        const target = this.target;
+        const out: Marker[] = [];
+        const beaten = fitted?.moduleId === 'mss54' || (target.address === address && target.keepAlive !== null && (!fitted || fitted.moduleId === target.moduleId));
+        if (beaten) out.push(BARE_MARKER);
+        const known = fitted && !fitted.identRequest ? (fitted.answer?.toLowerCase() ?? null) : null;
+        if (known) {
+            out.push({
+                kind: 'ident',
+                control: Ds2Control.IDENT,
+                payload: new Uint8Array(0),
+                answers: (f) => toHex(Uint8Array.from([f.address, f.length, f.controlOrStatus, ...f.payload, f.checksum])) === known,
+            });
+        }
+        return out;
+    };
+
+    /**
      * Tell `onRead` about one read: the frame as it went, and the frame that came back or the error
      * that came instead. Only the car's — PRACTICE sends nothing to one — and never into the read:
      * a record of a read must not become a failure of it.
@@ -576,7 +609,7 @@ export class LinkSession {
         this.append('tx', `IDENT ${frameHex} (which module is at ${hex2(address)}${ruleFor(id.rules, address) ? `, chosen by ${ruleFor(id.rules, address)!.group}` : ''})`);
         let answer: Uint8Array | null = null;
         try {
-            const frame = await to.exchangeWithRetry(0x00, new Uint8Array(0), { attempts: 2 });
+            const frame = await to.exchangeWithRetry(0x00, new Uint8Array(0), this.identAsk());
             answer = Uint8Array.from([frame.address, frame.length, frame.controlOrStatus, ...frame.payload, frame.checksum]);
             this.noteRead(to, hex2(address), 'IDENT', 0x00, new Uint8Array(0), { frame });
         } catch (e) {
@@ -656,7 +689,7 @@ export class LinkSession {
      * `exchangeWithRetry`, with the read told to `onRead` whichever way it went — after `clearFor`
      * has said the module is the one at that address, for every frame but the common IDENT.
      */
-    private async readFrame(to: Ds2Target, moduleId: string, job: string, control: number, payload: Uint8Array, options?: RetryOptions): Promise<Ds2Frame> {
+    private async readFrame(to: Ds2Target, moduleId: string, job: string, control: number, payload: Uint8Array, options?: AskOptions): Promise<Ds2Frame> {
         if (!isCommonIdent(buildDs2Frame(to.address, control, payload))) await this.clearFor(to.address, moduleId);
         try {
             const frame = await to.exchangeWithRetry(control, payload, options);
@@ -1012,7 +1045,7 @@ export class LinkSession {
                       : createDs2Transport();
             // The link's own address is the DME's only because it has to be something; every
             // operation below names the module it sends to (`session`).
-            const link = new Ds2Link(selected.transport, { address: Ds2Address.DME });
+            const link = new OrderedLink(selected.transport, { address: Ds2Address.DME }, this.markersFor);
             // Which module is where is asked again on every link, and nothing but a common IDENT
             // goes anywhere until it has been (variants): the guard is on before the port opens.
             this.identity = await (this.identityLoad ??= loadIdentity());
@@ -1099,9 +1132,23 @@ export class LinkSession {
     }
 
     /** Wraps an operation in the busy state and the shared error handling. */
-    private async run<T>(what: string, fn: (link: Ds2Link) => Promise<T>): Promise<T | null> {
+    private async run<T>(what: string, fn: (link: Ds2Link) => Promise<T>, stop = false): Promise<T | null> {
         const link = this.link;
         if (!link) return null;
+        // A stop goes ahead of a marker being waited for and of a read about to be asked again.
+        if (!stop) return this.runNow(what, fn, link);
+        this.stopping++;
+        return link.first(() => this.runNow(what, fn, link)).finally(() => this.stopping--);
+    }
+
+    /** Stops on their way out: the IDENT one of them needs first (`clearFor`) goes with it, not behind it. */
+    private stopping = 0;
+    private identAsk(): AskOptions {
+        return { attempts: 2, urgent: this.stopping > 0 };
+    }
+
+    private async runNow<T>(what: string, fn: (link: Ds2Link) => Promise<T>, link: OrderedLink): Promise<T | null> {
+        this.unansweredRunNow = false;
         this.clearError();
         this.update({ state: 'busy' });
         this.busy = true;
@@ -1398,7 +1445,7 @@ export class LinkSession {
      * "somebody upstream checked" on trust.
      */
     readonly runRead = (jobId: string, hex: string, requires: SendRequirement = 'parked', permit?: ActuationPermit, read?: ReadFrames) =>
-        this.run(`Run ${jobId}`, (link) => this.sendJob(link, this.session(link).target, jobId, hex, requires, permit, read));
+        this.run(`Run ${jobId}`, (link) => this.sendJob(link, this.session(link).target, jobId, hex, requires, permit, read), permit?.kind === 'stop');
 
     /** Read a catalogued job on the module this link actually scanned, without reopening the cable. */
     readonly readFittedJob = (moduleId: string, address: number, jobId: string, ledger: () => Ledger) =>
@@ -1497,12 +1544,13 @@ export class LinkSession {
         if (permit?.kind === 'run') await this.preflightRun(link, jobId, permit.engine);
         this.append('tx', `${jobId}: ${hex}`);
         const drives = permitted || !isReadOnlyControl(control, target.moduleId);
-        const frame = await this.readFrame(to, target.moduleId, jobId, control, payload)
+        const frame = await this.readFrame(to, target.moduleId, jobId, control, payload, askingFor(permit, bytes, target.moduleId))
             .then((f) => {
                 link.assertPositive(f, jobId);
                 return f;
             })
             .catch((e: unknown) => {
+                this.noteUnanswered(permit, e);
                 if (drives) this.noteRun(target.moduleId, jobId, permit?.kind ?? 'run', hex, null, isDs2Error(e) && e.code === 'NEGATIVE_RESPONSE' ? 'rejected' : 'failed', e);
                 throw e;
             });
@@ -1573,6 +1621,10 @@ export class LinkSession {
         const sent: string[] = [];
         let last: { payload: string; length: number } = { payload: '', length: 0 };
         let rejected = false;
+        const unanswered = (e: unknown): never => {
+            this.noteUnanswered(permit, e);
+            throw e;
+        };
         const run = await runSgbdJobLive(
             { code: Uint8Array.from(atob(code.code), (c) => c.charCodeAt(0)), base: code.base },
             {
@@ -1595,19 +1647,19 @@ export class LinkSession {
                     sent.push(built.hex);
                     this.append('tx', `${jobId} [${i + 1}/${frames.length}]: ${built.hex}${other ? ` (to ${other.module} at 0x${built.bytes[0].toString(16).padStart(2, '0')})` : ''}`);
                     if (other) {
-                        const f = await this.readFrame(link.to(built.bytes[0]), other.module, jobId, built.bytes[2], built.bytes.slice(3, built.bytes.length - 1));
+                        const f = await this.readFrame(link.to(built.bytes[0]), other.module, jobId, built.bytes[2], built.bytes.slice(3, built.bytes.length - 1), askingFor(permit, built.bytes, target.moduleId)).catch(unanswered);
                         this.append('rx', `${f.payload.length} bytes (${other.module})`);
                         return answerFrame(f.address, f.controlOrStatus, f.payload);
                     }
                     if (transport) {
                         const f = kwpFrameOf(built.hex, `${jobId} (its own code)`);
                         if (!f) throw new Error(`${jobId}: ${built.hex} is not a KWP-on-DS2 frame`);
-                        const answer = await link.withGate(() => kwpExchange(transport, f));
+                        const answer = await link.withGate(() => kwpExchange(transport, f)).catch(unanswered);
                         this.append('rx', toHex(answer.bytes));
                         last = { payload: toHex(answer.data), length: answer.data.length };
                         return answer.bytes;
                     }
-                    const f = await this.readFrame(to, target.moduleId, jobId, built.bytes[2], built.bytes.slice(3, built.bytes.length - 1));
+                    const f = await this.readFrame(to, target.moduleId, jobId, built.bytes[2], built.bytes.slice(3, built.bytes.length - 1), askingFor(permit, built.bytes, target.moduleId)).catch(unanswered);
                     if (f.controlOrStatus !== 0xa0) rejected = true;
                     this.append('rx', `${f.payload.length} bytes`);
                     last = { payload: toHex(f.payload), length: f.payload.length };
@@ -1670,7 +1722,7 @@ export class LinkSession {
         const to = link.to(address);
         this.append('tx', `IDENT ${toHex(commonIdent(address))} (is anything at ${hex2(address)})`);
         try {
-            const frame = await to.exchangeWithRetry(0x00, new Uint8Array(0), { attempts: 2 });
+            const frame = await to.exchangeWithRetry(0x00, new Uint8Array(0), this.identAsk());
             this.noteRead(to, hex2(address), 'IDENT', 0x00, new Uint8Array(0), { frame });
             seen.add(address);
             this.append('rx', `${hex2(address)} answered its IDENT`);
@@ -1796,6 +1848,16 @@ export class LinkSession {
         return result;
     }
 
+    /**
+     * A start whose answer never came: the part may be on. Said apart from a refusal and from a frame that
+     * was not sent, so the caller can send its stop.
+     */
+    private unansweredRunNow = false;
+    readonly lastRunUnanswered = (): boolean => this.unansweredRunNow;
+    private noteUnanswered(permit: ActuationPermit | undefined, e: unknown): void {
+        if (permit?.kind === 'run' && isDs2Error(e) && !['NEGATIVE_RESPONSE', 'NOT_SENT', 'GATE_HELD'].includes(e.code)) this.unansweredRunNow = true;
+    }
+
     /** A run of a job that drives something: PRACTICE's is practice, the car's is a record. */
     private noteRun(moduleId: string, jobId: string, kind: 'run' | 'follow' | 'stop', telegram: string, response: string | null, outcome: 'ok' | 'rejected' | 'failed', e: unknown) {
         if (this.vinJob) response = null;
@@ -1840,7 +1902,7 @@ export class LinkSession {
             this.append('tx', `Clear fault memory ${target.clear.hex} (${target.clear.source})`);
             // Recorded like a read (operator, 2026-11-09): the frame sent and what came back, so
             // the owner's record shows the clear and the read after it side by side.
-            const frame = await this.readFrame(to, target.moduleId, 'FS_LOESCHEN', control, payload);
+            const frame = await this.readFrame(to, target.moduleId, 'FS_LOESCHEN', control, payload, { attempts: 1 });
             link.assertPositive(frame, 'Clear fault memory');
             this.append('info', 'fault memory cleared — freeze frames are gone with it');
             // The displayed faults are now a claim about a memory that no

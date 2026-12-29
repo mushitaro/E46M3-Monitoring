@@ -200,6 +200,8 @@ export function useDs2Link(
         /** The last refusal just before sending, as a shape with what was measured (link/notSent). */
         notSent: snapshot.notSent,
         lastNotSent: session.lastNotSent,
+        /** The last run was sent and nothing answered: what it drives may be on. */
+        lastRunUnanswered: session.lastRunUnanswered,
         /** The module in session stopped answering its heartbeat: the cable or the line is gone. */
         lineLost: snapshot.lineLost,
         /** Something is on at the module in session: beat it even without a keep-alive of its own. */

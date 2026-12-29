@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import { Ds2Address, Ds2Link, WebSerialTransport, simulatedPort } from '@tsunagi/ds2-core';
+import { Ds2Address, Ds2Link, simulatedPort } from '@tsunagi/ds2-core';
+import { serialTransport, type CableTransport } from './link/cable.ts';
 import { SMG2_ADAPT_BYTES, SMG2_CLUTCH_DEFAULT_BYTES, practiceCar, resetPracticeCar } from './practiceCar.ts';
 import { practiceBus } from './practiceEcu.ts';
 import { answerFrame, foldResults, type SgbdResultsTable } from './sgbd/results.ts';
@@ -13,7 +14,7 @@ import { HAVE_SHIPPED_DATA, readShipped } from './testing/shipped.ts';
  * with a before and an after.
  */
 
-const opened: WebSerialTransport[] = [];
+const opened: CableTransport[] = [];
 afterEach(async () => {
     for (const t of opened) await t.close().catch(() => {});
     opened.length = 0;
@@ -22,7 +23,7 @@ afterEach(async () => {
 
 async function smg() {
     const { requestPort } = simulatedPort(practiceBus([0x32]));
-    const transport = new WebSerialTransport({ requestPort });
+    const transport = serialTransport(requestPort);
     opened.push(transport);
     const link = new Ds2Link(transport, { address: Ds2Address.DME, timings: { responseTimeoutMs: 80, retryDelayMs: 1 } });
     await link.connect();

@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import { Ds2Link, Ds2Status, WebSerialTransport, minPayloadLength, simulatedPort, type SimulatedEcuOptions } from '@tsunagi/ds2-core';
+import { Ds2Link, Ds2Status, minPayloadLength, simulatedPort, type SimulatedEcuOptions } from '@tsunagi/ds2-core';
+import { serialTransport, type CableTransport } from '../link/cable.ts';
 import { MSS54_ADAPTATION_BLOCKS, blockBySelection } from '@tsunagi/ds2-mss54';
 import type { CatalogJob } from '../ecuCatalog.ts';
 import { EMPTY_LEDGER, type Ledger } from '../ledger.ts';
@@ -16,7 +17,7 @@ import type { ProbeStep } from './plan.ts';
  * executor's promises are about frames, so the frames are the evidence.
  */
 
-const opened: WebSerialTransport[] = [];
+const opened: CableTransport[] = [];
 afterEach(async () => {
     for (const t of opened) await t.close().catch(() => {});
     opened.length = 0;
@@ -77,7 +78,7 @@ const STATUS_DIGITAL = { id: 'STATUS_DIGITAL', class: 'read', args: [], results:
 
 async function harness(opts: Parameters<typeof car>[0], stopAfterCycles = 6, ledger: Ledger = EMPTY_LEDGER) {
     const { port, requestPort } = simulatedPort(car(opts));
-    const transport = new WebSerialTransport({ requestPort });
+    const transport = serialTransport(requestPort);
     opened.push(transport);
     const link = new Ds2Link(transport, { address: 0x12, timings: { responseTimeoutMs: 40, retryDelayMs: 1, resyncSettleMs: 0, breakSettleMs: 1 } });
     await link.connect();

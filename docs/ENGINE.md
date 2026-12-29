@@ -41,8 +41,14 @@ E46M3 /// MONITORING の診断エンジンを、画面から切り離した部�
 | 非公開データの受け取り口 | `ecuData.ts`（§4） |
 | 試験の道具（入口には入れない。`/testing/*`） | `testing/shipped.ts`、`testing/variantFixture.ts` |
 
-電文の符号化そのもの（フレーム、エコー、再送、Web Serial / WebUSB）は前からの `packages/ds2-core`、
+電文の符号化そのもの（フレーム、エコー、再送）は前からの `packages/ds2-core`、
 MSS54 の表と解読は `packages/ds2-mss54`。エンジンはこの二つに名前で依存する。
+
+ブラウザからケーブルにつなぐ所（Web Serial / WebUSB）は Mate（`mushitaro/mate-tsunagi`）で、その `src/` の写しが
+`src/mate/` にある（2026-12-29）。DS2 の回線の設定、エラーの番号、`?transport=` は `src/link/cable.ts` が付ける。
+写しをパッケージにせずエンジンの中に置くのは、エンジンを submodule で取り込む Mainstay のロックファイルを変えずに
+済ませるため。ここで編集せず、向こうを直して `node scripts/verify-mate-sync.mjs --update <clone>`。`ds2-core` にも
+前からの接続の部品が残っているが、このアプリは使っていない（`ds2-core` 自身の試験と、写しを持つほかのアプリのため）。
 
 ### 画面に残したもの（`src/`）
 

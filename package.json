@@ -1,7 +1,7 @@
 {
   "name": "e46m3-diagnosis",
   "meshProject": "e46-monitoring",
-  "version": "0.10.1",
+  "version": "0.10.2",
   "private": true,
   "license": "MIT",
   "workspaces": [
@@ -15,9 +15,10 @@
     "start": "next start",
     "lint": "eslint",
     "typecheck": "tsc --noEmit && npm run typecheck --workspaces --if-present",
-    "test": "vitest run",
+    "test": "npm run mate:verify && vitest run",
     "test:watch": "vitest",
     "gate:verify": "node scripts/gate-verify.mjs --functions functions --client src/lib/sync/owner-sync.ts",
+    "mate:verify": "node scripts/verify-mate-sync.mjs",
     "door:verify": "node scripts/door-verify.mjs",
     "check:public": "node scripts/check-public-tree.mjs",
     "hooks:install": "git config core.hooksPath .githooks",

@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import { Ds2Address, Ds2Link, WebSerialTransport, simulatedPort } from '@tsunagi/ds2-core';
+import { Ds2Address, Ds2Link, simulatedPort } from '@tsunagi/ds2-core';
+import { serialTransport, type CableTransport } from './link/cable.ts';
 import { adaptationBlockBySelection, blockBySelection, decodeAdaptationBlock, decodeLiveBlock, liveBlockRequest } from '@tsunagi/ds2-mss54';
 import { practiceCar, resetPracticeCar } from './practiceCar.ts';
 import { practiceBus } from './practiceEcu.ts';
@@ -10,7 +11,7 @@ import { practiceBus } from './practiceEcu.ts';
  * clear of the learned values — and the next datalog shows the fault gone or still there.
  */
 
-const opened: WebSerialTransport[] = [];
+const opened: CableTransport[] = [];
 afterEach(async () => {
     for (const t of opened) await t.close().catch(() => {});
     opened.length = 0;
@@ -19,7 +20,7 @@ afterEach(async () => {
 
 async function dme() {
     const { requestPort } = simulatedPort(practiceBus([]));
-    const transport = new WebSerialTransport({ requestPort });
+    const transport = serialTransport(requestPort);
     opened.push(transport);
     const link = new Ds2Link(transport, { address: Ds2Address.DME, timings: { responseTimeoutMs: 80, retryDelayMs: 1 } });
     await link.connect();

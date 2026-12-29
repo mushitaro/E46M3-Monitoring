@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import { Ds2Address, Ds2Link, WebSerialTransport, isDs2Error, simulatedPort, toHex } from '@tsunagi/ds2-core';
+import { Ds2Address, Ds2Link, isDs2Error, simulatedPort, toHex } from '@tsunagi/ds2-core';
+import { serialTransport, type CableTransport } from './link/cable.ts';
 import { blockBySelection, liveBlockRequest } from '@tsunagi/ds2-mss54';
 import type { EcuIndex } from './ecuCatalog.ts';
 import { moduleProtocol } from './moduleProtocol.ts';
@@ -159,7 +160,7 @@ describe('what may be sent where', () => {
  * no frame built for the MSS54 or the SMG II reaches 0x12 or 0x32 — only their IDENTs do.
  */
 describe('over the PRACTICE bus', () => {
-    const opened: WebSerialTransport[] = [];
+    const opened: CableTransport[] = [];
     afterEach(async () => {
         for (const t of opened) await t.close().catch(() => {});
         opened.length = 0;
@@ -169,7 +170,7 @@ describe('over the PRACTICE bus', () => {
     async function guarded(idents: Record<number, PracticeIdent>) {
         practiceCar.idents = { ...idents };
         const { port, requestPort } = simulatedPort(practiceBus([0x32]));
-        const transport = new WebSerialTransport({ requestPort });
+        const transport = serialTransport(requestPort);
         opened.push(transport);
         const link = new Ds2Link(transport, { address: Ds2Address.DME, timings: { responseTimeoutMs: 80, retryDelayMs: 1 } });
         const fitment = new Map<number, Fitted>();

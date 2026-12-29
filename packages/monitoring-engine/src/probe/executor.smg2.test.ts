@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import { Ds2Link, Ds2Status, WebSerialTransport, minPayloadLength, simulatedPort, type SimulatedEcuOptions } from '@tsunagi/ds2-core';
+import { Ds2Link, Ds2Status, minPayloadLength, simulatedPort, type SimulatedEcuOptions } from '@tsunagi/ds2-core';
+import { serialTransport, type CableTransport } from '../link/cable.ts';
 import { blockBySelection } from '@tsunagi/ds2-mss54';
 import { jobIndex, type EcuProfile } from '../ecuCatalog.ts';
 import { EMPTY_LEDGER, type Ledger } from '../ledger.ts';
@@ -19,7 +20,7 @@ import type { ProbeStep } from './plan.ts';
 
 type SimulatedAnswer = ReturnType<NonNullable<SimulatedEcuOptions['respond']>>;
 
-const opened: WebSerialTransport[] = [];
+const opened: CableTransport[] = [];
 afterEach(async () => {
     for (const t of opened) await t.close().catch(() => {});
     opened.length = 0;
@@ -76,7 +77,7 @@ function smg2Module(): ProbeModule {
 
 async function harness(speed: () => number, cyclesToRun = 4, ledger: Ledger = EMPTY_LEDGER, faults?: Parameters<typeof bus>[1]) {
     const { port, requestPort } = simulatedPort(bus(speed, faults));
-    const transport = new WebSerialTransport({ requestPort });
+    const transport = serialTransport(requestPort);
     opened.push(transport);
     const link = new Ds2Link(transport, { address: 0x12, timings: { responseTimeoutMs: 40, retryDelayMs: 1, resyncSettleMs: 0, breakSettleMs: 1 } });
     await link.connect();
@@ -231,7 +232,7 @@ describe.skipIf(!HAVE_SHIPPED_DATA)('a fault step on a module whose job reads it
     async function dsc(respond: SimulatedEcuOptions['respond'], script?: SimulatedEcuOptions['script']) {
         const [dme] = bus(() => 0);
         const { port, requestPort } = simulatedPort([dme, { address: 0x56, respond, script }]);
-        const transport = new WebSerialTransport({ requestPort });
+        const transport = serialTransport(requestPort);
         opened.push(transport);
         const link = new Ds2Link(transport, { address: 0x12, timings: { responseTimeoutMs: 40, retryDelayMs: 1, resyncSettleMs: 0, breakSettleMs: 1 } });
         await link.connect();

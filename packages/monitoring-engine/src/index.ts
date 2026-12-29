@@ -61,6 +61,8 @@ export * from './sgbd/jobFrame.ts';
 export * from './sgbd/agreedFrame.ts';
 export * from './link/types.ts';
 export * from './link/session.ts';
+export { detectTransportKind } from './link/cable.ts';
+export { FTDI_VENDOR_ID } from './mate/index.ts';
 export { loadPracticeFleet, type PracticeFleet } from './practiceFleet.ts';
 export * from './link/notSent.ts';
 export * from './intake/intakeCheck.ts';

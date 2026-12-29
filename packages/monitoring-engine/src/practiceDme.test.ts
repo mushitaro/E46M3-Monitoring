@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import { Ds2Address, Ds2Link, WebSerialTransport, simulatedPort } from '@tsunagi/ds2-core';
+import { Ds2Address, Ds2Link, simulatedPort } from '@tsunagi/ds2-core';
+import { serialTransport, type CableTransport } from './link/cable.ts';
 import { decodeByLayout, type FaultLayouts } from './faultLayouts.ts';
 import { BMS46_IDENTS, NON_M3_IDENTS, PRACTICE_DME_RECORDS, practiceCar, practiceDmeOf, resetPracticeCar, type PracticeIdent } from './practiceCar.ts';
 import { practiceBus } from './practiceEcu.ts';
@@ -14,7 +15,7 @@ import { groupChoice, ruleFor, type VariantRules } from './variants.ts';
  * rule reading the practice car's bytes, not the practice car agreeing with itself.
  */
 
-const opened: WebSerialTransport[] = [];
+const opened: CableTransport[] = [];
 afterEach(async () => {
     for (const t of opened) await t.close().catch(() => {});
     opened.length = 0;
@@ -23,7 +24,7 @@ afterEach(async () => {
 
 async function dme() {
     const { requestPort } = simulatedPort(practiceBus([]));
-    const transport = new WebSerialTransport({ requestPort });
+    const transport = serialTransport(requestPort);
     opened.push(transport);
     const link = new Ds2Link(transport, { address: Ds2Address.DME, timings: { responseTimeoutMs: 80, retryDelayMs: 1 } });
     await link.connect();

@@ -49,6 +49,9 @@ Next.js 16 / React 19 / Tailwind v4、`output: 'export'` の静的書き出し�
   `runGate`・変種・走査・記録の形・練習の車はここで、React も画面も持たない（`boundary.test.ts` が見る）。
   画面（views・文言・facade・ヘッダ）は `src/`。GREN BLUE SUITE も同じエンジンを使うので、エンジンに画面の
   都合を入れない。境目と公開する関数は `docs/ENGINE.md`。
+- **ケーブルの接続は Mate の写し（`packages/monitoring-engine/src/mate`）。** ここで編集しない。`mushitaro/mate-tsunagi` を直して
+  `node scripts/verify-mate-sync.mjs --update <clone>`（照合は `npm test` の中）。DS2 の回線の設定・エラーの番号・
+  `?transport=` は `src/link/cable.ts`。
 - **UI は `src/components/ui.tsx` のプリミティブから組む。** 生の Tailwind で行を書き起こさない。
   `DataRow` の主スロットは `HumanName` しか受け取らないので、SGBD 識別子を人間向けの位置に
   入れるとコンパイルエラーになる。これは規約ではなく機構。

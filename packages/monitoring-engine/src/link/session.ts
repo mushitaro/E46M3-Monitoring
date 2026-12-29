@@ -24,18 +24,12 @@ import {
     Ds2Control,
     Ds2Error,
     Ds2Link,
-    FTDI_VENDOR_ID,
     buildDs2Frame,
     frameToBytes,
     describeStatus,
     isPositiveResponse,
-    WebSerialTransport,
-    createDs2Transport,
-    detectTransportKind,
     isDs2Error,
-    latencyTimerOf,
     toHex,
-    type Ds2ByteTransport,
     type Ds2ErrorKind,
     type Ds2Frame,
     type Ds2Target,
@@ -95,6 +89,8 @@ import type { Ledger } from '../ledger.ts';
 import { mayRun, clearFaultsCommand, frameReadsInJob, readerOf, isReadOnlyControl, permitCovers, readFramesOf, telegramBytes, type ActuationPermit, type ReadFrames, type SendRequirement } from '../runGate.ts';
 import { isReadNature, natureOf, MIN_RUN_VOLTAGE, ENGINE_RUNNING_RPM } from '../policy.ts';
 import { NotSentError, notSentOf, type NotSent } from './notSent.ts';
+import { CableTransport, createDs2Transport, detectTransportKind, serialTransport, type SelectedTransport } from './cable.ts';
+import { FTDI_VENDOR_ID } from '../mate/index.ts';
 import {
     VEHICLE_STATE_MAX_AGE_MS,
     motionOf,
@@ -245,18 +241,16 @@ async function hasPermittedCable(): Promise<boolean> {
  * before it would ask; over Web Serial the first allowed port is handed in, so `requestPort` — the
  * chooser — is never reached.
  */
-function permittedTransport(): ReturnType<typeof createDs2Transport> {
+function permittedTransport(): SelectedTransport {
     const selected = createDs2Transport();
     if (selected.kind !== 'web-serial') return selected;
     const serial = (navigator as unknown as { serial: { getPorts(): Promise<unknown[]> } }).serial;
     return {
         kind: 'web-serial',
-        transport: new WebSerialTransport({
-            requestPort: async () => {
-                const [port] = await serial.getPorts();
-                if (!port) throw new Error('No allowed serial port.');
-                return port as never;
-            },
+        transport: serialTransport(async () => {
+            const [port] = await serial.getPorts();
+            if (!port) throw new Error('No allowed serial port.');
+            return port as never;
         }),
     };
 }
@@ -390,7 +384,7 @@ export class LinkSession {
     private link: Ds2Link | null = null;
     /** Held alongside the link because the latency timer is a BACKEND capability, not a link one,
      *  and the run boundary that operates it lives here. */
-    private transport: Ds2ByteTransport | null = null;
+    private transport: CableTransport | null = null;
     private logLines: CommsLogLine[] = [];
     private polling = false;
     /** The loop running is a recording's (not PROBE's), and the channels it was asked to change to. */
@@ -985,8 +979,8 @@ export class LinkSession {
         this.update({ state: 'connecting', scanLive: false });
         try {
             // PRACTICE deliberately does not go through createDs2Transport: it wraps the
-            // simulated port in a REAL WebSerialTransport, so the simulator drives the actual
-            // transport class rather than a mock of it.
+            // simulated port in the REAL serial cable, so the simulator drives the code a car would
+            // rather than a mock of it.
             const address = this.target.address;
             // PRACTICE answers the frames EdiabasLib was run with as its simulation did (practiceEcu).
             if (nextMode === 'practice') setPracticeAnswers(await loadJobFramesOracle());
@@ -994,17 +988,15 @@ export class LinkSession {
                 nextMode === 'practice'
                     ? {
                           kind: 'web-serial' as const,
-                          transport: new WebSerialTransport({
+                          transport: serialTransport(async () => {
                               // The practice car: the DME, the module asked for, and every module such a
                               // car carries (practiceCar), so a scan finds what a car would.
-                              requestPort: async () => {
-                                  const fleet = await loadPracticeFleet();
-                                  const ident = practiceCar.idents[DME_ADDRESS];
-                                  const dme = practiceModelFor(fleet, ident)?.module ?? practiceDmeOf(ident);
-                                  const table = dme ? await loadSgbdResults(dme) : null;
-                                  const model = practiceModelFor(fleet, ident);
-                                  return new PracticePort([address, ...practiceCar.fitted], table?.practiceLearned, fleet, model && table ? practiceBatteryOf(model, table, await loadJobFramesOracle()) : null);
-                              },
+                              const fleet = await loadPracticeFleet();
+                              const ident = practiceCar.idents[DME_ADDRESS];
+                              const dme = practiceModelFor(fleet, ident)?.module ?? practiceDmeOf(ident);
+                              const table = dme ? await loadSgbdResults(dme) : null;
+                              const model = practiceModelFor(fleet, ident);
+                              return new PracticePort([address, ...practiceCar.fitted], table?.practiceLearned, fleet, model && table ? practiceBatteryOf(model, table, await loadJobFramesOracle()) : null);
                           }),
                       }
                     : permittedOnly
@@ -1889,10 +1881,10 @@ export class LinkSession {
         // second against 62.5, each one a transferIn resolving on this thread — which is why it
         // is armed for a run rather than made the default.
         //
-        // Null on Web Serial: no equivalent knob exists there, so a run gets whatever the
+        // Does nothing on Web Serial: no equivalent knob exists there, so a run gets whatever the
         // driver does. That is worth knowing when comparing sample rates across backends.
-        const latency = this.transport ? latencyTimerOf(this.transport) : null;
-        void latency?.('log');
+        const recordingOver = this.transport;
+        void recordingOver?.setLatency('log');
 
         /** One live block, the heartbeat's hold on the gate waited out; null when every try lost it. */
         const readBlock = async (selection: number): Promise<Ds2Frame | null> => {
@@ -2091,7 +2083,7 @@ export class LinkSession {
                 // second more than it needs to for the rest of the session, and stopLog is
                 // not that place — it only asks the loop to stop, and the loop is still
                 // finishing a sample when it returns.
-                void latency?.('idle');
+                void recordingOver?.setLatency('idle');
                 if (!this.finished) {
                     this.finished = true;
                     onEnd(failure);
@@ -2268,8 +2260,8 @@ export class LinkSession {
         this.finished = false;
         this.update({ state: 'logging' });
         this.append('info', `PROBE plan v${plan.v}: ${plan.steps.length} step(s).`);
-        const latency = this.transport ? latencyTimerOf(this.transport) : null;
-        void latency?.('log');
+        const recordingOver = this.transport;
+        void recordingOver?.setLatency('log');
         try {
             // The executor sends on `link.to` directly; the link's guard holds back anything to an
             // address not yet identified. So identify first what the plan reaches: the DME (its speed
@@ -2350,7 +2342,7 @@ export class LinkSession {
             this.polling = false;
             this.finished = true;
             this.update({ state: 'connected' });
-            void latency?.('idle');
+            void recordingOver?.setLatency('idle');
         }
     };
 

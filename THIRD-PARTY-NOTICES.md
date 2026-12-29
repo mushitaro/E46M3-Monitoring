@@ -256,6 +256,10 @@ concern code this deployment still does not run.
 
 ## 5. Shared code
 
+`packages/monitoring-engine/src/mate` is a copy of the sources of TSUNAGI///Mate
+(`mushitaro/mate-tsunagi`, MIT, same author): the USB cable, reached from a browser. Where each of its
+files comes from is in its own `PROVENANCE.md`.
+
 `packages/ds2-core` is extracted from the MSS54HP CSL Convert Tuner
 (`E46M3CSL_TuningTool`, MIT, same author). The DS2 conventions it encodes —
 echo verification, the electrical-vs-desync classifier, the retry/resync ordering,

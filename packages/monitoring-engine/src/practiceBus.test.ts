@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import { Ds2Address, Ds2Link, WebSerialTransport, simulatedPort } from '@tsunagi/ds2-core';
+import { Ds2Address, Ds2Link, simulatedPort } from '@tsunagi/ds2-core';
+import { serialTransport, type CableTransport } from './link/cable.ts';
 import { blockBySelection, channelId, decodeLiveBlock, liveBlockRequest } from '@tsunagi/ds2-mss54';
 import { moduleProtocol } from './moduleProtocol.ts';
 import { practiceBus } from './practiceEcu.ts';
@@ -16,7 +17,7 @@ import { motionOf, vehicleStateFrom } from './vehicleState.ts';
  * address. Before, every one of these went to 0x12.
  */
 
-const opened: WebSerialTransport[] = [];
+const opened: CableTransport[] = [];
 afterEach(async () => {
     for (const t of opened) await t.close().catch(() => {});
     opened.length = 0;
@@ -24,7 +25,7 @@ afterEach(async () => {
 
 async function practiceLink(addresses: number[]) {
     const { port, requestPort } = simulatedPort(practiceBus(addresses));
-    const transport = new WebSerialTransport({ requestPort });
+    const transport = serialTransport(requestPort);
     opened.push(transport);
     const link = new Ds2Link(transport, { address: Ds2Address.DME, timings: { responseTimeoutMs: 80, retryDelayMs: 1 } });
     await link.connect();

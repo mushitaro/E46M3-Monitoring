@@ -160,7 +160,7 @@ src/components/shell/  枠・タブ・モジュール行・重ね合わせ
 src/views/        タブ 1 つにつき 1 ディレクトリ。ペインと可視化
 src/hooks/        React 側の状態（リンク状態・キープアライブ・武装）
 src/lib/          純粋なロジック。門・分類・プロトコル・i18n
-packages/ds2-core/    DS2 のフレーム・トランスポート（Web Serial / WebUSB-FTDI）
+packages/ds2-core/    DS2 のフレーム・エコー・再送（ケーブルの接続は packages/monitoring-engine/src/mate）
 packages/ds2-mss54/   MSS54 のブロック定義（生成物）
 public/ecu-data/  SGBD 由来の生成データ。**コミットしない**（下記）
 tools/            SGBD → ecu-data の生成パイプライン（Python / C#）

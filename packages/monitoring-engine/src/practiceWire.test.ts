@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import { Ds2Address, Ds2Link, WebSerialTransport } from '@tsunagi/ds2-core';
+import { Ds2Address, Ds2Link } from '@tsunagi/ds2-core';
+import { serialTransport, type CableTransport } from './link/cable.ts';
 import { PracticePort } from './practiceEcu.ts';
 import { driveNow, practiceCar, practiceSpeed, resetPracticeCar } from './practiceCar.ts';
 
@@ -7,7 +8,7 @@ import { driveNow, practiceCar, practiceSpeed, resetPracticeCar } from './practi
  * The practice car as a test reads it (docs/VIRTUAL-CAR-TESTS.md, A1, A2, A4): what it heard on the wire,
  * an answer given in place of its own, and a drive it follows.
  */
-const opened: WebSerialTransport[] = [];
+const opened: CableTransport[] = [];
 afterEach(async () => {
     for (const t of opened) await t.close().catch(() => {});
     opened.length = 0;
@@ -16,7 +17,7 @@ afterEach(async () => {
 
 async function link() {
     const port = new PracticePort([0x32, 0x56]);
-    const transport = new WebSerialTransport({ requestPort: async () => port as never });
+    const transport = serialTransport(async () => port as never);
     opened.push(transport);
     const l = new Ds2Link(transport, { address: Ds2Address.DME, timings: { responseTimeoutMs: 120, retryDelayMs: 1 } });
     await l.connect();

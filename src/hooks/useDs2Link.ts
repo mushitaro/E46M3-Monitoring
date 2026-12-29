@@ -14,8 +14,8 @@
  */
 
 import { useCallback, useEffect, useState, useSyncExternalStore } from 'react';
-import { FTDI_VENDOR_ID, detectTransportKind, type TransportKind } from '@tsunagi/ds2-core';
-import type { LinkHandlers, ModuleProtocol } from '@tsunagi/monitoring-engine';
+import type { TransportKind } from '@tsunagi/ds2-core';
+import { FTDI_VENDOR_ID, detectTransportKind, type LinkHandlers, type ModuleProtocol } from '@tsunagi/monitoring-engine';
 import { useLinkSession } from '@tsunagi/monitoring-engine/react';
 import { useHiddenWitness } from './useHiddenWitness';
 import { useScreenWakeLock } from './useScreenWakeLock';
@@ -76,7 +76,7 @@ export function useDs2Link(
      * Whether the connect in progress goes to a cable this browser allowed before (canvas N6:
      * 「つなぎ直し中を、お知らせの一行と輪の文で言う」). The assistant's reconnect and the module switch
      * always do (`reconnectPermitted`); the screen's CONNECT does over WebUSB when an FTDI cable has
-     * been allowed, because the transport takes it without asking (ds2-core webUsbFtdiTransport). A
+     * been allowed, because the transport takes it without asking (Mate's WebUsbFtdiCable). A
      * chooser that the browser shows is a new choice, not a reconnect, so Web Serial's CONNECT is not.
      */
     const [toAllowed, setToAllowed] = useState(false);

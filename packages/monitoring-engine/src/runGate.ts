@@ -511,6 +511,49 @@ export function telegramBytes(hex: string): Uint8Array | null {
 }
 
 /**
+ * The modules whose AIF_LESEN (the programming record) was run by EdiabasLib on answers that name an
+ * address (`vm-divide.oracle.json`), so where its reads go after such an answer is known. IDENT_AIF and
+ * the B8-framed DMEs were compared only without one, and are not here.
+ */
+export const PROGRAMMING_RECORD_JOBS: ReadonlySet<string> = new Set(
+    ['mss54', 'smg2', 'gs20', 'ms420ds0', 'ms430ds0', 'bms46ds0', 'bms46ds1'].map((m) => `${m}:AIF_LESEN`),
+);
+
+/** Where a module's answer to `0d 00…` names its programming record: three bytes, high first, in the data. */
+const RECORD_POINTER_AT = 60;
+/** The bytes of one entry of the programming record, which each of its reads asks for. */
+const RECORD_ENTRY = 0x2e;
+
+/**
+ * The frames AIF_LESEN sends once the module has said where its programming record is.
+ *
+ * The job asks for the system addresses (`0d`), then reads the record an entry at a time from the address
+ * in the answer. EdiabasLib's recorded frames were answered with nothing, so they start at address 0,
+ * and a car names another: every read after the first differed from them and was refused. This moves the
+ * recorded reads by the address the module gave and by nothing else, so there is still exactly one frame
+ * the job may send at each step: the same module, a memory read, the same length, the same steps
+ * between entries, the same number of them. `programmingRecord.test.ts` holds it to what EdiabasLib sent.
+ *
+ * Null, and the recorded frames stand, when the job is not one of those compared, the recorded frames
+ * are not that shape, the answer is too short to name an address, or the record would run past 24 bits.
+ */
+export function programmingRecordFrames(moduleId: string, jobId: string, recorded: readonly string[], data: Uint8Array): string[] | null {
+    if (!PROGRAMMING_RECORD_JOBS.has(`${moduleId}:${jobId}`) || recorded.length < 2 || data.length < RECORD_POINTER_AT + 3) return null;
+    const [ask, ...reads] = recorded.map(telegramBytes);
+    if (!ask || ask.length !== 4 || ask[2] !== Ds2Control.READ_SYSTEM_ADDRESSES) return null;
+    const base = data[RECORD_POINTER_AT] * 0x10000 + data[RECORD_POINTER_AT + 1] * 0x100 + data[RECORD_POINTER_AT + 2];
+    const out = [normHex(recorded[0])];
+    for (const b of reads) {
+        if (!b || b.length !== 9 || b[0] !== ask[0] || b[2] !== Ds2Control.READ_MEMORY || b[3] !== 0 || b[7] !== RECORD_ENTRY) return null;
+        const at = base + b[4] * 0x10000 + b[5] * 0x100 + b[6];
+        if (at + RECORD_ENTRY > 0x1000000) return null;
+        const f = [b[0], b[1], b[2], 0, at >> 16, (at >> 8) & 0xff, at & 0xff, RECORD_ENTRY];
+        out.push([...f, f.reduce((x, y) => x ^ y, 0)].map((x) => x.toString(16).padStart(2, '0')).join(' '));
+    }
+    return out;
+}
+
+/**
  * The verdict, cheapest-to-fix reason first — except for the two that are
  * properties of the job rather than of the session, which come first because no
  * amount of connecting or typing changes them.

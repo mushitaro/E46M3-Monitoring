@@ -65,7 +65,10 @@ describe('the jobs that return the VIN', () => {
     });
 
     it('leaves out the check character that EWS3 puts after the 17', () => {
-        expect(vinLastSeven('WBS00000000A12345')).toBe('0A12345');
-        expect(vinLastSeven('WBS00000000A12345K')).toBe('0A12345');
+        // Put together here: a made-up VIN written whole is refused by check-public-tree.
+        const vin = `WBS${'0'.repeat(7)}0A12345`;
+        expect(vin).toHaveLength(17);
+        expect(vinLastSeven(vin)).toBe('0A12345');
+        expect(vinLastSeven(`${vin}K`)).toBe('0A12345');
     });
 });

@@ -27,8 +27,9 @@
  * instruction against a real EdiabasLib trace of MSS54DS0's IDENT on the car (the private data
  * repository's `evidence/ifh.trc`; `vm.test.ts`): every address visited and every result value. That
  * trace covers the moves, the stack, `comp`, `adds`, `and`, `or`, `asr`, the string operations and
- * the table lookup. Multiplication, division, the other shifts and the float operations are not in
- * it; they follow EDIABAS's documented meaning and are tested on their own.
+ * the table lookup. Multiplication and division are checked against EdiabasLib running MSS54DS0's own
+ * code in simulation (`vm.divide.test.ts`). The other shifts and the float operations follow EDIABAS's
+ * documented meaning and are tested on their own.
  */
 
 export type ResultValue =
@@ -545,6 +546,8 @@ function* jobSteps(job: SgbdJobCode, opts: SgbdRunOptions): Generator<Uint8Array
                     const sx = signed(x, w);
                     const sy = signed(y, w);
                     let v: number;
+                    // `mult` and `divs` answer in both registers: the high part, the remainder.
+                    let second: number | null = null;
                     switch (op) {
                         case OP.comp:
                         case OP.subb: {
@@ -574,13 +577,23 @@ function* jobSteps(job: SgbdJobCode, opts: SgbdRunOptions): Generator<Uint8Array
                             flags.v = sx - sy - c !== signed(v, w);
                             break;
                         }
-                        case OP.mult:
-                            v = Number(BigInt.asIntN(64, BigInt(sx) * BigInt(sy)) & BigInt(2 ** (w * 8) - 1));
+                        case OP.mult: {
+                            // 32 bits of product: the low part goes to the first register, the rest to
+                            // the second. At four bytes nothing is left for it, as in EdiabasLib.
+                            const product = Number(BigInt.asUintN(32, BigInt(sx) * BigInt(sy)));
+                            v = u(product, w);
+                            second = Math.floor(product / 2 ** (w * 8));
                             break;
-                        case OP.divs:
-                            // As EdiabasLib: a zero divisor leaves the dividend as it is (EDIABAS_BIP_0007 set, not raised).
-                            v = sy === 0 ? x : Math.trunc(sx / sy);
+                        }
+                        case OP.divs: {
+                            // One and two bytes divide unsigned: EDIABAS does, whatever the name says
+                            // (EdiabasLib keeps it so on purpose). Dividing by zero leaves the dividend
+                            // and a remainder of 0 (EDIABAS_BIP_0007 set, not raised).
+                            const [n, d] = w < 4 ? [x, y] : [sx, sy];
+                            v = d === 0 ? x : Math.trunc(n / d);
+                            second = d === 0 ? 0 : n % d;
                             break;
+                        }
                         case OP.and:
                             v = Number(BigInt(x) & BigInt(y));
                             break;
@@ -599,11 +612,12 @@ function* jobSteps(job: SgbdJobCode, opts: SgbdRunOptions): Generator<Uint8Array
                         default: // asl, lsl
                             v = y >= w * 8 ? 0 : x * 2 ** y;
                     }
-                    setFlags(v, w);
+                    setFlags(op === OP.divs && y === 0 ? 0 : v, w);
                     if (op !== OP.comp) {
                         if (r) setNum(r, v);
                         else writeNum(a, v, w);
                     }
+                    if (second !== null && b.m === 'reg' && b.r.t === 'num') setNum(b.r, second);
                     break;
                 }
                 case OP.not: {

@@ -31,6 +31,9 @@ export const IDENT_REQUEST = { control: 0x00, payload: new Uint8Array(0) } as co
  * That matches the reference parser exactly: a 5-byte quicktest payload, then
  * entry records. Reading the quicktest first is worth it — it says whether
  * there is anything to fetch before pulling records.
+ *
+ * One answer holds 11 records. The argument is the number of the first one wanted, so more than
+ * that take more requests: `faultPages.ts` in monitoring-engine works them out.
  */
 export const ERROR_MEMORY_QUICKTEST = {
     control: Ds2Control.READ_ERROR_MEMORY,

@@ -94,6 +94,7 @@ import type { ModuleProtocol, ProtocolFrame } from '../moduleProtocol.ts';
 import { mayRunProtocolRead, type RunBlockKey } from '../runGate.ts';
 import type { JobFaultRead } from '../sgbd/faultRead.ts';
 import type { SgbdFaultRead } from '../sgbd/results.ts';
+import { nextFaultPage } from '../faultPages.ts';
 import { commonIdent, isM3, mayModuleBeSent, ruleFor, type Fitment, type Fitted, type VariantRules } from '../variants.ts';
 
 export interface ScanTarget {
@@ -379,7 +380,8 @@ export async function runScan(targets: readonly ScanTarget[], deps: ScanDeps): P
         }
         variant = { ...(variant ?? { sgbd: null, moduleId: null }), basis: verdict.basis };
         const modules = verdict.basis === 'identified' ? [chosen] : t.modules;
-        const toSend = verdict.basis === 'identified' ? (t.byModule[chosen] ?? []) : t.frames;
+        const toSend = verdict.basis === 'identified' ? [...(t.byModule[chosen] ?? [])] : t.frames;
+        const ownFrames = toSend.length;
         const target: ScanTarget = { ...t, modules, frames: toSend };
         // The cluster's VIN, once: only a module its IDENT chose (never on the M3 fitment alone), only
         // after it answered its fault read (by its job or by the frames), and through the same gate,
@@ -469,6 +471,7 @@ export async function runScan(targets: readonly ScanTarget[], deps: ScanDeps): P
                 reason = `answered ${frames.length} of ${toSend.length} frames; ${f.hex} refused (${why})`;
             }
         };
+        const isMss54 = t.decoder === 'mss54' && verdict.basis === 'identified' && chosen === 'mss54';
         for (const f of outcome === 'answered' ? toSend : []) {
             try {
                 // One attempt: silence is the answer of a module that is not there, and three tries
@@ -481,6 +484,9 @@ export async function runScan(targets: readonly ScanTarget[], deps: ScanDeps): P
                 }
                 exchanges.push({ request: f.hex, response: toHex(frame.payload) });
                 frames.push(frame);
+                // The MSS54 is asked on until every fault it counted has come. The loop goes on to what is added here.
+                const page = isMss54 && frames.length === toSend.length ? nextFaultPage(t.address, toSend, frames) : null;
+                if (page) toSend.push(page);
             } catch (e) {
                 const why = e instanceof Error ? e.message.slice(0, 200) : String(e);
                 if (isDs2Error(e) && e.code === 'NEGATIVE_RESPONSE') {
@@ -502,9 +508,10 @@ export async function runScan(targets: readonly ScanTarget[], deps: ScanDeps): P
         }
         lostInARow = outcome === 'silent' ? lostInARow + 1 : 0;
         const result: ScanResult = { ...base, outcome, exchanges, variant, ...(ident ? { ident } : {}), ...(reason ? { reason } : {}) };
-        const whole = outcome === 'answered' && frames.length === toSend.length;
+        // A later page that did not come takes nothing from the ones that did: the reason says the list is short.
+        const whole = outcome === 'answered' && frames.length >= ownFrames;
         // Decoded only when the module that answered is the decoded one, as its IDENT chose.
-        if (whole && t.decoder === 'mss54' && deps.decode && verdict.basis === 'identified' && chosen === 'mss54') {
+        if (whole && isMss54 && deps.decode) {
             try {
                 result.decoded = deps.decode(target, frames);
             } catch (e) {

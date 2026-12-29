@@ -19,6 +19,7 @@ import { bestTelegram, loadTelegrams, telegramIsCertain, type Telegram } from '.
 import type { Motion } from '../vehicleState.ts';
 import { canValuesOf, readCanValues } from './canMessage.ts';
 import { answerFrame, foldResults, telemetryValues, loadSgbdResults, type SgbdResultsTable } from './results.ts';
+import { readSequence, sequenceOf, sequenceUnits } from './sequenceRead.ts';
 import { stepSgbdJob, traceSgbdJob, type SgbdRun, type SgbdTables, type SteppedSgbdJob } from './vm.ts';
 
 
@@ -75,11 +76,11 @@ export function moduleChannels(module: string, d: ModuleData): ModuleChannelInfo
         if (jobId.startsWith('FS_')) continue;
         const job = d.jobs.get(jobId);
         const tel = bestTelegram(d.telegrams, jobId);
-        if (!job || job.catalogOnly || job.class !== 'read' || job.args.length > 0 || !tel || !telegramIsCertain(tel)) continue;
+        if (!job || job.catalogOnly || job.class !== 'read' || job.args.length > 0 || !tel || !telegramIsCertain(tel) || jobReturnsVin(job)) continue;
         // The units are constants in the job's own code (`…_EINH`): read them by running it once on
-        // an answer of zeros long enough for every value. Nothing is sent. A job whose code would
-        // send another frame than the table's, or a second one, cannot be read from one answer:
-        // it offers no channel rather than an empty one. A KWP-on-DS2 module (the DSC MK60) answers
+        // an answer of zeros long enough for every value. Nothing is sent. A job that sends several
+        // frames is run through all of them (./sequenceRead); one whose code would send anything but
+        // the table's frames offers no channel rather than an empty one. A KWP-on-DS2 module (the DSC MK60) answers
         // in its own shape, `B8 F1 <target> LL <SID+0x40> …`, which its code reads.
         const kwp = d.telegrams?.framing === 'kwp-ds2';
         // Some of its reads take a first data byte of 0 as "no message yet" and ask again (the CAN
@@ -87,6 +88,10 @@ export function moduleChannels(module: string, d: ModuleData): ModuleChannelInfo
         const zeros = kwp ? kwpAnswerOf(tel.hex, 0) : answerFrame(d.address, 0xa0, new Uint8Array(240));
         if (!zeros) continue;
         let values = telemetryValues(d.results, jobId, tel.hex, zeros, kwp);
+        const sequence = kwp ? null : sequenceOf(tel);
+        // Its status bits and its "no message yet" bytes: an answer of zeros first, one of ones where that gives nothing.
+        if (sequence && !values.length) values = sequenceUnits(d.results, jobId, d.address, sequence, 0);
+        if (sequence && !values.length) values = sequenceUnits(d.results, jobId, d.address, sequence, 1);
         const ones = kwp && !values.length ? kwpAnswerOf(tel.hex, 1) : null;
         if (ones) values = telemetryValues(d.results, jobId, tel.hex, ones, kwp);
         // A read whose code asks the same frame until it has seen enough is recorded over the run, one
@@ -221,9 +226,10 @@ export async function moduleLogReads(channels: readonly string[], addressOf: (mo
 /**
  * Whether this read may go on this sample, and its frame. `null` frame: not now (moving, or not
  * measured stationary), the values of this sample are empty. A refusal for any other reason is
- * returned as `refused`, and the run stops reading it.
+ * returned as `refused`, and the run stops reading it. `sequence` is there when the job sends several
+ * frames: the sample then takes all of them (`moduleLogSequence`).
  */
-export function moduleLogGate(read: ModuleLogRead, ledger: Ledger, motion: Motion): { frame: Uint8Array | null } | { refused: string } {
+export function moduleLogGate(read: ModuleLogRead, ledger: Ledger, motion: Motion): { frame: Uint8Array | null; sequence?: readonly string[] } | { refused: string } {
     if (read.job.class !== 'read' || read.job.args.length) return { refused: 'run_block_notRead' };
     const v = mayRun(read.job, read.telegram, ledger, { moduleId: read.module, motion });
     if (!v.allowed) return v.reason === 'run_block_moving' ? { frame: null } : { refused: v.reason };
@@ -231,7 +237,19 @@ export function moduleLogGate(read: ModuleLogRead, ledger: Ledger, motion: Motio
     const bytes = telegramBytes(v.telegram.hex);
     if (!bytes || bytes[0] !== read.address) return { refused: 'run_block_noTelegram' };
     if (read.kwp && !kwpFrameOf(v.telegram.hex, read.job.id)) return { refused: 'run_block_noTelegram' };
-    return { frame: bytes };
+    const sequence = read.kwp || read.held ? null : sequenceOf(v.telegram);
+    return { frame: bytes, ...(sequence ? { sequence } : {}) };
+}
+
+/** The values a job that sends several frames gives the channels this read records; `send` puts one frame out (./sequenceRead). */
+export async function moduleLogSequence(read: ModuleLogRead, sequence: readonly string[], send: Parameters<typeof readSequence>[1]): Promise<Record<string, number | null>> {
+    const { numbers } = await readSequence({ module: read.module, address: read.address, jobId: read.job.id, results: read.results, frames: sequence }, send);
+    const out: Record<string, number | null> = {};
+    for (const r of read.wanted) out[`${read.module}:${read.job.id}:${r}`] = null;
+    for (const v of numbers) {
+        if (read.wanted.has(v.name) && typeof v.value === 'number') out[`${read.module}:${read.job.id}:${v.name}`] = v.value;
+    }
+    return out;
 }
 
 /** The values one KWP-on-DS2 answer (the whole frame, as it came) gives the channels this read records. */

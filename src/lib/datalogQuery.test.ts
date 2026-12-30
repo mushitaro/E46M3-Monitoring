@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { ChannelId } from '@tsunagi/ds2-mss54';
-import { channelsForJob, datalogSummary, describeChannels, findChannels, selectionCost, unknownChannels } from './datalogQuery';
+import { channelsForJob, datalogSummary, describeChannels, findChannels, noteOf, selectionCost, unknownChannels } from './datalogQuery';
 
 describe('channels by name', () => {
     it('finds the VANOS actual and target, and the oil temperature', () => {
@@ -44,6 +44,17 @@ describe('a recording summed up', () => {
         const [phyd, temp] = describeChannels(['smg2:STATUS_IO_LESEN:STAT_PHYD_WERT', 'smg2:STATUS_IO_LESEN:STAT_GETRIEBETEMPERATUR_WERT']);
         expect(phyd.standard).toMatchObject({ low: 40, high: 88, source: 'program' });
         expect(temp.standard).toBeNull();
+    });
+
+    it('says how to take a value whose name alone would mislead, and nothing about the others', () => {
+        const [lamp, level, speed] = describeChannels(['kombi46r:STATUS_IO_LESEN:STAT_OELDRUCK_EIN', 'kombi46r:STATUS_CAN_EINSPRITZMENGE_LESEN:CAN545_OIL_LEVEL_RAW', '3:n']);
+        expect(lamp).toMatchObject({ note: expect.stringContaining('bar') });
+        expect(level).toMatchObject({ note: expect.stringContaining('3:toel') });
+        expect(speed).not.toHaveProperty('note');
+        expect(noteOf('constructor')).toEqual({});
+        // A recording read back later says it too: that assistant never chose the channels.
+        const OIL = 'kombi46r:STATUS_IO_LESEN:STAT_OELDRUCK_EIN';
+        expect(datalogSummary([OIL, '3:n'] as never, []).stats.map((s) => 'note' in s)).toEqual([true, false]);
     });
 
     it('takes the last seconds and thins the trace', () => {

@@ -50,6 +50,15 @@ jobs:
       - run: npm run verify:ported
       - run: npm run mate:verify
 
+      # The procedure the assistant reads (public/guide) only ever grew. What main has is its ceiling:
+      # a pull request that adds a passage cuts as much elsewhere. The check and its settings are held
+      # paths (.github/autonomy.json), so a branch that loosens them waits for the owner.
+      - name: The assistant's texts are no longer than on main
+        if: github.event_name == 'pull_request'
+        run: |
+          git fetch -q --depth=1 origin "$GITHUB_BASE_REF"
+          node scripts/ai-text.mjs --base FETCH_HEAD
+
       # Order matters: typecheck and tests are cheap and catch the most, the
       # build is the slowest. Nothing here needs a vehicle or a serial port —
       # the device simulator drives the real transport and link.

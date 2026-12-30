@@ -240,6 +240,26 @@ const scenario = {
         }),
         { shot: 's04-line-back' },
 
+        // ---- STOP の聞き直しが終わった直後、切れたと数える前に線が戻る
+        pumpOn('すぐ戻る'),
+        check('すぐ戻る：抜けて STOP を押し、聞き直しが終わった直後に線が戻ると、送り直し、答えを見てから止めたと言う', async (page) => {
+            await setCar(page, { lineDown: true });
+            await page.locator(PUMP_ROW).first().locator('[data-test="tj-stop"]').click();
+            await until(page, async () => (/BUSY/.test(await screenText(page)) ? true : 'まだ'), 3000);
+            const over = await until(page, async () => (/BUSY/.test(await screenText(page)) ? '聞き直しが終わらない' : true), 20000);
+            if (over !== true) return over;
+            const up = await pageNow(page);
+            await setCar(page, { lineDown: false });
+            const r = await until(page, async () => (/接続が戻りました。油圧ポンプを止めました/.test(await screenText(page)) ? true : '戻って止めたと言わない'), 8000);
+            if (r !== true) return r;
+            // The link sends it, and once more behind the marker (its answer is the one that counts); then no more.
+            const sent = async (h) => (await wireSince(page, up)).filter((f) => f.hex === h).length;
+            const off = await sent(PUMP_OFF);
+            await page.waitForTimeout(5000);
+            const [later, on] = [await sent(PUMP_OFF), await sent(PUMP_ON)];
+            return off >= 1 && off <= 2 && later === off && on === 0 ? true : `止める電文 ${off} 通、その後 ${later} 通、動かす電文 ${on} 通`;
+        }),
+
         // ---- AI の道具で止める
         pumpOn('AI の停止'),
         check('AI の停止：抜けた後に monitoring_stop_outputs で止めても、止めたものに数えない', async (page) => {

@@ -175,7 +175,11 @@ export interface Localised {
     /** What the owner does while it runs. */
     wiz_owner: string;
     wiz_result_aborted: string;
-    wiz_stopSent: string;
+    /** ABORT pressed, before the module has answered the stop. */
+    wiz_result_aborting: string;
+    wiz_stop: Record<'pending' | 'answered', string>;
+    /** The ending's stop had no answer. `ended`: the module itself had said that the program ended. */
+    wiz_stopUnanswered: (ended: boolean, ecuTimeoutS: number | null) => string;
     wiz_offsetsInferred: string;
     procBlock: Record<'proc_block_vehicle' | 'proc_block_noJob' | 'proc_block_selection' | 'proc_block_frame', string>;
     /** The visual frame block: what goes out, and whether it will. */
@@ -192,9 +196,10 @@ export interface Localised {
     actuation_timedOut: (part: string, s: number) => string;
     actuation_switched: (part: string) => string;
     actuation_lineBack: (part: string) => string;
-    actuation_unanswered: string;
+    /** A stop no OK came back to: not known to have stopped, and what ends it (the ECU's own time-out, where its SGBD states one). */
+    actuation_unconfirmed: (part: string, ecuTimeoutS: number | null) => string;
     actuation_sentOnce: (part: string) => string;
-    actuation_leftRunning: (part: string, s: number) => string;
+    actuation_leftRunning: (part: string, ecuTimeoutS: number | null) => string;
     /** The module stopped answering its heartbeat. */
     link_lost: string;
     /** The car refusing at the wire, with what was measured (lib/notSentText). */
@@ -586,6 +591,7 @@ export interface Localised {
     /** ACTUATOR's MULTI heading (design v20, M7). */
     actuator_title: string;
     actuator_how: Record<'stop' | 'timeout' | 'switch' | 'lineBack' | 'leave', string>;
+    actuator_howUnconfirmed: string;
     /** ACTUATOR's MULTI: the part stopped last, how long it ran, when, and how it stopped. */
     actuator_last: (o: { part: string; seconds: number | null; at: string; how: string }) => string;
     /** The hub's line while a part is on: the part and the seconds left. */

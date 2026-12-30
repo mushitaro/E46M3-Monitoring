@@ -54,6 +54,8 @@ export interface LeftRunning {
     jobId: string;
     args: string[] | null;
     timeoutS: number | null;
+    /** The ECU's own time-out, where its SGBD states one (absent in what an older page left). */
+    ecuTimeoutS?: number | null;
     at: number;
     leftAt: number;
     /** The stop was handed to the transport as the page went. */
@@ -84,7 +86,7 @@ export interface Arming {
     stop: (jobId: string, how?: StopHow) => Promise<Stopped | null>;
     /** Every stop, oldest first, each one awaited. Safe to call when empty. What it stopped. */
     stopAll: (how?: StopHow) => Promise<Stopped[]>;
-    /** The last stop, as the screen's notice line and the assistant say it. */
+    /** The last stop, as the screen's notice line and the assistant say it (null while something started since is on, or its stop is on its way). */
     last: Stopped | null;
     /** The stops sent with no answer (the line was gone): sent again once the line is back. */
     resendUnconfirmed: () => Promise<Stopped[]>;
@@ -121,6 +123,8 @@ export function useActuatorArming(link: ArmingLink): Arming {
     const arm = useCallback(
         (entry: ArmedJob) => {
             write(armIn(armedRef.current, entry));
+            // What stopped before is no longer the last: until this one's stop is answered nothing says 「止めた」.
+            setLast(null);
             if (entry.timeoutS && entry.timeoutS > 0) {
                 timers.current.set(entry.jobId, setTimeout(() => void stopRef.current(entry.jobId, 'timeout'), entry.timeoutS * 1000));
             }
@@ -193,6 +197,7 @@ export function useActuatorArming(link: ArmingLink): Arming {
             jobId: e.jobId,
             args: e.args ? [...e.args] : null,
             timeoutS: e.timeoutS ?? null,
+            ecuTimeoutS: e.ecuTimeoutS ?? null,
             at: e.at,
             leftAt: Date.now(),
             stopWritten: written > 0,

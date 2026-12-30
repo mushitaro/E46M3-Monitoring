@@ -15,12 +15,15 @@ export interface ProcedureEnd {
     at: string;
 }
 
-/** The assistant's sentence for an ending. */
-export function procedureReason(ended: ProcedureEnd['ended'], error: string | null, refusedStatus: number | null): string | null {
-    if (ended === 'refused')
-        return `The module refused a step (negative answer, status 0x${(refusedStatus ?? 0).toString(16).padStart(2, '0')}): the procedure was stopped (TESTPRG_STOP sent).`;
-    if (ended === 'failed') return `It ended without finishing: ${error ?? 'no answer'}. TESTPRG_STOP was sent.`;
+/**
+ * The assistant's sentence for an ending. "Stopped" only where the module answered TESTPRG_STOP
+ * (lib/stopWords has the same rule for an output); a program that said it finished has ended by itself.
+ */
+export function procedureReason(ended: ProcedureEnd['ended'], error: string | null, refusedStatus: number | null, stopAnswered: boolean): string | null {
+    const stop = stopAnswered ? 'TESTPRG_STOP was answered.' : 'TESTPRG_STOP was not answered: whether it stopped is not confirmed. Do not say it stopped.';
+    if (ended === 'refused') return `The module refused a step (negative answer, status 0x${(refusedStatus ?? 0).toString(16).padStart(2, '0')}). ${stop}`;
+    if (ended === 'failed') return `It did not run to its end: ${error ?? 'no answer'}. ${stop}`;
     if (ended === 'notOk') return 'The module said the test program did not finish properly.';
-    if (ended === 'aborted') return 'Ended by ABORT or a stop before it finished.';
+    if (ended === 'aborted') return `ABORT or a stop before it finished. ${stop}`;
     return null;
 }

@@ -46,6 +46,8 @@ export interface ProcedureRunState {
     /** How many times the status has been asked. */
     polls: number;
     error: string | null;
+    /** The ending's TESTPRG_STOP: on its way (null), or whether the module answered it. */
+    stopAnswered: boolean | null;
 }
 
 const IDLE: ProcedureRunState = {
@@ -56,6 +58,7 @@ const IDLE: ProcedureRunState = {
     rawResponse: null,
     polls: 0,
     error: null,
+    stopAnswered: null,
 };
 
 /** How a run ended, as the dialog, the page and the assistant say it (IJ06). */
@@ -67,6 +70,8 @@ export interface ProcedureOutcome {
     refusedStatus: number | null;
     /** The link's own refusal before sending (the engine not as asked, moving, battery), with what it measured. */
     notSent?: NotSent | null;
+    /** The module answered the ending's TESTPRG_STOP. False: whether the program stopped is not known. */
+    stopAnswered: boolean;
 }
 
 /** The status byte of a module's refusal, read from the link's sentence (ds2-core `assertPositive`). */
@@ -86,18 +91,24 @@ export function useProcedureRun(
     // The stop's permit (runGate.procedurePermits): on a car the release goes with it, never measured.
     const stopPermit = useRef<ActuationPermit | undefined>(undefined);
 
-    /** Fire TESTPRG_STOP. Never throws — an ending must not fail to end. */
-    const sendStop = useCallback(async () => {
+    // The ending's stop on its way: an abort and the loop it ends read the one answer.
+    const stopping = useRef<Promise<boolean>>(Promise.resolve(false));
+
+    /** Fire TESTPRG_STOP; whether the module answered it. Never throws — an ending must not fail to end. */
+    const sendStop = useCallback((): Promise<boolean> => {
         const hex = stopHex.current;
-        if (!hex) return;
+        if (!hex) return stopping.current;
         stopHex.current = null;
-        try {
-            // `none`: an ending is never held back by the speed preflight.
-            await send(STOP_JOB, hex, 'none', stopPermit.current);
-        } catch {
-            // The link reports its own failures. Swallowing here only stops one
-            // failed stop from masking the reason the run ended.
-        }
+        // `none`: an ending is never held back by the speed preflight.
+        // The link reports its own failures. Swallowing here only stops one
+        // failed stop from masking the reason the run ended; that it was not answered is said.
+        stopping.current = send(STOP_JOB, hex, 'none', stopPermit.current)
+            .then((r) => !!r && !r.error, () => false)
+            .then((answered) => {
+                setState((s) => (s.phase === 'idle' ? s : { ...s, stopAnswered: answered }));
+                return answered;
+            });
+        return stopping.current;
     }, [send]);
 
     // Unmount is an ending too. It cannot await, so it fires and lets go — see
@@ -126,23 +137,24 @@ export function useProcedureRun(
 
     const start = useCallback(
         async (plan: ProcedurePlan): Promise<ProcedureOutcome> => {
-            const ended = (error: string | null): ProcedureOutcome => {
+            const ended = (error: string | null, stopAnswered: boolean): ProcedureOutcome => {
                 const refusedStatus = refusedStatusOf(error);
-                return { ended: refusedStatus !== null ? 'refused' : 'failed', error, refusedStatus };
+                return { ended: refusedStatus !== null ? 'refused' : 'failed', error, refusedStatus, stopAnswered };
             };
-            const aborted: ProcedureOutcome = { ended: 'aborted', error: null, refusedStatus: null };
+            const aborted = async (): Promise<ProcedureOutcome> => ({ ended: 'aborted', error: null, refusedStatus: null, stopAnswered: await stopping.current });
             cancelled.current = false;
             stopHex.current = plan.stopHex;
             stopPermit.current = plan.permits.stop;
+            stopping.current = Promise.resolve(false);
             setState({ ...IDLE, phase: 'starting' });
 
             // The ECU's rule, not a habit of ours: STOP goes first, even with
             // nothing running. `lib/procedureRun` quotes it.
             const cleared = await send(STOP_JOB, plan.stopHex, 'none', plan.permits.stop);
-            if (cancelled.current) return aborted;
+            if (cancelled.current) return aborted();
             if (cleared?.error) {
-                setState((s) => ({ ...s, phase: 'ended', error: cleared.error }));
-                return ended(cleared.error);
+                setState((s) => ({ ...s, phase: 'ended', error: cleared.error, stopAnswered: false }));
+                return ended(cleared.error, false);
             }
             stopHex.current = plan.stopHex;
 
@@ -154,12 +166,12 @@ export function useProcedureRun(
             // would give the first answer a different path from the rest, and
             // the first answer is the one that says whether it started at all.
             for (;;) {
-                if (cancelled.current) return aborted;
+                if (cancelled.current) return aborted();
                 // The first START is measured (stationary, battery, engine as the procedure asks) and
                 // counts as the run; every re-ask after it is the same run asked again.
                 const answer = await send(plan.startJobId, plan.startHex, 'parked', polls === 0 ? plan.permits.start : plan.permits.follow);
                 polls++;
-                if (cancelled.current) return aborted;
+                if (cancelled.current) return aborted();
 
                 if (!answer || answer.error) {
                     // The module's refusal (a negative answer, with its status) or the link's reason
@@ -173,8 +185,8 @@ export function useProcedureRun(
                         error,
                         elapsedSec: Math.round((Date.now() - began) / 1000),
                     }));
-                    await sendStop();
-                    return { ...ended(error), ...(notSent ? { ended: 'failed' as const, notSent } : {}) };
+                    const stopAnswered = await sendStop();
+                    return { ...ended(error, stopAnswered), ...(notSent ? { ended: 'failed' as const, notSent } : {}) };
                 }
 
                 const decoded = decodeTestStatus(answer.response);
@@ -194,13 +206,11 @@ export function useProcedureRun(
                 // gearbox procedure to end.
                 if (!decoded) {
                     setState((s) => ({ ...s, phase: 'ended', error: 'unreadable status' }));
-                    await sendStop();
-                    return { ended: 'failed', error: 'unreadable status', refusedStatus: null };
+                    return { ended: 'failed', error: 'unreadable status', refusedStatus: null, stopAnswered: await sendStop() };
                 }
                 if (!stillRunning(decoded.statusByte)) {
                     setState((s) => ({ ...s, phase: 'ended' }));
-                    await sendStop();
-                    return { ended: finishedWell(decoded.statusByte) ? 'ok' : 'notOk', error: null, refusedStatus: null };
+                    return { ended: finishedWell(decoded.statusByte) ? 'ok' : 'notOk', error: null, refusedStatus: null, stopAnswered: await sendStop() };
                 }
                 await sleep(plan.statusIntervalMs);
             }

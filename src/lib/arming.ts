@@ -41,6 +41,8 @@ export interface ArmedJob {
     stopPermit?: ActuationPermit;
     /** Stopped by itself after this many seconds (policy: always stoppable — the ECU's own time-out, else 10 s). */
     timeoutS?: number;
+    /** The ECU's own time-out, only where its SGBD states one: what may be said of a stop nobody answered. */
+    ecuTimeoutS?: number;
     /** The module it was started on, and the values chosen (the part it drives is the first). */
     moduleId?: string;
     args?: readonly string[];
@@ -55,7 +57,7 @@ export interface Stopped {
     how: StopHow;
     /** When the stop was sent. */
     at: number;
-    /** The module answered the stop (false: sent with no answer — the line, or a refusal). */
+    /** The module answered the stop. False: no OK came (the line, a refusal, or it never went): not to be said as stopped (lib/stopWords). */
     confirmed: boolean;
 }
 

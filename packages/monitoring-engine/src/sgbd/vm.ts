@@ -232,6 +232,8 @@ function* jobSteps(job: SgbdJobCode, opts: SgbdRunOptions): Generator<Uint8Array
      * holds answer bytes, or was cut from an answer, stops the run there (see `answered`).
      */
     const fromAnswer: boolean[] = new Array<boolean>(16).fill(false);
+    /** `strings` as they were before the instruction: which it wrote is told by identity. */
+    const before: Uint8Array[] = strings.slice();
     const floats = new Float64Array(8);
     const stack: number[] = [];
     const results: SgbdResult[] = [];
@@ -248,8 +250,11 @@ function* jobSteps(job: SgbdJobCode, opts: SgbdRunOptions): Generator<Uint8Array
         return v;
     };
     const setNum = (r: Extract<Reg, { t: 'num' }>, v: number) => {
-        const x = u(v, r.width);
-        for (let i = 0; i < r.width; i++) bytes[r.at + i] = Math.floor(x / 256 ** i) & 0xff;
+        let x = u(v, r.width);
+        for (let i = 0; i < r.width; i++) {
+            bytes[r.at + i] = x & 0xff;
+            x = Math.floor(x / 256);
+        }
     };
     const setFlags = (v: number, width: number) => {
         flags.z = u(v, width) === 0;
@@ -426,7 +431,7 @@ function* jobSteps(job: SgbdJobCode, opts: SgbdRunOptions): Generator<Uint8Array
             const held = (o: Operand) => (o.m === 'reg' && o.r.t === 'str' && fromAnswer[o.r.n]) || (o.m === 'idx' && fromAnswer[o.s]);
             const wholeMove = op === OP.move && a.m === 'reg' && a.r.t === 'str';
             const carries = (!wholeMove && held(a)) || held(b);
-            const before = strings.slice();
+            for (let n = 0; n < strings.length; n++) before[n] = strings[n];
 
             switch (op) {
                 case OP.nop:

@@ -182,7 +182,7 @@ export interface ExchangesOptions {
 export class Exchanges {
     watch: ExchangeWatch | null = null;
     /** How often a marker went out, and how many late answers were thrown away behind one. */
-    readonly counts = { markers: 0, thrownAway: 0 };
+    readonly counts = { markers: 0, thrownAway: 0, restsBehindAnother: 0, restedBehindAnotherMs: 0 };
     readonly steps: Steps;
     private readonly cable: CablePort;
     private readonly returns: boolean;
@@ -204,6 +204,9 @@ export class Exchanges {
     private sharedBy: object | null = null;
     /** When the last exchange ended, whoever it was with. */
     private heardAt = -Infinity;
+    /** The device the last request went to (null: none since the connection), and when the line last carried a byte. */
+    private lastWith: number | null = null;
+    private lineAt = -Infinity;
     private aside = false;
     /** True while a wait may be ended by `makeWay`: for a request that yields, the wait for the answer to begin of a marker, or of a read after a try without any answer. */
     private endable = false;
@@ -244,6 +247,8 @@ export class Exchanges {
         try {
             try {
                 await this.cable.send(request);
+                this.lastWith = peer.address;
+                this.lineAt = now();
             } catch (e) {
                 throw this.translate(e, e instanceof CableError && e.code === 'not-connected' ? 'not-sent' : 'unknown');
             }
@@ -456,6 +461,8 @@ export class Exchanges {
         this.owed.clear();
         this.doubted = [];
         this.heardAt = -Infinity;
+        this.lastWith = null;
+        this.lineAt = -Infinity;
         this.aside = false;
     }
 
@@ -508,6 +515,8 @@ export class Exchanges {
             until ||= now() + answerMs;
             try {
                 await this.cable.send(request);
+                this.lastWith = peer.address;
+                this.lineAt = now();
             } catch (e) {
                 throw this.translate(e, 'not-sent');
             }
@@ -761,7 +770,7 @@ export class Exchanges {
         const fault = this.cable.fault;
         if (fault !== null || this.cable.queued > 0) this.lineSpoke();
         if (fault === null) {
-            const dropped = this.cable.discard();
+            const dropped = this.discard();
             if (peer && dropped) this.readDropped(peer, dropped);
             return;
         }
@@ -805,10 +814,10 @@ export class Exchanges {
                     const before = this.cable.queued;
                     await delay(this.steps.quietMs);
                     if (this.cable.queued === before) {
-                        this.cable.discard();
+                        this.discard();
                         return;
                     }
-                    this.cable.discard();
+                    this.discard();
                 }
                 return;
             }
@@ -816,10 +825,33 @@ export class Exchanges {
         }
     }
 
-    /** A device that needs silence after an exchange on the line gets it. With no such need nothing waits. */
+    /**
+     * A device that needs silence on the line before it hears a request gets it: after any exchange
+     * (`restMs`), and behind bytes to or from another device (`restBehindAnotherMs`). Both are read
+     * from the device's timing each time. With no such need nothing waits.
+     */
     private async rest(peer: Peer, yields: boolean): Promise<void> {
-        if (peer.timing.restMs <= 0) return;
-        await this.pause(this.heardAt + peer.timing.restMs - now(), yields);
+        const { restMs, restBehindAnotherMs } = peer.timing;
+        let ms = restMs > 0 ? this.heardAt + restMs - now() : 0;
+        if (restBehindAnotherMs !== undefined && restBehindAnotherMs > 0 && this.lastWith !== null && this.lastWith !== peer.address) {
+            // Counted from the last byte, not from the end of the wait: a request nobody answered
+            // left the line silent for as long as it was waited for.
+            const left = this.lineAt + restBehindAnotherMs - now();
+            if (left > 0 && left > ms) {
+                this.counts.restsBehindAnother++;
+                this.counts.restedBehindAnotherMs += left;
+                ms = left;
+            }
+        }
+        await this.pause(ms, yields);
+    }
+
+    /** Drops what the cable holds. Bytes that were waiting were on the line a moment ago. */
+    private discard(): Uint8Array | void {
+        const had = this.cable.queued > 0;
+        const dropped = this.cable.discard();
+        if (had) this.lineAt = now();
+        return dropped;
     }
 
     /** A wait that `makeWay` ends early, for an exchange that yields. */
@@ -843,6 +875,7 @@ export class Exchanges {
         let returned: Uint8Array;
         try {
             returned = await this.cable.take(request.length, answerMs);
+            this.lineAt = now();
         } catch (e) {
             if (!(e instanceof CableError) || e.code !== 'timeout') throw this.translate(e, outcome);
             const nothing = this.cable.queued === 0;
@@ -865,7 +898,9 @@ export class Exchanges {
 
     private async take(count: number, timeoutMs: number, have: Uint8Array): Promise<Uint8Array> {
         try {
-            return await this.cable.take(count, timeoutMs);
+            const bytes = await this.cable.take(count, timeoutMs);
+            this.lineAt = now();
+            return bytes;
         } catch (e) {
             if (e instanceof CableError && e.code === 'timeout') {
                 throw new LinkError(have.length === 0 ? 'no-answer' : 'cut-short', e.message, { outcome: 'unknown', received: have, cause: e });

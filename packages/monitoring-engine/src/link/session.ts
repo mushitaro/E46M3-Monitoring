@@ -69,7 +69,7 @@ import { loadPracticeFleet, practiceModelFor, type PracticeFleet } from '../prac
 import { learnPracticeBattery, type PracticeBattery } from '../practiceDmeBattery.ts';
 import { ADAPTATION_READ } from '../sgbd/adaptationReads.ts';
 import { speedSourcesFor } from '../speedSources.ts';
-import { runProbe, type ProbeDeps, type ProbePlan, type ProbeRun } from '../probe/executor.ts';
+import { SAMPLE_TIMEOUT_MS, SPEED_REFRESH_MS, runProbe, type ProbeDeps, type ProbePlan, type ProbeRun } from '../probe/executor.ts';
 import { modulesOf } from '../probe/plan.ts';
 import { runScan, type ScanRun, type ScanTarget } from '../probe/scan.ts';
 import { CLUSTER_VIN_UNVERIFIED } from '../clusterVin.ts';
@@ -200,6 +200,10 @@ function refuse(message: string): never {
     throw new Error(message);
 }
 
+/** The gate would let it go, on a car measured stationary only. */
+const waitsOnMotion = (gate: ReturnType<typeof moduleLogGate>) => 'frame' in gate && gate.frame === null;
+/** A sampled read of another module than the DME waits as PROBE's does (executor `SAMPLE_TIMEOUT_MS`). */
+const sampleTimeout = (address: number) => (address === DME_ADDRESS ? {} : { timeoutMs: SAMPLE_TIMEOUT_MS });
 const hex2 = (n: number) => `0x${n.toString(16).padStart(2, '0')}`;
 
 /** The DME, which is where the car's speed is read from whichever module is in session. */
@@ -225,8 +229,9 @@ export interface LogRetuned {
 function logBlocks(channels: readonly ChannelId[], withModules: boolean) {
     const planned = planBlockReads(channels).blocks;
     const speedBlock = blockBySelection(SPEED_BLOCK);
-    const blocks = withModules && speedBlock && !planned.some((b) => b.selection === SPEED_BLOCK) ? [...planned, speedBlock] : planned;
-    return { blocks, wanted: new Set<ChannelId>(channels) };
+    // Not one of the channels: only the other modules' gate asks for it.
+    const speedAdded = withModules && !!speedBlock && !planned.some((b) => b.selection === SPEED_BLOCK);
+    return { blocks: speedAdded ? [...planned, speedBlock] : planned, wanted: new Set<ChannelId>(channels), speedAdded };
 }
 
 /** Engine speed (`n`) and battery (`ub`): measured before a job that drives something. */
@@ -2087,6 +2092,7 @@ export class LinkSession {
         void (async () => {
             let failure: string | null = null;
             let gearAt = -Infinity;
+            let speedAt = -Infinity;
             try {
                 // Asked over a heartbeat, a module that is there would be taken for silent and left out of the run.
                 await this.lineFree(link);
@@ -2113,8 +2119,15 @@ export class LinkSession {
                     const values: LiveSample['values'] = {};
                     let speed: LiveValues | null = null;
                     let incomplete = false;
+                    // The speed block only the other modules' gate asks for goes with every sample while one of
+                    // their reads may go only parked; otherwise as often as keeps the car's state fresh (PROBE's
+                    // rule, executor): before a read that may go while moving it only took time.
+                    const speedDue = !tuned.speedAdded || elapsed() * 1000 - speedAt >= SPEED_REFRESH_MS || !ledgerOf ||
+                        moduleReads.some((read) => !nativeMeasurement(read.results, read.module, read.job.id) && waitsOnMotion(moduleLogGate(read, ledgerOf!(), 'unknown')));
                     for (const block of blocks) {
+                        if (block.selection === SPEED_BLOCK && !speedDue) continue;
                         const frame = await readBlock(block.selection);
+                        if (block.selection === SPEED_BLOCK && frame) speedAt = elapsed() * 1000;
                         // Every retry lost the gate. Skip the whole sample
                         // rather than emitting one with holes in it — a
                         // partial row is worse than a missing one, because
@@ -2211,7 +2224,7 @@ export class LinkSession {
                                     Object.assign(values, await moduleLogSequence(read, gate.sequence, async (control, payload) => {
                                         for (let attempt = 0; ; attempt++) {
                                             try {
-                                                const f = await mod.exchangeWithRetry(control, payload, { attempts: 2 });
+                                                const f = await mod.exchangeWithRetry(control, payload, { attempts: 2, ...sampleTimeout(read.address) });
                                                 this.noteRead(mod, read.module, read.job.id, control, payload, { frame: f });
                                                 link.assertPositive(f, read.job.id);
                                                 return f;
@@ -2235,7 +2248,7 @@ export class LinkSession {
                             let frame: Ds2Frame | null = null;
                             for (let attempt = 0; attempt < 3 && frame === null; attempt++) {
                                 try {
-                                    frame = await mod.exchangeWithRetry(bytes[2], bytes.slice(3, bytes.length - 1), { attempts: 2 });
+                                    frame = await mod.exchangeWithRetry(bytes[2], bytes.slice(3, bytes.length - 1), { attempts: 2, ...sampleTimeout(read.address) });
                                 } catch (e) {
                                     if (!isDs2Error(e) || e.code !== 'GATE_HELD') throw e;
                                     await new Promise((r) => setTimeout(r, 20));
@@ -2468,8 +2481,10 @@ export class LinkSession {
                 const protocol = deps.module(moduleId)?.protocol;
                 if (protocol) await this.clearFor(protocol.address, moduleId);
             }
+            link.resetTally();
             const run = await runProbe(plan, {
                 ...deps,
+                lineTally: () => link.tally(),
                 mss54,
                 measurementExchange: (module, spec, job) => this.readNativeMeasurement(link, module, spec, deps.ledger(), job),
                 // The run reads the speed block when a cycle decides on it and at least every

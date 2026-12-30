@@ -14,6 +14,9 @@ export interface LinkStatistics {
     readonly markers: number;
     /** Late answers that arrived in front of a marker's answer and were given to nobody. */
     readonly thrownAway: number;
+    /** Requests that waited because the one before went to another device (`Timing.restBehindAnotherMs`), and the sum of those waits in milliseconds. */
+    readonly restsBehindAnother: number;
+    readonly restedBehindAnotherMs: number;
 }
 
 /** Counts what happened on the line. Where the time of an exchange goes is `ExchangeTimes`' business. */
@@ -40,7 +43,7 @@ export class Meter {
         this.reconnects++;
     }
 
-    read(counts: { readonly markers: number; readonly thrownAway: number }): LinkStatistics {
+    read(counts: { readonly markers: number; readonly thrownAway: number; readonly restsBehindAnother: number; readonly restedBehindAnotherMs: number }): LinkStatistics {
         return {
             elapsedMs: performance.now() - this.startedAt,
             answers: this.answers,
@@ -49,6 +52,8 @@ export class Meter {
             reconnects: this.reconnects,
             markers: counts.markers,
             thrownAway: counts.thrownAway,
+            restsBehindAnother: counts.restsBehindAnother,
+            restedBehindAnotherMs: counts.restedBehindAnotherMs,
         };
     }
 }

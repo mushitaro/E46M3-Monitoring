@@ -443,7 +443,7 @@ function handlersOf(f: TabFacade): Record<MonitoringToolName, Handler> {
                     ...spread(live.samples),
                     // Each step's state, and for one that is due but held, why (`waiting`): a run whose
                     // reads all wait for a stationary car used to look the same as a stuck one.
-                    ...(live.run ? { steps: live.run.steps, recent: recentExchanges(live.run.exchanges) } : {}),
+                    ...(live.run ? { steps: live.run.steps, recent: recentExchanges(live.run.exchanges), ...(live.run.timing ? { timing: live.run.timing } : {}) } : {}),
                 };
             }
             const r = f.lastRun();
@@ -465,6 +465,7 @@ function handlersOf(f: TabFacade): Record<MonitoringToolName, Handler> {
                 recent: recentExchanges(r.exchanges),
                 captures: r.captures.length,
                 judges: r.judges,
+                ...(r.timing ? { timing: r.timing } : {}),
                 ...spread(r.samples),
             };
         },

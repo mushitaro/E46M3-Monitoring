@@ -14,6 +14,7 @@
  */
 import { mayJobSend } from '../runGate.ts';
 import { faultsOfRun, type SgbdFaultRead, type SgbdResultsTable } from './results.ts';
+import { jobCode } from './jobCode.ts';
 import { runSgbdJobLive, type SgbdTables } from './vm.ts';
 
 export interface JobFaultRead {
@@ -28,7 +29,6 @@ export interface JobFaultRead {
 /** One frame to the module: its answer as it came off the line (address, length, status, data, checksum). */
 export type JobExchange = (control: number, payload: Uint8Array) => Promise<Uint8Array>;
 
-const fromBase64 = (s: string) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
 const hex = (b: Uint8Array) => Array.from(b, (x) => x.toString(16).padStart(2, '0')).join(' ');
 const withSum = (b: Uint8Array) => {
     let x = 0;
@@ -58,7 +58,7 @@ export async function readFaultsByJob(
     let refusedBy: string | null = null;
     let silent = false;
     const run = await runSgbdJobLive(
-        { code: fromBase64(job.code), base: job.base },
+        { code: jobCode(job), base: job.base },
         {
             tables: table.tables as SgbdTables,
             exchange: async (req) => {

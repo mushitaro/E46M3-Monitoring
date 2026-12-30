@@ -11,6 +11,7 @@
 
 import { readEcuData } from '../ecuData.ts';
 import { verifyMeasurements } from './nativeMeasurement.ts';
+import { jobCode } from './jobCode.ts';
 import { runSgbdJob, type SgbdResult, type SgbdTables } from './vm.ts';
 
 export interface SgbdResultsTable {
@@ -68,7 +69,6 @@ export function loadSgbdResults(moduleId: string): Promise<SgbdResultsTable | nu
     return hit;
 }
 
-const fromBase64 = (s: string) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
 const bytesOf = (hex: string) => Uint8Array.from(hex.trim().split(/\s+/).filter(Boolean), (x) => parseInt(x, 16));
 
 /**
@@ -113,7 +113,7 @@ export function decodeRead(table: SgbdResultsTable | null, jobId: string, reques
     const job = table?.jobs[jobId];
     if (!table || !job) return null;
     const run = runSgbdJob(
-        { code: fromBase64(job.code), base: job.base },
+        { code: jobCode(job), base: job.base },
         { sent: bytesOf(request), answer, tables: table.tables as SgbdTables },
     );
     const folded = foldResults(run.results);
@@ -184,7 +184,7 @@ export function decodeFaultRead(
     const job = table?.jobs[jobId];
     if (!table || !job || exchanges.length === 0) return null;
     const run = runSgbdJob(
-        { code: fromBase64(job.code), base: job.base },
+        { code: jobCode(job), base: job.base },
         { exchanges: exchanges.map((x) => ({ sent: bytesOf(x.request), answer: x.answer })), tables: table.tables as SgbdTables },
     );
     return faultsOfRun(run.results, run.stopped);

@@ -65,6 +65,15 @@ export interface Timing {
      */
     readonly restMs: number;
     /**
+     * Silence this device needs on the line behind bytes to or from another device before it hears
+     * a request, in milliseconds. Only a request that follows a request to another address waits
+     * for it, counted from the last byte the line carried: a request to the same device as the one
+     * before goes as it does without this, and so does one behind a request nobody answered for as
+     * long. The link reads it before every request, so a device's definition may give another
+     * number later. Absent, nothing more waits than `restMs`.
+     */
+    readonly restBehindAnotherMs?: number;
+    /**
      * How long after a request that got no answer its answer still counts as possible, in
      * milliseconds. Nothing waits for it. While such a request is open, a read of another question
      * is not sent before the device's `marker` has been answered. Absent, such a request stays open

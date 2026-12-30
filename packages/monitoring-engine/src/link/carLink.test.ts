@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Ds2Error, Ds2Link, buildDs2Frame, isDs2Error, parseDs2Frame, toHex, type Ds2ByteTransport } from '@tsunagi/ds2-core';
 import { CableError, type CablePort } from '../mate/index.ts';
-import { CarLink, type CarTarget } from './carLink.ts';
+import { CarLink, REST_MS, type CarTarget } from './carLink.ts';
 import { BARE_MARKER, IDENT_MARKER, type Marker } from './ds2Peer.ts';
 
 /**
@@ -363,5 +363,85 @@ describe('a start whose stop is in hand', () => {
             expect(sent, `${press} ms`).toContain(stopHex);
             expect(sent.slice(sent.indexOf(stopHex)), `${press} ms`).not.toContain(startHex);
         }
+    });
+});
+
+/** A line whose modules do not hear a request that comes sooner than `quietMs` behind another module's answer. */
+class SharedLine extends Line {
+    private readonly quietMs: number;
+    constructor(quietMs: number) {
+        super(true, () => 0);
+        this.quietMs = quietMs;
+    }
+    override async write(frame: Uint8Array) {
+        const before = this.answered.at(-1);
+        const heard = !before || Number.parseInt(before.hex.slice(0, 2), 16) === frame[0] || Date.now() - before.at >= this.quietMs;
+        if (heard) return super.write(frame);
+        this.sent.push({ at: Date.now(), hex: toHex(frame) });
+        setTimeout(() => this.buffer.push(...frame), frame.length * BYTE_MS);
+    }
+    /** From the last answer before each request to that request. */
+    gapBefore(n: number) {
+        return this.sent[n].at - this.answered.filter((a) => a.at <= this.sent[n].at).at(-1)!.at;
+    }
+}
+
+describe('the rest between two modules', () => {
+    const SMG = 0x32;
+    const open = async (quietMs: number) => {
+        const line = new SharedLine(quietMs);
+        const link = new CarLink(line, { markers: () => [BARE_MARKER] });
+        await link.connect();
+        return { line, link, dme: link.to(DME), smg: link.to(SMG) };
+    };
+
+    it('a request to another module waits until the line has been quiet, one to the same module goes at once', async () => {
+        const { line, link, dme, smg } = await open(REST_MS - 10);
+        await finish((async () => {
+            await dme.exchangeWithRetry(0x0b, Uint8Array.of(3));
+            await dme.exchangeWithRetry(0x0b, Uint8Array.of(3));
+            await smg.exchangeWithRetry(0x0b, Uint8Array.of(19));
+            await smg.exchangeWithRetry(0x0b, Uint8Array.of(19));
+            await new Promise((r) => setTimeout(r, 200));
+            await dme.exchangeWithRetry(0x0b, Uint8Array.of(3));
+        })());
+        expect(line.sent).toHaveLength(5);
+        expect(line.gapBefore(1)).toBeLessThan(5);
+        expect(line.gapBefore(2)).toBeGreaterThanOrEqual(REST_MS - 1);
+        expect(line.gapBefore(2)).toBeLessThan(REST_MS + 5);
+        expect(line.gapBefore(3)).toBeLessThan(5);
+        // The app's own time was rest enough.
+        expect(line.gapBefore(4)).toBeLessThan(206);
+        expect(link.tally()).toMatchObject({ rests: 1, unheard: {}, grown: {} });
+    });
+
+    it('a stop pressed while another module is answering is heard at its first send', async () => {
+        for (const press of [5, 60, 120]) {
+            const { line, link, dme, smg } = await open(REST_MS - 10);
+            const reading = dme.exchangeWithRetry(0x0b, Uint8Array.of(3)).catch(() => null);
+            await vi.advanceTimersByTimeAsync(press);
+            await finish(link.first(() => smg.exchangeWithRetry(0x0d, Uint8Array.of(0), { urgent: true })));
+            await finish(reading);
+            expect(line.sent.filter((s) => s.hex.startsWith('32'))).toHaveLength(1);
+        }
+    });
+
+    it('a stop to the module that spoke last does not wait', async () => {
+        const { line, link, smg } = await open(REST_MS - 10);
+        await finish(smg.exchangeWithRetry(0x0b, Uint8Array.of(19)));
+        const at = Date.now();
+        await finish(link.first(() => smg.exchangeWithRetry(0x0d, Uint8Array.of(0), { urgent: true })));
+        expect(line.sent[1].at - at).toBeLessThan(5);
+    });
+
+    it('an address that needs a longer quiet gets it, up to the longest', async () => {
+        const { link, dme, smg } = await open(150);
+        for (let i = 0; i < 8; i++) {
+            await finish(dme.exchangeWithRetry(0x0b, Uint8Array.of(3)));
+            await finish(smg.exchangeWithRetry(0x0b, Uint8Array.of(19)));
+        }
+        const { unheard, grown } = link.tally();
+        expect(grown[SMG]).toBe(200);
+        expect(unheard[SMG]).toBe(2);
     });
 });

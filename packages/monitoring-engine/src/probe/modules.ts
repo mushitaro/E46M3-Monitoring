@@ -28,7 +28,9 @@ export async function loadProbeModules(steps: readonly ProbeStep[], index: EcuIn
                 protocol: moduleProtocol(id, entry.address, table),
                 job: (jobId) => {
                     const job = jobs.get(jobId);
-                    return job ? { job, telegram: bestTelegram(table, jobId) } : null;
+                    // The frame only when it is asked for: finding it runs the job's own code against
+                    // EdiabasLib's record of it, about a minute on a head unit for SMG II's FS_LESEN.
+                    return job ? { job, get telegram() { return bestTelegram(table, jobId); } } : null;
                 },
                 results,
                 faultText: (code) => {

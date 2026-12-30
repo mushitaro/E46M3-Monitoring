@@ -30,7 +30,7 @@ E46M3 /// MONITORING の診断エンジンを、画面から切り離した部�
 | 電文の台帳と送るかの判断 | `telegrams.ts`、`moduleProtocol.ts`、`kwpOnDs2.ts`、`policy.ts`、`runGate.ts`、`stopReasons.ts`、`actuationGate.ts`、`ledger.ts`、`vehicleState.ts` |
 | SGBD の分類を読む（`classify.py` の結果） | `ecuCatalog.ts`、`jobOps.ts`、`humanName.ts` |
 | 変種の選び方 | `variants.ts`、`identity.ts` |
-| 全モジュールの走査、故障の読み・解読 | `probe/scan.ts`、`probe/modules.ts`、（PROBE の実行器）`probe/executor.ts`・`plan.ts`・`criteria.ts`、（ランの比べ・計画の版の項目・値の広がり）`probe/compare.ts`・`items.ts`・`runStats.ts`、（ライブ値の基準と判定）`probe/standards.ts`、（PROBE の盤の部品とグラフ）`probe/board.ts`・`graph.ts` |
+| 全モジュールの走査、故障の読み・解読 | `probe/scan.ts`、`probe/modules.ts`、（PROBE の実行器）`probe/executor.ts`・`plan.ts`・`criteria.ts`、（ランの比べ・計画の版の項目・値の広がり）`probe/compare.ts`・`items.ts`・`runStats.ts`・`runTiming.ts`、（ライブ値の基準と判定）`probe/standards.ts`、（PROBE の盤の部品とグラフ）`probe/board.ts`・`graph.ts` |
 | 各モジュール自身の SGBD のジョブを動かす：故障読取 FS_LESEN を実車相手に進める・答えを値と単位に読む・データログの値（`<id>.results.json`。main の #48〜#58 で入り、ここに置いた） | `sgbd/vm.ts`、`sgbd/results.ts`、`sgbd/faultRead.ts`、`sgbd/logChannels.ts`、（答えにあって SGBD が名付けない値：メーターが受けた CAN 0x545 のオイル量）`sgbd/canMessage.ts`、（何通かに分けて送る読み取りを、1 サンプルで全部送って読む：メーターの油圧スイッチ、DSC_E46 のセンサほか）`sgbd/sequenceRead.ts` |
 | MSS54 以外の故障コードの読み方（各モジュール自身の SGBD が読む場所。`fault-layouts.json`、実車未確認）。ジョブのコードが無いモジュール（非 M3 の DME・GS20 ほか）で使う | `faultLayouts.ts` |
 | 故障の一つの形（六つの問い、要望 #14・PR 5）。四つの読み方を同じ `FaultEntry` に | `faultEntry.ts` |
@@ -61,6 +61,35 @@ IDENT）を送り、その答えが来るまでに届いたものを捨てる。
 聞き直す（運営者 2026-12-30）。止める電文の無いもの（一度だけ動く、数だけ進む）と手順は一度だけ送り、送り直さない。
 聞き直しても答えの無かった開始には、その停止を続けて送る。停止は目印を待たずに出し、前の答えが残りうるときは、目印の後に
 もう一度送った停止の答えを数える。前の要求が線から何も戻らなかった時は、動かす電文の前に一度聞いて、答えた時だけ送る。
+
+**相手を替える時の休み（`link/carLink.ts`）。** 一つの回線を全部のモジュールが聞いていて、別のモジュールの答えの直後に
+出した要求は聞き落とされる（運営者の車、2026-11-28〜12-30 の走行：DME の次に SMG II かメーターを読む PROBE で、周の 57〜73 % が
+2 秒の時間切れを待っていた。同じモジュールへ続けて聞く時は一度も落ちない）。そこで、前と違うモジュールへ送る時だけ、最後の交信が
+終わってから 50 ms（`REST_MS`）空くまで待つ（待つのは Mate の `restBehindAnotherMs`、数と延ばす決まりはこのアプリ）。止める電文も、相手が替わる時は同じだけ待つ。待たないと聞き落とされて、答えの無い 2 秒を待つことになる。答えの計算や画面の時間はその中に入る。それでも聞き落としたモジュールは、次から
+100・200 ms と延ばす。BMW の SGBD が電文の間に置く時間は 25〜100 ms。50 ms で足りるかは実車で未確認で、PROBE のランの
+`timing.line`（聞き落としの数、休みの数、延ばした先）に出る。
+
+**ランの内訳（`probe/runTiming.ts`）。** PROBE は、周の間隔、読み取りごとの往復、値の計算（`decode`）、画面（`page`）の時間を測り、
+ランの `timing` に残す。`monitoring_run_overview` が返す。入るのは時間と回数だけ。車速（ブロック 19）は、停車中だけの段や読み取りが
+あるか計画が求めた周では毎周、そうでなければ 2 秒ごとに読む。DATALOG も同じ。
+
+### 画面に残したもの（`src/`）
+
+- views、components、ヘッダ・メニュー（`src/components/shell/`）、文言（`src/lib/i18n/`）。
+- Matrix の facade（`src/hooks/useMonitoringFacade.ts`）と橋渡し（`src/lib/bridge/`）。アシスタントが
+  届くのは今までどおり画面の操作まで。
+- `src/hooks/useDs2Link.ts`：エンジンの `useLinkSession` に、ページだけができることを足す薄い層
+  （記録中の離脱の警告、画面を点けておく、隠れたことの記録、隠れて休んでいるときにケーブルを放す）。
+  返すものは前と同じ形。
+- M3 だけの機能の画面：作動テスト・調整・手順（`actuatorArgs`・`argFrame`・`procedure*`・`wizardSteps`・
+  `smg2Workflows`・`adaptationReset`・`dscHydraulics`）、PROBE の盤・セッション
+  （`runStore`・`boardStore`。セッションはエンジンの `probe/sessions`、比べはエンジンの `probe/compare`・`items`・`runStats`、盤の部品とグラフはエンジンの `probe/board`・`graph`）、CO-WORK
+  の端末の保存（`notebook/store.ts`。記録の決まりと時計の寄せはエンジンの `notebook/rules`・`notebook/clock`）、調査の委任（`investigation/share.ts`）、SYNC（`sync/` のうち `session.ts` 以外）、
+  ファイルを渡す `download.ts`（文の形はエンジンの `logText.ts` を再輸出）。
+- 故障の画面の部品（`src/views/shared/FaultEntries.tsx` の `FaultEntries`・`FaultEntryRow`、2026-11-29）と、故障を人の言葉にする `src/lib/faultWords.ts`（`describeFault` は AI の答えの形）。DIAGNOSIS・ALL MODULES・MEMORY が同じ部品で、エンジンの `FaultEntry` を六つの問い（何が・今か過去か・いつ・条件・何回・印）で描き、バイトは畳む（`Fold`）。GREN BLUE SUITE には `@tsunagi/monitoring-ui/instruments` から出す。
+- ジョブをどのタブの行にするか（`src/lib/surface.ts` の `placeOf`）と、その行（`src/lib/rows.ts` の `rowsOf`。
+  2026-11-29）。タブは画面の言葉なのでエンジンに入れない。エンジンが言うのは性質（`natureOf`・`decisionFor`）と門の
+  答え（`mayRun`・`mayActuate`）で、GREN BLUE SUITE は同じ性質から自分の画面に置く。
 
 ### 境目を守るもの
 

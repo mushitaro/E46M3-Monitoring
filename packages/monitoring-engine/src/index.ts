@@ -46,6 +46,7 @@ export * from './probe/standards.ts';
 export * from './probe/items.ts';
 export * from './probe/compare.ts';
 export * from './probe/runStats.ts';
+export * from './probe/runTiming.ts';
 export * from './probe/board.ts';
 export * from './probe/graph.ts';
 export * from './probe/sessions.ts';

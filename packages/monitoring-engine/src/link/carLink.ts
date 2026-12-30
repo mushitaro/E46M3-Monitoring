@@ -59,13 +59,25 @@ export interface CarLinkOptions {
     waits?: Partial<Waits>;
 }
 
+/** What the line cost beyond the exchanges themselves, since `resetTally`. */
+export interface LineTally {
+    /** Rests waited between two modules, and their time. */
+    rests: number;
+    restMs: number;
+    /** Requests with no answer in time, by address: each cost its whole timeout. */
+    unheard: Record<number, number>;
+    /** The rest each address has now, where it is no longer `REST_MS`. */
+    grown: Record<number, number>;
+}
+
 interface Waits extends Omit<Steps, 'source'> {
     answerMs: number;
 }
 
 /**
  * The waits of the link this one takes over from, measured on the car (`packages/ds2-core/src/link.ts`).
- * A rest between two telegrams was tried there from 0 to 40 ms and changed nothing, so there is none.
+ * A rest between two telegrams to one module was tried there from 0 to 40 ms and changed nothing, so there
+ * is none. Between two modules there is one: `REST_MS`.
  */
 const T = DS2_DEFAULT_TIMINGS;
 const WAITS: Waits = {
@@ -80,6 +92,18 @@ const WAITS: Waits = {
 };
 const SOURCE = 'packages/ds2-core/src/link.ts, DS2_DEFAULT_TIMINGS';
 const ATTEMPTS = 3;
+/**
+ * The quiet a request to another module than the last one waits for. Every module hears every answer on the
+ * one line, and takes the next request as a new telegram only after a quiet: on the owner's car (2026-11-28
+ * to 12-30, SMG II, KOMBI46R) a PROBE reading the DME and one more module lost 57 to 73 % of its cycles to
+ * requests nobody heard, while two requests to the same module in a row lost none. BMW's SGBDs leave 25 ms
+ * (most) to 100 ms (MSS54). What the app does in between (decoding, the screen) is part of it. Not confirmed
+ * on the car that 50 ms is enough: an address that did not hear a request after its rest, and heard the same
+ * one sent again, gets twice the rest from then on.
+ */
+export const REST_MS = 50;
+/** The longest an address's rest grows to. */
+export const REST_MAX_MS = 200;
 /** No byte for this long after an answer: nothing asked earlier is still being answered. */
 const QUIET_MS = 500;
 const POLL_MS = 5;
@@ -110,6 +134,14 @@ export class CarLink {
     /** Addresses whose last request did not come back from the line at all: the cable is off, or stands still and carries on later. */
     private readonly unproven = new Set<number>();
     private repeated = false;
+    private readonly restOf = new Map<number, number>();
+    /** Addresses whose last request came behind another module's answer and was not heard. */
+    private readonly missed = new Set<number>();
+    /** Who is asked now, whether another module was asked before it, and whether it was heard. */
+    private asked = { address: -1, behindAnother: false, heard: false };
+    private readonly unheard = new Map<number, number>();
+    /** The link's own counts when the tally began. */
+    private restsBefore = { rests: 0, restMs: 0 };
 
     constructor(cable: CablePort, options: CarLinkOptions = {}) {
         this.cable = cable;
@@ -126,6 +158,10 @@ export class CarLink {
         this.open.clear();
         this.unproven.clear();
         this.peers.clear();
+        this.restOf.clear();
+        this.missed.clear();
+        this.asked = { address: -1, behindAnother: false, heard: false };
+        this.restsBefore = { rests: 0, restMs: 0 };
         this.link = new Link({
             cable: this.cable,
             baudRate: DS2_LINE.baudRate,
@@ -139,7 +175,9 @@ export class CarLink {
                 return peer.name.startsWith('drive') && !isMarker(body) ? 'write' : 'read';
             },
             onEvent: (e) => {
-                if (e.kind === 'repeat') this.repeated = true;
+                if (e.kind !== 'repeat') return;
+                this.repeated = true;
+                if (e.after === 'no-answer') this.notHeard();
             },
         });
     }
@@ -200,6 +238,47 @@ export class CarLink {
         }
     }
 
+    // ---- the rest between two modules -----------------------------------------
+
+    tally(): LineTally {
+        const { rests, restMs } = this.rested();
+        return {
+            rests: rests - this.restsBefore.rests,
+            restMs: Math.round(restMs - this.restsBefore.restMs),
+            unheard: Object.fromEntries(this.unheard),
+            grown: Object.fromEntries(this.restOf),
+        };
+    }
+
+    resetTally(): void {
+        this.restsBefore = this.rested();
+        this.unheard.clear();
+    }
+
+    private rested(): { rests: number; restMs: number } {
+        const s = this.link?.statistics();
+        return { rests: s?.restsBehindAnother ?? 0, restMs: s?.restedBehindAnotherMs ?? 0 };
+    }
+
+    private asks(address: number): void {
+        this.asked = { address, behindAnother: this.asked.heard && this.asked.address !== address, heard: false };
+    }
+
+    /** Heard now, and not when it came behind another module's answer: that rest was too short. */
+    private heard(address: number): void {
+        this.asked.heard = true;
+        if (this.missed.delete(address)) this.restOf.set(address, Math.min(REST_MAX_MS, (this.restOf.get(address) ?? REST_MS) * 2));
+    }
+
+    /** No answer in time. */
+    private notHeard(): void {
+        const { address, behindAnother } = this.asked;
+        this.unheard.set(address, (this.unheard.get(address) ?? 0) + 1);
+        if (behindAnother) this.missed.add(address);
+        // It left the line quiet for that long: the next try does not come behind an answer.
+        this.asked.behindAnother = false;
+    }
+
     // ---- DS2 ----------------------------------------------------------------
 
     to(address: number): CarTarget {
@@ -241,6 +320,7 @@ export class CarLink {
             if (marked && (acts || tries === 1) && this.unproven.has(address)) await this.signOfLife(address, tries, answerMs);
             if (marked) await this.untilTold(address, body, tries, answerMs, () => signal.aborted);
             this.repeated = false;
+            this.asks(address);
             const sent = drives ? link.write(peer, body, permitWrite(peer, body, FOR_ITS_TURN_MS), { answerMs, signal }) : link.read(peer, body, { tries, answerMs, steps, signal });
             return this.keepBooks(link, peer, body, sent);
         };
@@ -274,10 +354,14 @@ export class CarLink {
         const peer = this.ds2(address, marked, true);
         const permit = () => permitWrite(peer, body, FOR_ITS_TURN_MS);
         const send = async () => {
+            this.asks(address);
             const sent = await link.writeAtOnce(peer, body, permit(), { answerMs, ...(marked ? { again: permit() } : {}) });
             if (sent.kind === 'answered') return { sure: frameOf(address, await this.keepBooks(link, peer, body, Promise.resolve(sent.body))), reply: null };
             this.note(link, peer, body);
-            if (!sent.reply) this.unproven.add(address);
+            if (!sent.reply) {
+                this.unproven.add(address);
+                this.notHeard();
+            }
             last = this.cable.fault
                 ? new Ds2Error('READ_FAILED', `${sent.message} (${this.cable.fault.name})`, { kind: 'electrical', detail: { errorName: this.cable.fault.name } })
                 : new Ds2Error('READ_TIMEOUT', sent.message, { kind: 'timeout' });
@@ -330,10 +414,12 @@ export class CarLink {
         try {
             const answer = await sent;
             this.unproven.delete(peer.address);
+            this.heard(peer.address);
             if (this.repeated || link.openRequests(peer) === 0) this.note(link, peer, body);
             return answer;
         } catch (e) {
             this.note(link, peer, body);
+            if (e instanceof LinkError && e.code === 'no-answer' && e.outcome !== 'not-sent') this.notHeard();
             if (e instanceof LinkError && e.code === 'not-returned' && e.returned === 'nothing') this.unproven.add(peer.address);
             else if (e instanceof LinkError && e.reply) this.unproven.delete(peer.address);
             // What a module says when it refuses is an answer; the caller reads it.
@@ -392,11 +478,18 @@ export class CarLink {
     private ds2(address: number, marked: boolean, drives: boolean): Peer {
         const name = `${drives ? 'drive ' : ''}0x${address.toString(16).padStart(2, '0')}`;
         return this.peer(`${name} ${marked}`, () => {
+            const rest = () => this.restOf.get(address) ?? REST_MS;
             const peer: Peer = {
                 name,
                 address,
                 framing: ds2Framing,
-                timing: { answerMs: this.waits.answerMs, restMs: 0 },
+                timing: {
+                    answerMs: this.waits.answerMs,
+                    restMs: 0,
+                    get restBehindAnotherMs() {
+                        return rest();
+                    },
+                },
                 judge: (sent, reply): Judgement => {
                     const identity = this.identity(address);
                     return judgeDs2(sent, reply.body, this.othersOpen(peer), identity && hex(identity));
@@ -452,7 +545,10 @@ export class CarLink {
 
     private async askOnce(peer: Peer, body: Uint8Array, answerMs: number): Promise<Uint8Array> {
         try {
-            return await this.connected().read(peer, body, { tries: 1, steps: AFTER_QUIET, answerMs, signal: this.letGo.signal });
+            this.asks(peer.address);
+            const answer = await this.connected().read(peer, body, { tries: 1, steps: AFTER_QUIET, answerMs, signal: this.letGo.signal });
+            this.asked.heard = true;
+            return answer;
         } catch (e) {
             if (e instanceof LinkError && e.code === 'declined' && e.reply) return e.reply;
             return this.explain(e, peer, body);

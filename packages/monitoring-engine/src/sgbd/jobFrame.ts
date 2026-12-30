@@ -12,12 +12,12 @@
  * The code is carried for these jobs only where the dump has every table they read
  * (tools/gen_sgbd_results.py). A job whose code is not carried is shown and not run.
  */
+import { jobCode } from './jobCode.ts';
 import { runSgbdJob, type SgbdJobCode } from './vm.ts';
 import { loadSgbdResults, type SgbdResultsTable } from './results.ts';
 
 export type JobFrame = { ok: true; hex: string; bytes: Uint8Array; usedClock?: boolean } | { ok: false; why: string; usedClock?: boolean };
 
-const fromBase64 = (s: string) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
 const hexOf = (b: Uint8Array) => Array.from(b, (x) => x.toString(16).padStart(2, '0')).join(' ');
 
 /** Whether the module's own code for this job is carried (so its frame can be built for chosen values). */
@@ -29,7 +29,7 @@ export function hasJobCode(table: SgbdResultsTable | null, jobId: string): boole
 export function jobFrameFrom(table: SgbdResultsTable | null, address: number, jobId: string, args: readonly string[], also?: ReadonlySet<number>): JobFrame {
     const entry = table?.jobs[jobId];
     if (!table || !entry) return { ok: false, why: `the code of ${jobId} is not carried` };
-    const job: SgbdJobCode = { code: fromBase64(entry.code), base: entry.base };
+    const job: SgbdJobCode = { code: jobCode(entry), base: entry.base };
     let run;
     try {
         run = runSgbdJob(job, { args, tables: table.tables, shm: initialShm(table) });
@@ -52,7 +52,7 @@ export function initialShm(table: SgbdResultsTable | null): Map<string, Uint8Arr
     const init = table?.jobs.INITIALISIERUNG;
     if (!table || !init) return shm;
     try {
-        runSgbdJob({ code: fromBase64(init.code), base: init.base }, { tables: table.tables, shm });
+        runSgbdJob({ code: jobCode(init), base: init.base }, { tables: table.tables, shm });
     } catch {
         /* an INITIALISIERUNG the interpreter cannot run leaves nothing shared */
     }

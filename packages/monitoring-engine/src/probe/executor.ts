@@ -6,8 +6,8 @@
  *
  * Every cycle reads the DME's live blocks the plan needs and the plan's RAM reads that are due. The
  * car's speed (block 19) is what every other decision here rests on, so it is read in every cycle
- * that decides something on it — a one-shot step still pending, a module read sampled — and
- * otherwise at least every `SPEED_REFRESH_MS`, to keep the car's state fresh. A plan of one block
+ * that decides something on it — a one-shot step still pending, a module read that may go only
+ * parked — and otherwise at least every `SPEED_REFRESH_MS`, to keep the car's state fresh. A plan of one block
  * then costs one exchange a sample, not two (operator, 2026-11-13: TUNER reads one block at about
  * 4 Hz on the same cable; PROBE, reading block 19 beside it every cycle, could not pass half that).
  * Then, at most ONE one-shot step (a module's fault memory, a catalogue read) goes out, if its
@@ -52,11 +52,14 @@ import { jobReturnsVin, withoutVin } from '../vin.ts';
 import { readSequence, sequenceOf, type SequenceExchange } from '../sgbd/sequenceRead.ts';
 import { kwpFrameOf, parseDtcsByStatus, type KwpFrame } from '../kwpOnDs2.ts';
 import { hasFaultJob, readFaultsByJob } from '../sgbd/faultRead.ts';
+import { jobCode } from '../sgbd/jobCode.ts';
 import { runSgbdJob } from '../sgbd/vm.ts';
 import type { Telegram } from '../telegrams.ts';
 import { isCommonIdent } from '../variants.ts';
 import { motionOf, vehicleStateFrom, type Motion } from '../vehicleState.ts';
 import { holds, judge, type JudgeResult, type ProbeSample } from './criteria.ts';
+import { RunClock, type RunTiming } from './runTiming.ts';
+import type { LineTally } from '../link/orderedLink.ts';
 import { moduleChannel, ramSegment, type Judge, type ProbeStep } from './plan.ts';
 
 const SPEED_CHANNELS: ChannelId[] = ['19:v' as ChannelId, '19:v_asc' as ChannelId];
@@ -68,6 +71,13 @@ const SPEED_BLOCK = 19;
 export const SPEED_REFRESH_MS = 2000;
 /** Live-lane transport failures in a row that end the run: the cable or the DME has gone. */
 const LINK_LOST_AFTER = 3;
+/**
+ * How long a sampled read of a module other than the DME waits for its answer before it is asked again:
+ * twice what BMW's own SGBDs wait for these modules (500 ms; SMG II answers within 0.1 s of its request).
+ * The link's 2000 ms cost a recording two seconds each time a request was not heard. An answer that comes
+ * later than this is dropped by the link before it asks again (orderedLink).
+ */
+export const SAMPLE_TIMEOUT_MS = 1000;
 /** Cycles a one-shot step may fail on transport before it is given up as `failed`. */
 const ONE_SHOT_ATTEMPTS = 2;
 
@@ -109,6 +119,8 @@ export interface ProbeDeps {
     /** Whether the connected engine supports MSS54 blocks. LinkSession supplies the identified fitment. */
     mss54?: boolean;
     link: Ds2Link;
+    /** What the line cost beyond the exchanges, since the run began (orderedLink); absent where the link does not count it. */
+    lineTally?(): LineTally;
     module(moduleId: string): ProbeModule | null;
     /** Read each time: a kill list that arrives mid-run applies to the next frame. */
     ledger(): Ledger;
@@ -188,6 +200,8 @@ export interface ProbeRun {
      * before the step existed.
      */
     adaptations?: Record<string, number | null>;
+    /** Where the time went (runTiming); absent on runs kept before it was measured. */
+    timing?: RunTiming;
 }
 
 const isLive = (c: string) => /^\d{1,3}:/.test(c);
@@ -234,7 +248,6 @@ const withChecksum = (b: Uint8Array) => {
     for (const v of b) x ^= v;
     return Uint8Array.from([...b, x]);
 };
-const fromB64 = (s: string) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
 
 /**
  * `3:*` asks for the whole of block 3. A block is read whole whichever of its values is named, so
@@ -326,6 +339,8 @@ export async function runProbe(plan: ProbePlan, deps: ProbeDeps): Promise<ProbeR
     const ramSteps = plan.steps.filter((s): s is Extract<ProbeStep, { kind: 'ram' }> => s.kind === 'ram');
     const hasLiveSteps = plan.steps.some((s) => s.kind === 'sample' || s.kind === 'ram' || s.kind === 'capture');
     const lanes = moduleLanes(plan.steps, judges);
+    const clock = new RunClock(() => deps.lineTally?.() ?? null);
+    const page = () => clock.time('page', () => deps.pause());
     deps.onStart?.(run);
     const dme = deps.link.to(Ds2Address.DME);
     let lost = 0;
@@ -347,11 +362,13 @@ export async function runProbe(plan: ProbePlan, deps: ProbeDeps): Promise<ProbeR
         let laneFailed = false;
         let held = false;
         // The speed goes in this cycle when something here is decided on it: a one-shot step not yet
-        // settled (a parked-only one goes only on the speed read in the same cycle), a module read
-        // (its gate reads the motion), or the plan's own channels; otherwise when it is due.
+        // settled (a parked-only one goes only on the speed read in the same cycle), a module read that
+        // may go only parked, or the plan's own channels; otherwise when it is due. A module read the
+        // owner lets go while moving is decided on nothing here: reading the DME before each of them
+        // more than halved their rate.
         const needSpeed =
             speedPlanned ||
-            lanes.some((l) => !l.dropped) ||
+            lanes.some((l) => !l.dropped && laneWaitsOnMotion(l)) ||
             plan.steps.some((s) => isOneShot(s) && stepOf(s.n).state === 'pending') ||
             speedReadAt === null ||
             deps.now() - speedReadAt >= SPEED_REFRESH_MS;
@@ -366,9 +383,9 @@ export async function runProbe(plan: ProbePlan, deps: ProbeDeps): Promise<ProbeR
             }
             const req = liveBlockRequest(block.selection);
             try {
-                const frame = await dme.exchangeWithRetry(req.control, req.payload, { attempts: 2 });
+                const frame = await clock.time(`mss54 LIVE_${block.selection}`, () => dme.exchangeWithRetry(req.control, req.payload, { attempts: 2 }));
                 deps.link.assertPositive(frame, `Live block ${block.selection}`);
-                for (const v of decodeLiveBlock(block, frame)) values[channelId(block.selection, v.symbol)] = v.value;
+                for (const v of clock.timeSync('decode', () => decodeLiveBlock(block, frame))) values[channelId(block.selection, v.symbol)] = v.value;
                 if (block.selection === SPEED_BLOCK) speedRead = true;
             } catch (e) {
                 if (gateHeld(e)) {
@@ -402,7 +419,7 @@ export async function runProbe(plan: ProbePlan, deps: ProbeDeps): Promise<ProbeR
                 continue;
             }
             try {
-                const frame = await dme.exchangeWithRetry(0x06, buildReadMemoryPayload(segment, parseInt(s.address, 16), s.bytes), { attempts: 2 });
+                const frame = await clock.time(`mss54 RAM_${s.address}`, () => dme.exchangeWithRetry(0x06, buildReadMemoryPayload(segment, parseInt(s.address, 16), s.bytes), { attempts: 2 }));
                 deps.link.assertPositive(frame, `RAM ${s.address}`);
                 values[`ram:${s.address}`] = frame.payload.length >= s.bytes ? beUint(frame.payload.slice(0, s.bytes)) : null;
             } catch (e) {
@@ -422,7 +439,7 @@ export async function runProbe(plan: ProbePlan, deps: ProbeDeps): Promise<ProbeR
             }
         }
         if (held) {
-            await deps.pause();
+            await page();
             continue;
         }
         if (laneFailed) {
@@ -430,7 +447,7 @@ export async function runProbe(plan: ProbePlan, deps: ProbeDeps): Promise<ProbeR
                 run.end = 'link-lost';
                 break;
             }
-            await deps.pause();
+            await page();
             continue;
         }
         lost = 0;
@@ -452,7 +469,7 @@ export async function runProbe(plan: ProbePlan, deps: ProbeDeps): Promise<ProbeR
             }
         }
         if (moduleHeld) {
-            await deps.pause();
+            await page();
             continue;
         }
 
@@ -460,6 +477,9 @@ export async function runProbe(plan: ProbePlan, deps: ProbeDeps): Promise<ProbeR
         if (hasLiveSteps) {
             const sample = { t, values };
             run.samples.push(sample);
+            clock.sampled();
+            // The assistant may ask while the run goes on: kept near enough, not computed every sample.
+            if (run.samples.length % 10 === 0) run.timing = clock.read();
             deps.onSample?.(sample);
             for (const s of plan.steps) {
                 if (s.kind !== 'capture') continue;
@@ -483,10 +503,14 @@ export async function runProbe(plan: ProbePlan, deps: ProbeDeps): Promise<ProbeR
             if (st.state !== 'pending' || !oneShotDue(s, motion)) continue;
             const exchanges = run.exchanges.length;
             const sent = st.sent;
+            const from = performance.now();
             if (s.kind === 'adapt') await (s.module === 'smg2' ? smgAdaptShot(s, motion) : adaptShot(s, motion));
             else if (s.kind === 'faults' || s.kind === 'read') await oneShot(s, motion);
             const held = st.state === 'pending' && st.sent === sent && run.exchanges.length === exchanges && st.waiting !== undefined;
-            if (!held) break;
+            if (!held) {
+                clock.add(`step ${s.n}`, performance.now() - from);
+                break;
+            }
         }
 
         if (!hasLiveSteps && run.steps.every((s) => s.state !== 'pending')) {
@@ -494,10 +518,11 @@ export async function runProbe(plan: ProbePlan, deps: ProbeDeps): Promise<ProbeR
             break;
         }
         cycle++;
-        await deps.pause();
+        await page();
     }
 
     run.endedAt = deps.now();
+    run.timing = clock.read();
     run.judges = judges.map((j) => judge(j, run.samples));
     return run;
 
@@ -563,6 +588,19 @@ export async function runProbe(plan: ProbePlan, deps: ProbeDeps): Promise<ProbeR
     }
 
     /**
+     * Whether this module read may go only to a car measured stationary, asked of the gate as things
+     * stand now (a kill list, the owner's leave): then the speed is read before it in the same cycle.
+     */
+    function laneWaitsOnMotion(lane: ModuleLane): boolean {
+        const mod = deps.module(lane.module);
+        const hit = lane.job.startsWith('FS_') ? null : mod?.job(lane.job);
+        // The link measures the car itself for a native measurement; a lane that is refused is dropped by moduleRead.
+        if (!mod || !hit || nativeMeasurement(mod.results, lane.module, lane.job)) return false;
+        const v = mayRun(hit.job, hit.telegram, deps.ledger(), { moduleId: lane.module, motion: 'unknown' });
+        return v.allowed && v.requires === 'parked';
+    }
+
+    /**
      * One module read job for the sample: its gate, its frame, its answer read by the job's own SGBD
      * code into the channels the plan named. 'held' when another frame of this tab holds the link.
      */
@@ -585,7 +623,7 @@ export async function runProbe(plan: ProbePlan, deps: ProbeDeps): Promise<ProbeR
         if (spec) {
             if (!deps.measurementExchange) return drop('refused','This link cannot read the native measurement');
             try {
-                const r = await deps.measurementExchange(lane.module, spec, hit.job);
+                const r = await clock.time(`${lane.module} ${what}`, () => deps.measurementExchange!(lane.module, spec, hit.job));
                 record({ step: 0, module: lane.module, what, request: r.request, response: r.response,
                     outcome: r.value === null ? 'rejected' : 'ok', motion });
                 values[[lane.module, what, spec.result].join(':')] = r.value;
@@ -613,10 +651,11 @@ export async function runProbe(plan: ProbePlan, deps: ProbeDeps): Promise<ProbeR
             const f = kwpFrameOf(hex, `${what} (PROBE)`);
             if (!f || !deps.kwpExchange) return drop('refused', f ? 'KWP2000-shaped frames: this link cannot send them here' : 'run_block_noTelegram');
             try {
-                const answer = await deps.kwpExchange(lane.module, mod.protocol.address, f, what);
+                const answer = await clock.time(`${lane.module} ${what}`, () => deps.kwpExchange!(lane.module, mod.protocol.address, f, what));
                 const whole = answer.bytes ?? Uint8Array.from([0xb8, 0xf1, f.target, answer.data.length, ...answer.data, 0]);
                 lane.failures = 0;
-                const telemetry = telemetryValues(mod.results, what, hex, whole, true);
+                const results = mod.results;
+                const telemetry = clock.timeSync('decode', () => telemetryValues(results, what, hex, whole, true));
                 for (const v of telemetry) {
                     if (typeof v.value !== 'number') continue;
                     const c = `${lane.module}:${lane.job}:${v.name}`;
@@ -644,17 +683,21 @@ export async function runProbe(plan: ProbePlan, deps: ProbeDeps): Promise<ProbeR
             let response: string;
             let telemetry: ReadValue[];
             if (sequence) {
-                const r = await sequenceExchange(mod, lane.module, what, sequence, { attempts: 2 });
+                const r = await clock.time(`${lane.module} ${what}`, () => sequenceExchange(mod, lane.module, what, sequence, { attempts: 2, timeoutMs: SAMPLE_TIMEOUT_MS }));
                 ({ request, response } = r);
                 telemetry = r.read.numbers;
             } else {
-                const frame = await deps.link.to(mod.protocol.address).exchangeWithRetry(bytes[2], bytes.slice(3, bytes.length - 1), { attempts: 2 });
+                const frame = await clock.time(`${lane.module} ${what}`, () => deps.link.to(mod.protocol.address).exchangeWithRetry(bytes[2], bytes.slice(3, bytes.length - 1), {
+                    attempts: 2,
+                    ...(mod.protocol.address === Ds2Address.DME ? {} : { timeoutMs: SAMPLE_TIMEOUT_MS }),
+                }));
                 deps.link.assertPositive(frame, `${lane.module} ${what}`);
                 response = toHex(frame.payload);
-                telemetry = [
-                    ...telemetryValues(mod.results, what, hex, answerFrame(frame.address, frame.controlOrStatus, frame.payload)),
+                const results = mod.results;
+                telemetry = clock.timeSync('decode', () => [
+                    ...telemetryValues(results, what, hex, answerFrame(frame.address, frame.controlOrStatus, frame.payload)),
                     ...readCanValues(lane.module, lane.job, frame.controlOrStatus, frame.payload),
-                ];
+                ]);
             }
             lane.failures = 0;
             for (const v of telemetry) {
@@ -687,7 +730,7 @@ export async function runProbe(plan: ProbePlan, deps: ProbeDeps): Promise<ProbeR
      * answers are kept as evidence joined in order; an IDENT it asks first is kept without its bytes,
      * as in the fault read (`jobFaults`): they name the car's parts.
      */
-    async function sequenceExchange(mod: ProbeModule, module: string, jobId: string, frames: readonly string[], retry?: { attempts: number }) {
+    async function sequenceExchange(mod: ProbeModule, module: string, jobId: string, frames: readonly string[], retry?: { attempts: number; timeoutMs?: number }) {
         const to = deps.link.to(mod.protocol.address);
         const read = await readSequence({ module, address: mod.protocol.address, jobId, results: mod.results!, frames }, async (control, payload) => {
             const frame = await to.exchangeWithRetry(control, payload, retry);
@@ -739,7 +782,7 @@ export async function runProbe(plan: ProbePlan, deps: ProbeDeps): Promise<ProbeR
         const to = deps.link.to(mod.protocol.address);
         for (const { arg } of gates) {
             const what = `${job}(${arg})`;
-            const dry = runSgbdJob({ code: fromB64(code.code), base: code.base }, { args: [arg], tables: results.tables });
+            const dry = runSgbdJob({ code: jobCode(code), base: code.base }, { args: [arg], tables: results.tables });
             const req = dry.request;
             if (!req || req.length < 3 || req[0] !== mod.protocol.address || !isReadOnlyControl(req[2], 'smg2')) {
                 record({ step: s.n, module: 'smg2', what, request: req ? hexOf(req) : null, response: null, outcome: 'refused', reason: req ? 'the job builds a frame that is not a read on SMG II' : `the job built no frame (${dry.stopped?.reason ?? 'no send'})`, motion });
@@ -751,7 +794,7 @@ export async function runProbe(plan: ProbePlan, deps: ProbeDeps): Promise<ProbeR
                 const frame = await to.exchangeWithRetry(req[2], req.slice(3), { attempts: 2 });
                 deps.link.assertPositive(frame, `SMG II ${what}`);
                 const response = toHex(frame.payload);
-                const run2 = runSgbdJob({ code: fromB64(code.code), base: code.base }, { args: [arg], tables: results.tables, sent, answer: answerFrame(frame.address, frame.controlOrStatus, frame.payload) });
+                const run2 = runSgbdJob({ code: jobCode(code), base: code.base }, { args: [arg], tables: results.tables, sent, answer: answerFrame(frame.address, frame.controlOrStatus, frame.payload) });
                 const folded = foldResults(run2.results);
                 record({ step: s.n, module: 'smg2', what, request: hex, response, outcome: 'ok', motion, values: folded.values });
                 if (run2.stopped) record({ step: s.n, module: 'smg2', what, request: hex, response, outcome: 'rejected', reason: `read stopped: ${run2.stopped.reason}`, motion });

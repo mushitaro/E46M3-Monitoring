@@ -180,6 +180,11 @@ export interface PracticeCar {
     wire: PracticeWireFrame[];
     /** Answers to give instead of the car's own, frame by frame: a refusal, silence, a short or late answer. */
     inject: PracticeInjection[];
+    /**
+     * A request to another module than the last that comes sooner than this behind the line's last byte is
+     * not heard (ms). The owner's drives show the rule, not the number (link/orderedLink `REST_MS`).
+     */
+    quietBetweenMs: number;
     /** A drive the car follows: speed, rpm, pedal, gear and the cams over time. Null: parked or `speedKmh`. */
     drive: PracticeDrive | null;
     /**
@@ -481,6 +486,7 @@ function defaults(): PracticeCar {
         clusterVinReads: 0,
         wire: [],
         inject: [],
+        quietBetweenMs: 40,
         drive: null,
         symptoms: null,
         mss54Adapt: {},

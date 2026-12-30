@@ -219,7 +219,13 @@ const scenario = {
                             break;
                         }
                     }
-                    const heard = await wire(page, t0);
+                    // The row clears first. A stop that falls on the 2 s speed read goes behind it and the
+                    // rest between two modules (carLink REST_MS), up to some 0.2 s later.
+                    let heard = await wire(page, t0);
+                    for (let i = 0; i < 10 && !heard.some((h) => STOP_FRAME.test(h)); i++) {
+                        await page.waitForTimeout(100);
+                        heard = await wire(page, t0);
+                    }
                     const t = await screenText(page);
                     const why = [];
                     if (off === null) why.push('75 秒たっても止まらない');

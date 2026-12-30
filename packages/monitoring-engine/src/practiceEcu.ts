@@ -635,6 +635,14 @@ export class PracticePort implements SerialPortLike {
         return this._writable;
     }
 
+    /** Which module the line's last bytes were with, and when they came. */
+    private spoke: { to: number; at: number } | null = null;
+
+    private put(bytes: Uint8Array, to: number): void {
+        this.spoke = { to, at: performance.now() };
+        this.controller?.enqueue(bytes);
+    }
+
     private readonly sampleNumbers = new Map<string, number>();
     private async nativeAnswer(chunk: Uint8Array): Promise<Uint8Array[] | null> {
         const address = chunk[1];
@@ -673,7 +681,7 @@ export class PracticePort implements SerialPortLike {
             for (;;) {
                 const { value, done } = await reader.read().catch(() => ({ value: undefined, done: true }));
                 if (done) return;
-                if (value) this.controller?.enqueue(value);
+                if (value) this.put(value, this.spoke?.to ?? value[0]);
             }
         })();
         const writer = this.inner.writable!.getWriter();
@@ -681,14 +689,22 @@ export class PracticePort implements SerialPortLike {
             write: async (chunk) => {
                 const kwp = isKwp(chunk);
                 hear(chunk, kwp);
+                // As the owner's car does (link/orderedLink): a request to another module straight behind an
+                // answer is not heard. Only its echo comes back.
+                const to = chunk[0];
+                if (this.spoke && this.spoke.to !== to && performance.now() - this.spoke.at < practiceCar.quietBetweenMs) {
+                    this.put(Uint8Array.from(chunk), to);
+                    return;
+                }
+                this.spoke = { to, at: performance.now() };
                 const injected = practiceCar.lineDown ? undefined : takeInjection(chunk, kwp);
                 if (injected?.kind === 'slow') await new Promise((r) => setTimeout(r, injected.delayMs ?? 300));
                 else if (injected) {
-                    for (const out of injectedAnswer(injected, chunk, kwp)) this.controller?.enqueue(out);
+                    for (const out of injectedAnswer(injected, chunk, kwp)) this.put(out, to);
                     return;
                 }
                 const answer = await this.nativeAnswer(chunk) ?? practiceKwpAnswer(chunk);
-                if (answer) for (const out of answer) this.controller?.enqueue(out);
+                if (answer) for (const out of answer) this.put(out, to);
                 else await writer.write(chunk);
             },
         });

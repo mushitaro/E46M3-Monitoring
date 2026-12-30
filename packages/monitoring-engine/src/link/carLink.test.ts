@@ -141,6 +141,8 @@ type Asked = Pick<CarTarget, 'exchange' | 'exchangeWithRetry'>;
 type Link = CarLink & Asked;
 const asked = ({ exchange, exchangeWithRetry }: CarTarget): Asked => ({ exchange, exchangeWithRetry });
 
+/** Hours of counted time in one test: 3 s on a desk, and over the usual 5 s on a slow CI machine. */
+vi.setConfig({ testTimeout: 30_000 });
 beforeEach(() => void vi.useFakeTimers({ now: 1_000_000 }));
 afterEach(() => void vi.useRealTimers());
 async function finish<T>(work: Promise<T>): Promise<T> {

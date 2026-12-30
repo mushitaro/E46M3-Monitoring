@@ -238,7 +238,7 @@ export class CarLink {
         const peer = this.ds2(address, marked, drives);
         const { signal } = this.letGo;
         const once = async () => {
-            if (marked && (acts || tries === 1) && this.unproven.has(address)) await this.signOfLife(address, 1, answerMs);
+            if (marked && (acts || tries === 1) && this.unproven.has(address)) await this.signOfLife(address, tries, answerMs);
             if (marked) await this.untilTold(address, body, tries, answerMs, () => signal.aborted);
             this.repeated = false;
             const sent = drives ? link.write(peer, body, permitWrite(peer, body, FOR_ITS_TURN_MS), { answerMs, signal }) : link.read(peer, body, { tries, answerMs, steps, signal });

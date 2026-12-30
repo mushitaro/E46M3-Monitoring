@@ -319,8 +319,8 @@ export interface LinkSnapshot {
      */
     lineLost: boolean;
     /**
-     * How many times the line came back after being lost: counted when the module answers again, never when
-     * the session ends or opens. `lineLost` turning false is not that: DISCONNECT clears it too.
+     * How many times the line came back after being lost, or after a stop nobody answered: counted when the
+     * module answers its beat again, never when the session ends or opens. `lineLost` turning false is not that: DISCONNECT clears it too.
      */
     lineReturns: number;
 }
@@ -457,6 +457,12 @@ export class LinkSession {
     private motionTimer: ReturnType<typeof setTimeout> | null = null;
     /** Heartbeats in a row that went unanswered, and whether one is in flight. */
     private missedBeats = 0;
+    /**
+     * A stop spent all its attempts unanswered. The line may be back before enough beats are missed to call it
+     * lost, so the next answered beat counts as its return. Once: a module that answers its beat and never its
+     * stop is not sent that stop for ever.
+     */
+    private stopUnheard: 'no' | 'waits' | 'counted' = 'no';
     private beating = false;
 
     constructor(options: { target: ModuleProtocol } & LinkHandlers) {
@@ -1061,6 +1067,7 @@ export class LinkSession {
             this.transportKindNow = selected.kind;
             this.modeNow = nextMode;
             this.missedBeats = 0;
+            this.stopUnheard = 'no';
             this.update({ mode: nextMode, state: 'connected', lineLost: false });
             this.append(
                 'info',
@@ -1159,6 +1166,7 @@ export class LinkSession {
             // The line answered this operation, or its IDENT went unanswered (`stopAgain`).
             if (result === 'no-answer') this.lineSilent(link);
             else this.lineAnswered();
+            if (stop && result !== null && typeof result === 'object') this.stopUnheard = 'no';
             return result;
         } catch (e) {
             this.update({ state: 'connected' });
@@ -1167,7 +1175,10 @@ export class LinkSession {
             this.notifyFailure(what, e);
             // An operation the line did not answer counts as a missed beat: the beats wait while it runs,
             // and a stop on a dead line can hold the link for seconds (IJ04). One that answered resets it.
-            if (isDs2Error(e) && (e.code === 'READ_TIMEOUT' || e.kind === 'electrical')) this.lineMissed();
+            if (isDs2Error(e) && (e.code === 'READ_TIMEOUT' || e.kind === 'electrical')) {
+                this.lineMissed();
+                if (stop && this.stopUnheard === 'no') this.stopUnheard = 'waits';
+            }
             return null;
         } finally {
             this.busy = false;
@@ -1446,7 +1457,16 @@ export class LinkSession {
      * "somebody upstream checked" on trust.
      */
     readonly runRead = (jobId: string, hex: string, requires: SendRequirement = 'parked', permit?: ActuationPermit, read?: ReadFrames) =>
-        this.run(`Run ${jobId}`, (link) => this.sendJob(link, this.session(link).target, jobId, hex, requires, permit, read), permit?.kind === 'stop');
+        this.run(
+            `Run ${jobId}`,
+            async (link) => {
+                const result = await this.sendJob(link, this.session(link).target, jobId, hex, requires, permit, read);
+                // Something new is on: the line's return would stop it with what was unanswered before.
+                if (permit?.kind === 'run') this.stopUnheard = 'no';
+                return result;
+            },
+            permit?.kind === 'stop',
+        );
 
     /**
      * Who is at the module's address, as this open link heard it: null when it never said (or no link is
@@ -2660,7 +2680,7 @@ export class LinkSession {
             )
             .then((answered) => {
                 if (this.link !== link || answered === null) return;
-                if (answered) return this.lineAnswered();
+                if (answered) return this.lineAnswered(true);
                 // The beat held the gate for its whole exchange, so its silence is the line's even when an
                 // operation began waiting meanwhile (an output's time-out stop, IJ04): dropping it left a
                 // pulled cable unsaid until that stop had spent all its attempts.
@@ -2693,9 +2713,14 @@ export class LinkSession {
     }
 
     /** The module answered: the line is up (and back, if it was lost). */
-    private lineAnswered(): void {
+    private lineAnswered(beat = false): void {
         this.missedBeats = 0;
-        if (!this.snap.lineLost) return;
+        const unheard = this.stopUnheard === 'waits' && (beat || this.snap.lineLost);
+        if (unheard) this.stopUnheard = 'counted';
+        if (!this.snap.lineLost) {
+            if (unheard) this.update({ lineReturns: this.snap.lineReturns + 1 });
+            return;
+        }
         this.append('info', 'The module answers its heartbeat again: the line is back.');
         if (this.lastErrorNow === LINE_LOST_MESSAGE) this.clearError();
         this.update({ lineLost: false, lineReturns: this.snap.lineReturns + 1 });

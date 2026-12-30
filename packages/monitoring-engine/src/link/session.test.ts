@@ -337,6 +337,30 @@ describe.skipIf(!HAVE_SHIPPED_DATA)('a LinkSession on the practice car', () => {
             expect(await s.stopAgain('STEUERN_STELLGLIED', STOP, permit, id)).toMatchObject({});
             expect(stops()).toBe(1);
         }, 30000);
+        it('is counted as unanswered when the line is back before it was called lost, and once', async () => {
+            const { s } = await was();
+            await s.connect('practice');
+            await s.readIdent();
+            s.setWatch(true);
+            const beats = async () => {
+                for (let i = 0; i < 10; i++) {
+                    s.heartbeat();
+                    await new Promise((r) => setTimeout(r, 50));
+                }
+            };
+            practiceCar.lineDown = true;
+            expect(await s.runRead('STEUERN_STELLGLIED', STOP, 'none', permit)).toBeNull();
+            practiceCar.lineDown = false;
+            expect(s.getSnapshot()).toMatchObject({ lineLost: false, lineReturns: 0 });
+            await beats();
+            expect(s.getSnapshot().lineReturns).toBe(1);
+            // The module answers its beat and not its stop: said once, not for ever.
+            practiceCar.inject.push({ to: 0x32, ctrl: 0x0c, kind: 'silent', times: 99 });
+            expect(await s.runRead('STEUERN_STELLGLIED', STOP, 'none', permit)).toBeNull();
+            await beats();
+            expect(s.getSnapshot().lineReturns).toBe(1);
+            s.setWatch(false);
+        }, 60000);
         it('knows a module at an address no rule tells apart by its IDENT on the heartbeat', async () => {
             const s = sessionFor('ihka46');
             await s.connect('practice');

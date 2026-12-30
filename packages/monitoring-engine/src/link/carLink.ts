@@ -41,6 +41,11 @@ export interface AskOptions {
     timeoutMs?: number;
     /** It changes something: it goes out once, whatever `attempts` says. */
     drives?: boolean;
+    /**
+     * It changes something, and heard twice it is as heard once (a start whose stop is in hand, a fault clear):
+     * asked again like a read, but not put on a line nothing came back from.
+     */
+    acts?: boolean;
     /** A stop: it goes ahead of everything else, and is sent until it is answered. */
     urgent?: boolean;
 }
@@ -206,11 +211,11 @@ export class CarLink {
                 const beat = control === Ds2Control.KEEP_ALIVE || control === Ds2Control.IDENT;
                 return this.withGate(() => this.ask(address, bodyOf(control, payload), { tries: 1, steps: AS_IT_IS, timeoutMs, marked: !beat }));
             },
-            exchangeWithRetry: (control, payload = new Uint8Array(0), { attempts = ATTEMPTS, timeoutMs, drives, urgent } = {}) => {
+            exchangeWithRetry: (control, payload = new Uint8Array(0), { attempts = ATTEMPTS, timeoutMs, drives, acts, urgent } = {}) => {
                 const body = bodyOf(control, payload);
                 if (urgent) return this.stop(address, body, attempts, timeoutMs);
                 // An IDENT is told from other answers by what it says.
-                return this.withGate(() => this.ask(address, body, { tries: drives ? 1 : attempts, drives, timeoutMs, marked: control !== Ds2Control.IDENT }));
+                return this.withGate(() => this.ask(address, body, { tries: drives ? 1 : attempts, drives, acts, timeoutMs, marked: control !== Ds2Control.IDENT }));
             },
         };
     }
@@ -226,14 +231,14 @@ export class CarLink {
         });
     }
 
-    private async ask(address: number, body: Uint8Array, how: { tries: number; steps?: OwnSteps; timeoutMs?: number; drives?: boolean; marked: boolean }): Promise<Ds2Frame> {
+    private async ask(address: number, body: Uint8Array, how: { tries: number; steps?: OwnSteps; timeoutMs?: number; drives?: boolean; acts?: boolean; marked: boolean }): Promise<Ds2Frame> {
         const link = this.connected();
-        const { tries, steps, drives = false, timeoutMs: answerMs } = how;
+        const { tries, steps, drives = false, acts = false, timeoutMs: answerMs } = how;
         const marked = how.marked && this.usable(address).length > 0;
         const peer = this.ds2(address, marked, drives);
         const { signal } = this.letGo;
         const once = async () => {
-            if (marked && tries === 1 && this.unproven.has(address)) await this.signOfLife(address, tries, answerMs);
+            if (marked && (acts || tries === 1) && this.unproven.has(address)) await this.signOfLife(address, 1, answerMs);
             if (marked) await this.untilTold(address, body, tries, answerMs, () => signal.aborted);
             this.repeated = false;
             const sent = drives ? link.write(peer, body, permitWrite(peer, body, FOR_ITS_TURN_MS), { answerMs, signal }) : link.read(peer, body, { tries, answerMs, steps, signal });
@@ -307,6 +312,11 @@ export class CarLink {
 
     // ---- what may still come ------------------------------------------------
 
+    /** Whether an earlier question to this address may still be answered (and a marker can tell). */
+    owes(address: number): boolean {
+        return (this.open.has(address) || this.unproven.has(address)) && this.usable(address).length > 0;
+    }
+
     /** The markers the send guard lets go to this address now. */
     private usable(address: number): readonly Marker[] {
         return this.markers(address).filter((m) => !this.guard?.(buildDs2Frame(address, m.body[0])));
@@ -363,7 +373,7 @@ export class CarLink {
     }
 
     /**
-     * Any answer from the module. What goes once goes behind it when the request before did not even come back
+     * Any answer from the module. What goes once, or changes something, goes behind it when the request before did not even come back
      * from the line: a line that only stands still carries it to the module all the same, and the app would
      * have said that it failed. Mate asks its marker first as well, but out of the command's own wait: with a
      * late marker the command goes out with no time left for its answer.

@@ -7,6 +7,7 @@ import type { JobRunResult } from '@tsunagi/monitoring-engine';
 import { label, type EcuProfile } from '@tsunagi/monitoring-engine';
 import { useLang } from '../../lib/i18n';
 import { partName } from '../../lib/partName';
+import { stopHowWord } from '../../lib/stopWords';
 import type { Smg2Workflows } from '../../lib/smg2Workflows';
 import { useNow } from '../../hooks/useNow';
 import { Awaiting } from '../../views/shared/Awaiting';
@@ -61,7 +62,7 @@ export function ActuatorViz({
                               part: lang === 'ja' ? part.ja : part.en,
                               seconds: Math.max(0, Math.round((last.at - last.entry.at) / 1000)),
                               at: new Date(last.at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-                              how: t.actuator_how[last.how],
+                              how: stopHowWord(last, t),
                           })
                         : ''}
                 </p>

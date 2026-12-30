@@ -181,12 +181,14 @@ function isUserCancel(e: unknown): boolean {
 }
 
 /**
- * How a job's frame is asked. One that drives something goes once: with no answer nobody knows whether it
- * was heard, and sending it again could do it twice. A stop is sent until it is answered, ahead of
- * everything else. A read inside such a job is asked again as any read is.
+ * How a job's frame is asked. A start whose stop is in hand is asked again like a read: heard twice, the
+ * part is on, as it is heard once. One with no stop (a pulse, a counted step) goes once: with no answer
+ * nobody knows whether it was heard, and sending it again could do it twice. A stop is sent until it is
+ * answered, ahead of everything else. A read inside such a job is asked again as any read is.
  */
 function askingFor(permit: ActuationPermit | undefined, bytes: Uint8Array, moduleId: string): AskOptions | undefined {
     if (permit?.kind === 'stop') return { urgent: true };
+    if (permit?.held) return { acts: true };
     return frameReadsInJob(bytes, readerOf(bytes, moduleId)) ? undefined : { drives: true };
 }
 
@@ -316,6 +318,11 @@ export interface LinkSnapshot {
      * the K-line is gone. Cleared, with its error, by the first beat that answers again.
      */
     lineLost: boolean;
+    /**
+     * How many times the line came back after being lost: counted when the module answers again, never when
+     * the session ends or opens. `lineLost` turning false is not that: DISCONNECT clears it too.
+     */
+    lineReturns: number;
 }
 
 /** Who is told what, as it happens. Each may change at any time (`setHandlers`). */
@@ -340,6 +347,19 @@ export interface LinkHandlers {
     onActuated?: (r: { moduleId: string; jobId: string; kind: 'run' | 'follow' | 'stop'; telegram: string; response: string | null; outcome: 'ok' | 'rejected' | 'failed'; reason: string | null; at: string; ecuIdent?: string }) => void;
 }
 
+/**
+ * Who answered at a module's address while its part was on: the IDENT frame and the whole answer. A stop
+ * nobody answered goes again after a reconnect only to a module that answers the same (`stopAgain`).
+ */
+export interface StopIdentity {
+    mode: LinkMode;
+    moduleId: string;
+    address: number;
+    /** The module's own IDENT frame, or null for the identification every link makes (`identify`). */
+    request: string | null;
+    answer: string;
+}
+
 const INITIAL: LinkSnapshot = {
     state: 'disconnected',
     mode: 'vehicle',
@@ -360,6 +380,7 @@ const INITIAL: LinkSnapshot = {
     motion: 'unknown',
     notSent: null,
     lineLost: false,
+    lineReturns: 0,
 };
 
 /** Heartbeats (or operations) in a row without an answer before the line is taken as lost (beats 2 s apart). */
@@ -394,6 +415,9 @@ export class LinkSession {
      * next connect may be another car. The link's send guard reads this; the screen the snapshot.
      */
     private fitmentNow: Map<number, Fitted> = new Map();
+    /** What the module in session said to its own IDENT on the heartbeat (an address no rule tells apart has no other). */
+    private beatIdent: StopIdentity | null = null;
+    private askedWho = false;
     /** The group rules and the module map, loaded once a page; connect waits for them. */
     private identity: Identity = EMPTY_IDENTITY;
     private identityLoad: Promise<Identity> | null = null;
@@ -1027,6 +1051,8 @@ export class LinkSession {
             this.identity = await (this.identityLoad ??= loadIdentity());
             this.faultLayouts = await (this.faultLayoutsLoad ??= loadFaultLayouts());
             this.fitmentNow = new Map();
+            this.beatIdent = null;
+            this.askedWho = false;
             this.update({ fitment: this.fitmentNow });
             link.setSendGuard((frame) => frameVerdict(frame, this.fitmentNow, this.identity.rules, this.identity.identOk));
             await link.connect();
@@ -1130,8 +1156,9 @@ export class LinkSession {
             if (!stop) await this.lineFree(link);
             const result = await fn(link);
             this.update({ state: 'connected' });
-            // The line answered this operation.
-            this.lineAnswered();
+            // The line answered this operation, or its IDENT went unanswered (`stopAgain`).
+            if (result === 'no-answer') this.lineSilent(link);
+            else this.lineAnswered();
             return result;
         } catch (e) {
             this.update({ state: 'connected' });
@@ -1420,6 +1447,54 @@ export class LinkSession {
      */
     readonly runRead = (jobId: string, hex: string, requires: SendRequirement = 'parked', permit?: ActuationPermit, read?: ReadFrames) =>
         this.run(`Run ${jobId}`, (link) => this.sendJob(link, this.session(link).target, jobId, hex, requires, permit, read), permit?.kind === 'stop');
+
+    /**
+     * Who is at the module's address, as this open link heard it: null when it never said (or no link is
+     * open, when the mode it was opened in is gone too). Asked of what is known; nothing is sent.
+     */
+    readonly identityNow = (moduleId: string): StopIdentity | null => {
+        const target = this.target;
+        if (!this.link || target.moduleId !== moduleId) return null;
+        const fitted = this.fitmentNow.get(target.address);
+        if (fitted?.answer && fitted.moduleId === moduleId) return { mode: this.modeNow, moduleId, address: target.address, request: null, answer: fitted.answer };
+        return this.beatIdent?.moduleId === moduleId ? this.beatIdent : null;
+    };
+
+    /**
+     * The stop nobody answered, after a reconnect (owner, 2026-12-29): sent only when the module in
+     * session is the one it was for and answers its IDENT exactly as it did while the part was on. Another
+     * module, one with another IDENT, or PRACTICE in place of the car is `not-same`, and nothing but the IDENT goes.
+     * The IDENT names a part and its version, not a car: the same part in another car answers the same.
+     * One that says nothing (the key is off) is `no-answer`: the line is lost until it speaks, and is asked then.
+     */
+    readonly stopAgain = async (jobId: string, hex: string, permit: ActuationPermit, was: StopIdentity): Promise<JobRunResult | 'not-same' | 'no-answer' | null> => {
+        const target = this.target;
+        if (permit.kind !== 'stop' || this.modeNow !== was.mode || this.sessionAddress !== was.address || target.moduleId !== was.moduleId) return 'not-same';
+        return this.run<JobRunResult | 'not-same' | 'no-answer'>(`Run ${jobId}`, async (link) => {
+            const to = this.session(link).to;
+            const b = was.request === null ? null : (telegramBytes(was.request) ?? refuse(`${jobId}: the IDENT kept for ${was.moduleId} is not a frame`));
+            let answer: string | null;
+            try {
+                answer = b
+                    ? toHex((await this.readFrame(to, was.moduleId, 'IDENT', b[2], b.slice(3, b.length - 1), this.identAsk())).payload)
+                    : (await this.identify(link, was.address)).answer;
+            } catch (e) {
+                answer = isDs2Error(e) && e.code === 'NEGATIVE_RESPONSE' ? '' : null;
+            }
+            if (answer === null) {
+                this.append('warn', `${jobId}: ${hex2(was.address)} does not answer its IDENT; its stop waits until it does.`);
+                return 'no-answer';
+            }
+            if (answer !== was.answer) {
+                this.append('warn', `${jobId}: the module at ${hex2(was.address)} does not answer its IDENT as it did when the part was on; its stop is not sent.`);
+                return 'not-same';
+            }
+            // Asked while it was silent, its answers may still come, and a stop sent over them goes twice (`CarLink.stop`).
+            // This one goes once: its IDENT is asked again first, which hears them out.
+            if (this.link === link && this.link.owes(was.address)) await to.exchangeWithRetry(0x00, new Uint8Array(0), this.identAsk()).catch(() => undefined);
+            return this.sendJob(link, target, jobId, hex, 'none', permit);
+        }, true);
+    };
 
     /** Read a catalogued job on the module this link actually scanned, without reopening the cable. */
     readonly readFittedJob = (moduleId: string, address: number, jobId: string, ledger: () => Ledger) =>
@@ -1873,8 +1948,9 @@ export class LinkSession {
             await this.preflight(link, 'Clear fault memory', 'parked');
             this.append('tx', `Clear fault memory ${target.clear.hex} (${target.clear.source})`);
             // Recorded like a read (operator, 2026-11-09): the frame sent and what came back, so
-            // the owner's record shows the clear and the read after it side by side.
-            const frame = await this.readFrame(to, target.moduleId, 'FS_LOESCHEN', control, payload, { drives: true });
+            // the owner's record shows the clear and the read after it side by side. Asked again with no
+            // answer, as a read is: a memory cleared twice is a cleared memory.
+            const frame = await this.readFrame(to, target.moduleId, 'FS_LOESCHEN', control, payload, { acts: true });
             link.assertPositive(frame, 'Clear fault memory');
             this.append('info', 'fault memory cleared — freeze frames are gone with it');
             // The displayed faults are now a claim about a memory that no
@@ -2555,7 +2631,14 @@ export class LinkSession {
         // while something is on there (`watch`), with its own IDENT — the read its SGBD sends and the
         // app sends on a moving car too — because that is when a pulled cable has to be noticed.
         // While the line is lost the module is asked with its IDENT too, so its return is noticed.
-        const frame = target.keepAlive ?? (this.watching || this.snap.lineLost ? target.ident : null);
+        // While something is on, a module with a keep-alive that has not said who it is on this link is asked
+        // once, in place of one beat: its stop goes again after a reconnect only to the same answer.
+        const askWho = this.watching && target.keepAlive !== null && target.ident !== null && !this.askedWho && !this.snap.lineLost && this.identityNow(target.moduleId) === null;
+        if (askWho && !link.isBusy) this.askedWho = true;
+        // Nothing but its IDENT goes to an address with a rule until it has answered it (the send guard): beaten
+        // with the keep-alive instead, a line lost before that was never heard to come back.
+        const unsaid = !fitted && target.ident !== null && !!ruleFor(this.identity.rules, at);
+        const frame = askWho || (unsaid && (this.watching || this.snap.lineLost)) ? target.ident : target.keepAlive ?? (this.watching || this.snap.lineLost ? target.ident : null);
         if (!frame || link.isBusy) return;
         // Any answer, a refusal included, is the line up; silence is a miss; a held gate or a frame the
         // send guard keeps back is neither (`null`).
@@ -2565,8 +2648,15 @@ export class LinkSession {
             .to(at)
             .exchange(frame.control, frame.payload)
             .then(
-                () => true,
-                (e: unknown) => (isDs2Error(e) && (e.code === 'GATE_HELD' || e.code === 'NOT_SENT') ? null : false),
+                (f) => {
+                    if (frame === target.ident && this.link === link) this.beatIdent = { mode: this.modeNow, moduleId: target.moduleId, address: at, request: frame.hex, answer: toHex(f.payload) };
+                    return true;
+                },
+                (e: unknown) => {
+                    const kept = isDs2Error(e) && (e.code === 'GATE_HELD' || e.code === 'NOT_SENT');
+                    if (askWho && kept) this.askedWho = false;
+                    return askWho || kept ? null : false;
+                },
             )
             .then((answered) => {
                 if (this.link !== link || answered === null) return;
@@ -2595,13 +2685,20 @@ export class LinkSession {
         this.update({ lineLost: true, error: LINE_LOST_MESSAGE, errorKind: null, notSent: null });
     }
 
+    /** An IDENT asked twice went unanswered: the line is lost now, so the module is beaten until it speaks and its return is counted. */
+    private lineSilent(link: CarLink): void {
+        if (this.link !== link) return;
+        this.missedBeats = Math.max(this.missedBeats, LINE_LOST_BEATS - 1);
+        this.lineMissed();
+    }
+
     /** The module answered: the line is up (and back, if it was lost). */
     private lineAnswered(): void {
         this.missedBeats = 0;
         if (!this.snap.lineLost) return;
         this.append('info', 'The module answers its heartbeat again: the line is back.');
         if (this.lastErrorNow === LINE_LOST_MESSAGE) this.clearError();
-        this.update({ lineLost: false });
+        this.update({ lineLost: false, lineReturns: this.snap.lineReturns + 1 });
     }
 
     /** A screen that sends only on a standing car is open: read the speed on the heartbeat (`MOTION_WATCH_BEATS`). */
@@ -2636,7 +2733,7 @@ export class LinkSession {
         if (next) this.noteVehicleState(next, true);
     }
 
-    /** Something is on at the module in session (the page's arming): beat it even without a keep-alive. */
+    /** Something is on at the module in session, or its stop was not answered (the page's arming): beat it even without a keep-alive. */
     private watching = false;
     readonly setWatch = (on: boolean): void => {
         this.watching = on;

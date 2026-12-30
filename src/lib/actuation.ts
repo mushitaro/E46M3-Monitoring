@@ -77,15 +77,17 @@ export async function startActuation(p: StartActuation): Promise<Started> {
     if (withValues && p.phase === 'start' && stopId && (!p.stop || p.stop.jobId !== stopId || p.stop.moduleId !== p.moduleId)) return { sent: false, armed: false, timeoutS: null };
     // On a car, a frame that drives something goes with the gate's permit for exactly its bytes;
     // the link measures the car (stationary, battery, engine) before it sends.
-    const permit = permitFor(p.verdict, p.moduleId, name, p.now) ?? undefined;
+    const given = permitFor(p.verdict, p.moduleId, name, p.now) ?? undefined;
+    const stopTelegram = withValues ? p.stop : stopId ? bestTelegram(p.telegrams, stopId) : null;
+    const stopHex = stopTelegram?.hex;
+    // With its stop in hand the link may ask again by itself when nothing answers.
+    const permit = given && p.phase === 'start' && stopHex ? { ...given, held: true as const } : given;
     const result = await p.send(name, p.verdict.telegram.hex, p.verdict.requires, permit);
     const failed = result === null || result === undefined;
     // Not started (refused, not measured): nothing to stop, nothing armed. A start that went out and was
-    // not answered may have been heard, and it is not sent again: its stop follows, below.
+    // never answered, however often it was asked, may have been heard: its stop follows, below.
     if (failed && !(p.phase === 'start' && p.stopNow && p.unanswered?.())) return { sent: false, armed: false, timeoutS: null };
     if (p.phase !== 'start') return { sent: true, armed: false, timeoutS: null };
-    const stopTelegram = withValues ? p.stop : stopId ? bestTelegram(p.telegrams, stopId) : null;
-    const stopHex = stopTelegram?.hex;
     const stopName = withValues && stopId ? runName(stopId, p.stop?.args) : stopId;
     // Cannot resolve the release? Then it was never armed: there is no state where an output is on
     // and nothing knows how to end it (lib/arming).
@@ -98,6 +100,7 @@ export async function startActuation(p: StartActuation): Promise<Started> {
         at: p.now,
         stopPermit: permit && stopTelegram ? stopPermitOf(permit, stopName, stopTelegram, p.stop?.args) : undefined,
         timeoutS,
+        ...(p.job.op?.ecuTimeoutSec ? { ecuTimeoutS: p.job.op.ecuTimeoutSec } : {}),
         moduleId: p.moduleId,
         ...(withValues && p.args ? { args: [...p.args] } : {}),
     });

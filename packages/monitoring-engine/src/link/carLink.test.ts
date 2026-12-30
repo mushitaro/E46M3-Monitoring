@@ -294,6 +294,15 @@ describe('a line that stands still', () => {
         }
     });
 
+    it('is not given one that is asked again either, a start with its stop in hand or a fault clear', async () => {
+        for (const first of ['read', 'stop'] as const) {
+            const { line, link, stop } = await still(60_000);
+            await finish((first === 'read' ? link.exchangeWithRetry(0x0b, Uint8Array.of(3), { attempts: 1 }) : stop()).catch(() => null));
+            await finish(link.exchangeWithRetry(0x0c, START, { acts: true }).catch(() => null));
+            expect(line.sent.map((x) => x.hex), first).not.toContain(startHex);
+        }
+    });
+
     it('takes the command again once the module is heard', async () => {
         const { line, link } = await still(2500);
         await finish(link.exchangeWithRetry(0x0b, Uint8Array.of(3), { attempts: 1 }).catch(() => null));
@@ -325,6 +334,34 @@ describe('a line that stands still', () => {
                 const own = line.answered.some((a) => a.hex === stopHex && a.askedAt >= pressed && a.at <= Date.now());
                 if (got) expect(own && got.payload.length === 0, `${first}, ${ms} ms`).toBe(true);
             }
+        }
+    });
+});
+
+describe('a start whose stop is in hand', () => {
+    const START = Uint8Array.of(5, 1);
+    const startHex = toHex(buildDs2Frame(DME, 0x0c, START));
+    const stopHex = toHex(buildDs2Frame(DME, 0x0d, Uint8Array.of(0)));
+
+    it('is asked again by itself when one answer is lost', async () => {
+        const line = new Line(true, (n) => (n === 0 ? Infinity : 0));
+        const link = await carLink(line);
+        expect((await finish(link.exchangeWithRetry(0x0c, START, { acts: true }))).controlOrStatus).toBe(0xa0);
+        expect(line.sent.map((x) => x.hex)).toEqual([startHex, startHex]);
+    });
+
+    it('never goes out again behind its stop', async () => {
+        for (let press = 100; press <= 7000; press += 100) {
+            const line = new Line(true, () => Infinity);
+            const link = await carLink(line);
+            const start = link.exchangeWithRetry(0x0c, START, { acts: true }).catch(() => null);
+            await vi.advanceTimersByTimeAsync(press);
+            await finish(link.first(() => link.exchangeWithRetry(0x0d, Uint8Array.of(0), { urgent: true })).catch(() => null));
+            await finish(start);
+            await vi.advanceTimersByTimeAsync(5000);
+            const sent = line.sent.map((x) => x.hex);
+            expect(sent, `${press} ms`).toContain(stopHex);
+            expect(sent.slice(sent.indexOf(stopHex)), `${press} ms`).not.toContain(startHex);
         }
     });
 });

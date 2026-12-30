@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import type { AgreedFrame, CatalogJob, RunVerdict, TelegramTable } from '@tsunagi/monitoring-engine';
+import type { ActuationPermit, AgreedFrame, CatalogJob, RunVerdict, SendRequirement, TelegramTable } from '@tsunagi/monitoring-engine';
 import { assistantMayStart, startActuation } from './actuation';
 
 const job = (id: string, cls: CatalogJob['class'] = 'test', stopJob?: string): CatalogJob =>
@@ -97,6 +97,18 @@ describe('startActuation with values: per part, and never without its stop in ha
         const r = await startActuation({ moduleId: 'smg2', job: vjob, phase: 'start', verdict, telegrams: null, args, send, arm: vi.fn(), now: 1 });
         expect(r.sent).toBe(false);
         expect(send).not.toHaveBeenCalled();
+    });
+
+    it('says on the permit that the stop is in hand, so the link asks a lost start again by itself; a pulse has none', async () => {
+        const held = async (phase: 'start' | 'pulse') => {
+            const send = vi.fn(async (_job: string, _hex: string, _requires?: SendRequirement, _permit?: ActuationPermit) => ({}));
+            const arm = vi.fn();
+            await startActuation({ moduleId: 'smg2', job: vjob, phase, verdict, telegrams: null, args, stop, send, arm, now: 5 });
+            if (phase === 'start') expect(arm.mock.calls[0][0].stopPermit).not.toHaveProperty('held');
+            return send.mock.calls[0][3]?.held;
+        };
+        expect(await held('start')).toBe(true);
+        expect(await held('pulse')).toBeUndefined();
     });
 
     it("sends and permits under the part's name, and arms its agreed stop", async () => {

@@ -282,6 +282,75 @@ describe.skipIf(!HAVE_SHIPPED_DATA)('a LinkSession on the practice car', () => {
         practiceCar.lineDown = false;
     }, 30000);
 
+    describe('a stop nobody answered, after a reconnect (owner, 2026-12-29)', () => {
+        const STOP = '32 07 0c 05 00 00 3c';
+        const permit = { kind: 'stop' as const, moduleId: 'smg2', jobId: 'STEUERN_STELLGLIED', hex: STOP, engine: null, issuedAt: 0 };
+        const stops = () => practiceCar.wire.filter((f) => f.hex === STOP).length;
+        /** SMG II answered while the part was on; then the link was closed. */
+        const was = async () => {
+            const s = sessionFor('smg2');
+            await s.connect('practice');
+            expect(s.identityNow('smg2')).toBeNull();
+            await s.readIdent();
+            const id = s.identityNow('smg2') ?? (() => { throw new Error('no identity'); })();
+            await s.disconnect();
+            expect(s.identityNow('smg2')).toBeNull();
+            return { s, id };
+        };
+        it('goes to the module that identifies itself the same', async () => {
+            const { s, id } = await was();
+            await s.connect('practice');
+            const r = await s.stopAgain('STEUERN_STELLGLIED', STOP, permit, id);
+            expect(r, s.lastError() ?? '').toMatchObject({});
+            expect(r).not.toBe('not-same');
+            expect(stops()).toBe(1);
+        });
+        it('does not go to an SMG II that identifies itself otherwise', async () => {
+            const { s, id } = await was();
+            practiceCar.idents = { ...practiceCar.idents, 0x32: { hw: '2F', diag: '01' } };
+            await s.connect('practice');
+            expect(await s.stopAgain('STEUERN_STELLGLIED', STOP, permit, id)).toBe('not-same');
+            expect(stops()).toBe(0);
+        });
+        it('does not cross from the car to PRACTICE, to another module, or carry a start', async () => {
+            const { s, id } = await was();
+            await s.connect('practice');
+            const before = practiceCar.wire.length;
+            expect(await s.stopAgain('STEUERN_STELLGLIED', STOP, permit, { ...id, mode: 'vehicle' })).toBe('not-same');
+            expect(await s.stopAgain('STEUERN_STELLGLIED', STOP, permit, { ...id, moduleId: 'gs20' })).toBe('not-same');
+            expect(await s.stopAgain('STEUERN_STELLGLIED', STOP, { ...permit, kind: 'run' }, id)).toBe('not-same');
+            expect(practiceCar.wire.length).toBe(before);
+        });
+        it('waits for a module that says nothing yet, and goes when it speaks on the same link', async () => {
+            const { s, id } = await was();
+            practiceCar.lineDown = true;
+            await s.connect('practice');
+            expect(await s.stopAgain('STEUERN_STELLGLIED', STOP, permit, id)).toBe('no-answer');
+            expect(s.getSnapshot()).toMatchObject({ lineLost: true, lineReturns: 0 });
+            practiceCar.lineDown = false;
+            for (let t = 0; t < 4000 && s.getSnapshot().lineLost; t += 100) {
+                s.heartbeat();
+                await new Promise((r) => setTimeout(r, 100));
+            }
+            expect(s.getSnapshot()).toMatchObject({ lineLost: false, lineReturns: 1 });
+            expect(stops()).toBe(0);
+            expect(await s.stopAgain('STEUERN_STELLGLIED', STOP, permit, id)).toMatchObject({});
+            expect(stops()).toBe(1);
+        }, 30000);
+        it('knows a module at an address no rule tells apart by its IDENT on the heartbeat', async () => {
+            const s = sessionFor('ihka46');
+            await s.connect('practice');
+            await s.readFaults();
+            s.setWatch(true);
+            for (let i = 0; i < 100 && !s.identityNow('ihka46'); i++) {
+                s.heartbeat();
+                await new Promise((r) => setTimeout(r, 20));
+            }
+            s.setWatch(false);
+            expect(s.identityNow('ihka46')).not.toBeNull();
+        });
+    });
+
     it('reads the speed on the heartbeat while a parked-only screen is open, quietly', async () => {
         const s = sessionFor('mss54');
         await s.connect('practice');
@@ -536,7 +605,7 @@ describe.skipIf(!HAVE_SHIPPED_DATA)('a LinkSession on the practice car', () => {
             expect(s.getSnapshot().log.slice(before).some((l) => /preflight/.test(l.text))).toBe(false);
         });
 
-        it('sends a start once when nothing answers, says the part may be on, and stops at once behind it', async () => {
+        it('sends a start with no stop in hand once when nothing answers, says the part may be on, and stops at once behind it', async () => {
             const s = sessionFor('mss54');
             await s.connect('practice');
             const { job, v } = drive((j) => !j.preconditions.includes('engine_off'));
@@ -555,13 +624,25 @@ describe.skipIf(!HAVE_SHIPPED_DATA)('a LinkSession on the practice car', () => {
             expect(sent).toEqual([v.telegram.hex.toLowerCase(), '12 04 00 16', v.telegram.hex.toLowerCase()]);
         }, 20_000);
 
-        it('sends the fault clear once when nothing answers', async () => {
+        it('asks a start whose stop is in hand again by itself, so one lost answer is not a second press', async () => {
+            const s = sessionFor('mss54');
+            await s.connect('practice');
+            const { job, v } = drive((j) => !j.preconditions.includes('engine_off'));
+            const run = { ...permitFor(v, 'mss54', job.id, Date.now())!, held: true as const };
+            const [, , ctrl] = v.telegram.hex.split(' ').map((b) => parseInt(b, 16));
+            practiceCar.inject.push({ to: 0x12, ctrl, kind: 'silent', times: 1 });
+            expect(await s.runRead(job.id, v.telegram.hex, v.requires, run)).not.toBeNull();
+            expect(practiceCar.wire.filter((f) => f.hex === v.telegram.hex.toLowerCase())).toHaveLength(2);
+            expect(s.lastRunUnanswered()).toBe(false);
+        }, 20_000);
+
+        it('asks the fault clear again by itself when one answer is lost', async () => {
             const s = sessionFor('mss54');
             await s.connect('practice');
             await s.readIdent();
             practiceCar.inject.push({ to: 0x12, ctrl: 0x05, kind: 'silent', times: 1 });
-            expect(await s.clearFaults()).toBeNull();
-            expect(practiceCar.wire.filter((f) => f.to === 0x12 && f.hex.startsWith('12 04 05'))).toHaveLength(1);
+            expect(await s.clearFaults()).not.toBeNull();
+            expect(practiceCar.wire.filter((f) => f.to === 0x12 && f.hex.startsWith('12 04 05'))).toHaveLength(2);
         }, 20_000);
     });
 });

@@ -191,7 +191,8 @@ export class OrderedLink extends Ds2Link {
         if (!notSent(e)) this.owe(address, control);
     }
 
-    private owes(address: number): boolean {
+    /** Whether an earlier question to this address may still be answered (and a marker can tell). */
+    owes(address: number): boolean {
         return this.owed.has(address) && this.usable(address).length > 0;
     }
 

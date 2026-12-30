@@ -403,10 +403,14 @@ export function useMonitoringFacade(input: {
         });
     const onNow = () => armedNow().map((a) => (a.part ? `${a.partNameJa} (${a.partName === a.part ? a.part : `${a.partName}, ${a.part}`}, ${a.job})` : `${a.partNameJa} (${a.job})`)).join(', ');
 
+    /** What may be said of a stop with no OK: not that it stopped, and what ends it only where the SGBD says so (lib/stopWords). */
+    const unconfirmedNote = (ecuTimeoutS: number | null | undefined) =>
+        `Not confirmed stopped: no answer to the stop. Do not say it stopped. ${ecuTimeoutS ? `The ECU's own time-out (${ecuTimeoutS} s) ends it.` : 'Its SGBD states no time-out: ask the owner to check the part itself.'}`;
+
     /** A stop, as the assistant reads it. */
     const stoppedOf = (s: Stopped) => {
         const p = partName(s.entry.moduleId ?? ecuId, catalog?.jobs.find((j) => j.id === s.entry.jobId) ?? { id: s.entry.jobId }, s.entry.args, input.workflows);
-        return { job: s.entry.jobId, part: p.part, partNameJa: p.ja, how: s.how, answered: s.confirmed, at: new Date(s.at).toISOString() };
+        return { job: s.entry.jobId, part: p.part, partNameJa: p.ja, how: s.how, answered: s.confirmed, at: new Date(s.at).toISOString(), ...(s.confirmed ? {} : { note: unconfirmedNote(s.entry.ecuTimeoutS) }) };
     };
 
     /**
@@ -484,7 +488,7 @@ export function useMonitoringFacade(input: {
             // The last stop and how it came (STOP, its own time-out, a switch, the line back).
             lastStop: input.arming?.last ? stoppedOf(input.arming.last) : null,
             // A page before this one went away with something on (IJ13): its stop was written as it went,
-            // and the ECU's own time-out ends it regardless.
+            // and nobody read the answer.
             ...(input.leftRunning?.length
                 ? {
                       previousPage: input.leftRunning.map((l) => ({
@@ -493,7 +497,7 @@ export function useMonitoringFacade(input: {
                           partNameJa: partName(l.moduleId ?? ecuId, { id: l.jobId }, l.args, input.workflows).ja,
                           stopWrittenAsThePageWent: l.stopWritten,
                           leftAt: new Date(l.leftAt).toISOString(),
-                          note: `The page closed while it was on. Its stop was sent as the page went; the module's own time-out (${l.timeoutS ?? 10} s) ends it regardless: it timed out by itself if the stop did not arrive.`,
+                          note: `The page closed while it was on. ${unconfirmedNote(l.ecuTimeoutS)}`,
                       })),
                   }
                 : {}),
@@ -981,9 +985,10 @@ export function useMonitoringFacade(input: {
         stopOutputs: async () => {
             const done = await input.arming.stopAll('stop');
             return {
-                stopped: done.map((d) => d.entry.jobId),
+                // Only what answered its stop; the rest is under `unconfirmed`, each with its note in `parts`.
+                stopped: done.filter((d) => d.confirmed).map((d) => d.entry.jobId),
                 parts: done.map(stoppedOf),
-                ...(done.some((d) => !d.confirmed) ? { note: 'A stop went with no answer (the line): it is sent again when the line is back, and the ECU ends it by its own time-out regardless.' } : {}),
+                ...(done.some((d) => !d.confirmed) ? { unconfirmed: done.filter((d) => !d.confirmed).map((d) => d.entry.jobId), note: 'A stop had no answer (the line): do not say that part stopped. It is sent again if the line comes back while the link stays open.' } : {}),
             };
         },
 
@@ -1198,7 +1203,7 @@ export function useMonitoringFacade(input: {
             const { reason, stopped } = await input.switchModule(id);
             if (!reason) show('diagnosis', 'list');
             // What was on is stopped before the switch, and said (IJ05).
-            const off = stopped.length ? { stopped: stopped.map(stoppedOf), stoppedNote: `${stopped.map((x) => stoppedOf(x).partNameJa).join('、')} was on: it was stopped before the switch.` } : {};
+            const off = stopped.length ? { stopped: stopped.map(stoppedOf), stoppedNote: stopped.map((x) => `${stoppedOf(x).partNameJa} was on: ${x.confirmed ? 'it was stopped before the switch.' : unconfirmedNote(x.entry.ecuTimeoutS)}`).join(' ') } : {};
             return reason
                 ? { switched: false, reason, ...off }
                 : { switched: true, module: { id, name: moduleName(id) }, note: 'The screen shows it; an open link was opened again for it.', ...off };

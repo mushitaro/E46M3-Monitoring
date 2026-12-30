@@ -184,6 +184,8 @@ export function useDs2Link(
         readFaults: session.readFaults,
         readAdaptations: session.readAdaptations,
         runRead: session.runRead,
+        identityNow: session.identityNow,
+        stopAgain: session.stopAgain,
         readFittedJob: session.readFittedJob,
         clearFaults: session.clearFaults,
         lastRun: snapshot.lastRun,
@@ -204,6 +206,8 @@ export function useDs2Link(
         lastRunUnanswered: session.lastRunUnanswered,
         /** The module in session stopped answering its heartbeat: the cable or the line is gone. */
         lineLost: snapshot.lineLost,
+        /** Counts the line coming back: what was on is stopped then. DISCONNECT is not one. */
+        lineReturns: snapshot.lineReturns,
         /** Something is on at the module in session: beat it even without a keep-alive of its own. */
         setWatch: session.setWatch,
         /** A screen that sends only on a standing car is open: the speed is read on the heartbeat, for the screen. */

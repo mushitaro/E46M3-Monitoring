@@ -367,6 +367,11 @@ export interface ActuationPermit {
     sequence?: string[];
     /** The values the job runs with, for a link that runs its code (a sequence, a KWP-on-DS2 module). */
     args?: string[];
+    /**
+     * A start whose stop is in hand (src/lib/actuation). Hearing it twice leaves the part on, as hearing it
+     * once does, so with no answer the link asks again by itself instead of handing the person a second press.
+     */
+    held?: true;
 }
 
 /** What a read sends beyond its first frame: every frame of a sequence, and the values it runs with. */

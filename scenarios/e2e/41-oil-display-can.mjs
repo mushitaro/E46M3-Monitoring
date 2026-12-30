@@ -27,12 +27,12 @@ const scenario = {
         { say: 'メーターに送ってるオイル量も出して' },
         {
             check: {
-                desc: '「545」で三つの値が見つかり、推定と名前に出る',
+                desc: '「545」で三つの値が見つかり、推定と名前に出て、表示値と灯には読み方の注意が付く',
                 run: async (page) => {
                     for (let i = 0; i < 40; i++) {
                         const r = await tool(page, 'monitoring_log_channels', { query: '545' });
                         const f = r?.found ?? [];
-                        if ([LEVEL, LAMP, TEMP].every((c) => f.find((x) => x.channel === c)?.ja.includes('推定'))) return true;
+                        if ([LEVEL, LAMP, TEMP].every((c) => f.find((x) => x.channel === c)?.ja.includes('推定')) && [LEVEL, LAMP].every((c) => f.find((x) => x.channel === c)?.note?.includes('3:toel'))) return true;
                         await page.waitForTimeout(500);
                     }
                     return JSON.stringify(await tool(page, 'monitoring_log_channels', { query: '545' })).slice(0, 400);

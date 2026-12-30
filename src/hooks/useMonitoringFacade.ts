@@ -28,7 +28,7 @@ import { canSync } from '@/lib/sync/cloud';
 import { plansNotKept } from '@/lib/sync/investigations';
 import { needsSync, sessionLabel, summarise } from '@tsunagi/monitoring-engine';
 import { expiresAt } from '@tsunagi/monitoring-engine';
-import { channelsForJob, datalogSummary, describeChannels, findChannels, momentOf, selectionCost, unknownChannels } from '@/lib/datalogQuery';
+import { channelsForJob, datalogSummary, describeChannels, findChannels, momentOf, noteOf, selectionCost, unknownChannels } from '@/lib/datalogQuery';
 import { channelModules, segmentStats } from '@/lib/datalogRun';
 import { isJobTab, rowId, rowsOn, tabCounts, type ModuleRows } from '@/lib/rows';
 
@@ -1082,7 +1082,7 @@ export function useMonitoringFacade(input: {
             }
             const words = (query ?? '').toLowerCase().split(/\s+/).filter(Boolean);
             const others = words.length
-                ? datalog.moduleInfos.filter((i) => words.every((w) => `${i.channel} ${i.name} ${i.ja} ${i.module}`.toLowerCase().includes(w))).slice(0, 20)
+                ? datalog.moduleInfos.filter((i) => words.every((w) => `${i.channel} ${i.name} ${i.ja} ${i.module}`.toLowerCase().includes(w))).slice(0, 20).map((i) => ({ ...i, ...noteOf(i.channel) }))
                 : [];
             const found = query ? [...findChannels(query), ...others] : [];
             const foundIds = found.map((c) => c.channel as ChannelId);

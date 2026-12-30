@@ -18,3 +18,5 @@
 /packages/monitoring-engine/src/actuationGate.ts @mushitaro
 /packages/monitoring-engine/src/vehicleState.ts @mushitaro
 /packages/monitoring-engine/src/variants.ts @mushitaro
+/scripts/ai-text.mjs @mushitaro
+/scripts/ai-text.json @mushitaro

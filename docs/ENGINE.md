@@ -30,7 +30,7 @@ E46M3 /// MONITORING の診断エンジンを、画面から切り離した部�
 | 電文の台帳と送るかの判断 | `telegrams.ts`、`moduleProtocol.ts`、`kwpOnDs2.ts`、`policy.ts`、`runGate.ts`、`stopReasons.ts`、`actuationGate.ts`、`ledger.ts`、`vehicleState.ts` |
 | SGBD の分類を読む（`classify.py` の結果） | `ecuCatalog.ts`、`jobOps.ts`、`humanName.ts` |
 | 変種の選び方 | `variants.ts`、`identity.ts` |
-| 全モジュールの走査、故障の読み・解読 | `probe/scan.ts`、`probe/modules.ts`、（PROBE の実行器）`probe/executor.ts`・`plan.ts`・`criteria.ts`、（ランの比べ・計画の版の項目・値の広がり）`probe/compare.ts`・`items.ts`・`runStats.ts`、（ライブ値の基準と判定）`probe/standards.ts`、（PROBE の盤の部品とグラフ）`probe/board.ts`・`graph.ts` |
+| 全モジュールの走査、故障の読み・解読 | `probe/scan.ts`、`probe/modules.ts`、（PROBE の実行器）`probe/executor.ts`・`plan.ts`・`criteria.ts`、（ランの比べ・計画の版の項目・値の広がり）`probe/compare.ts`・`items.ts`・`runStats.ts`・`runTiming.ts`、（ライブ値の基準と判定）`probe/standards.ts`、（PROBE の盤の部品とグラフ）`probe/board.ts`・`graph.ts` |
 | 各モジュール自身の SGBD のジョブを動かす：故障読取 FS_LESEN を実車相手に進める・答えを値と単位に読む・データログの値（`<id>.results.json`。main の #48〜#58 で入り、ここに置いた） | `sgbd/vm.ts`、`sgbd/results.ts`、`sgbd/faultRead.ts`、`sgbd/logChannels.ts`、（答えにあって SGBD が名付けない値：メーターが受けた CAN 0x545 のオイル量）`sgbd/canMessage.ts`、（何通かに分けて送る読み取りを、1 サンプルで全部送って読む：メーターの油圧スイッチ、DSC_E46 のセンサほか）`sgbd/sequenceRead.ts` |
 | MSS54 以外の故障コードの読み方（各モジュール自身の SGBD が読む場所。`fault-layouts.json`、実車未確認）。ジョブのコードが無いモジュール（非 M3 の DME・GS20 ほか）で使う | `faultLayouts.ts` |
 | 故障の一つの形（六つの問い、要望 #14・PR 5）。四つの読み方を同じ `FaultEntry` に | `faultEntry.ts` |
@@ -52,6 +52,17 @@ MSS54 の表と解読は `packages/ds2-mss54`。エンジンはこの二つに�
 聞き直す（運営者 2026-12-30。0.10.8〜0.10.12 は一度だけで、人が押し直していた）。止める電文の無いもの（一度だけ動く、
 数だけ進む）と手順は一度だけ送り、送り直さない。聞き直しても答えの無かった開始には、その停止を続けて送る。停止は目印を待たずに出し、前の答えが残りうるときは、目印の後にもう一度送った停止の答えを数える。
 実車では未確認（模擬の回線で確かめた）。
+
+**相手を替える時の休み（同じ `link/orderedLink.ts`）。** 一つの回線を全部のモジュールが聞いていて、別のモジュールの答えの直後に
+出した要求は聞き落とされる（運営者の車、2026-11-28〜12-30 の走行：DME の次に SMG II かメーターを読む PROBE で、周の 57〜73 % が
+2 秒の時間切れを待っていた。同じモジュールへ続けて聞く時は一度も落ちない）。そこで、前と違うモジュールへ送る時だけ、最後の交信が
+終わってから 50 ms（`REST_MS`）空くまで待つ。答えの計算や画面の時間はその中に入る。それでも聞き落としたモジュールは、次から
+100・200 ms と延ばす。BMW の SGBD が電文の間に置く時間は 25〜100 ms。50 ms で足りるかは実車で未確認で、PROBE のランの
+`timing.line`（聞き落としの数、休みの数、延ばした先）に出る。
+
+**ランの内訳（`probe/runTiming.ts`）。** PROBE は、周の間隔、読み取りごとの往復、値の計算（`decode`）、画面（`page`）の時間を測り、
+ランの `timing` に残す。`monitoring_run_overview` が返す。入るのは時間と回数だけ。車速（ブロック 19）は、停車中だけの段や読み取りが
+あるか計画が求めた周では毎周、そうでなければ 2 秒ごとに読む。DATALOG も同じ。
 
 ### 画面に残したもの（`src/`）
 

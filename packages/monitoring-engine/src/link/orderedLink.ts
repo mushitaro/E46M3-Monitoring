@@ -29,6 +29,18 @@ import {
  *
  * Which marker goes to which address is the session's to know (`markers`). An address with none is
  * asked as `Ds2Link` asks it.
+ *
+ * ## The rest between two modules
+ *
+ * Every module hears every answer on the one line, and takes the next request as a new telegram only
+ * after a quiet. A request to another module sent straight behind an answer was not heard: on the
+ * owner's car (2026-11-28 to 12-30, SMG II, KOMBI46R) a PROBE reading the DME and one more module lost
+ * 57 to 73 % of its cycles that way, 2.0 s of waiting and 0.3 s of retry each, while two requests to
+ * the same module in a row lost none. BMW's own SGBDs leave 25 to 100 ms between telegrams. So a
+ * request to another module than the last one waits until the line has been quiet for `REST_MS`,
+ * counted from the end of the last exchange: what the app does in between (decoding, the screen)
+ * is part of it. The same module is asked at once, as before. An address that still did not hear a
+ * request after its rest, and heard the same request sent again, gets twice the rest from then on.
  */
 
 /** A frame the app sends anyway, and how its answer is told from others. */
@@ -62,6 +74,22 @@ const QUIET_MS = 500;
 const UNHEARD_MS = 500;
 const POLL_MS = 5;
 
+/** The quiet a request to another module than the last one waits for. BMW's SGBDs: 25 ms (most), 100 ms (MSS54). */
+export const REST_MS = 50;
+/** The longest an address's rest grows to. */
+export const REST_MAX_MS = 200;
+
+/** What the line cost beyond the exchanges themselves, since `resetTally`. */
+export interface LineTally {
+    /** Rests waited between two modules, and their time. */
+    rests: number;
+    restMs: number;
+    /** Requests with no answer in time, by address: each cost its whole timeout. */
+    unheard: Record<number, number>;
+    /** The rest each address has now, where it is no longer `REST_MS`. */
+    grown: Record<number, number>;
+}
+
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 
 /** What may still come from one address. */
@@ -73,6 +101,12 @@ export class OrderedLink extends Ds2Link {
     private readonly bytes: Ds2ByteTransport;
     private readonly markers: (address: number) => readonly Marker[];
     private readonly owed = new Map<number, Owed>();
+    /** The module the last exchange was with (null: not known, a frame of the raw transport), and when it ended. */
+    private last: { address: number | null; at: number } | null = null;
+    private readonly restOf = new Map<number, number>();
+    /** Addresses whose last request came behind another module's answer and was not heard. */
+    private readonly missed = new Set<number>();
+    private counts = { rests: 0, restMs: 0, unheard: new Map<number, number>() };
     private urgent = 0;
     private guard: SendGuard | null = null;
 
@@ -121,7 +155,62 @@ export class OrderedLink extends Ds2Link {
 
     private async gated<T>(urgent: boolean, fn: () => Promise<T>): Promise<T> {
         if (this.urgent > 0 && !urgent) throw gateHeld();
-        return this.withGate(fn);
+        return super.withGate(fn);
+    }
+
+    /** The gate for frames put on the transport itself (KWP on DS2): whose they were is not known here. */
+    override withGate<T>(fn: () => Promise<T>): Promise<T> {
+        return super.withGate(async () => {
+            try {
+                return await fn();
+            } finally {
+                this.last = { address: null, at: performance.now() };
+            }
+        });
+    }
+
+    // ---- the rest between two modules -----------------------------------------
+
+    tally(): LineTally {
+        const { rests, restMs, unheard } = this.counts;
+        return { rests, restMs: Math.round(restMs), unheard: Object.fromEntries(unheard), grown: Object.fromEntries(this.restOf) };
+    }
+
+    resetTally(): void {
+        this.counts = { rests: 0, restMs: 0, unheard: new Map() };
+    }
+
+    /**
+     * One exchange with `address` (or a marker), behind the rest it needs. What `fn` says about being
+     * heard decides whether the rest was long enough.
+     */
+    private async rested<T>(address: number, fn: () => Promise<T>): Promise<T> {
+        const switched = this.last !== null && this.last.address !== address;
+        if (switched) {
+            const left = this.last!.at + (this.restOf.get(address) ?? REST_MS) - performance.now();
+            if (left > 0) {
+                await sleep(left);
+                this.counts.rests++;
+                this.counts.restMs += left;
+            }
+        }
+        let quiet = false;
+        try {
+            const out = await fn();
+            // Heard now, and not when it came behind another module's answer: that rest was too short.
+            if (this.missed.delete(address)) this.restOf.set(address, Math.min(REST_MAX_MS, (this.restOf.get(address) ?? REST_MS) * 2));
+            return out;
+        } catch (e) {
+            if (isDs2Error(e) && e.kind === 'timeout') {
+                quiet = true;
+                this.counts.unheard.set(address, (this.counts.unheard.get(address) ?? 0) + 1);
+                if (switched) this.missed.add(address);
+            }
+            throw e;
+        } finally {
+            // A request nobody answered left the line quiet for its whole timeout: that is a rest already.
+            this.last = { address, at: quiet ? -Infinity : performance.now() };
+        }
     }
 
     /** One exchange. A heartbeat (0x9E, or the IDENT of a module without one) goes as it is: nobody reads its answer. */
@@ -130,7 +219,7 @@ export class OrderedLink extends Ds2Link {
             const beat = control === Ds2Control.KEEP_ALIVE || control === Ds2Control.IDENT;
             if (!beat && this.owes(address)) await this.settle(address, timeoutMs, false);
             try {
-                const frame = await this.wire.to(address).exchange(control, payload, timeoutMs);
+                const frame = await this.rested(address, () => this.wire.to(address).exchange(control, payload, timeoutMs));
                 // It may have been a late answer to something else, and the heartbeat's own still to come.
                 if (beat && this.owed.has(address)) this.owe(address, control);
                 return frame;
@@ -146,7 +235,7 @@ export class OrderedLink extends Ds2Link {
         const attempts = retry.attempts ?? 3;
         const once = async () => {
             try {
-                return await this.wire.to(address).exchangeWithRetry(control, payload, { ...retry, attempts: 1 });
+                return await this.rested(address, () => this.wire.to(address).exchangeWithRetry(control, payload, { ...retry, attempts: 1 }));
             } catch (e) {
                 this.failed(address, control, e);
                 throw e;
@@ -220,7 +309,11 @@ export class OrderedLink extends Ds2Link {
      * nothing by its answer alone, so another is used where there is one; where there is not, the line
      * has to stay quiet for a while after it.
      */
-    private async settle(address: number, timeoutMs = this.timings.responseTimeoutMs, urgent: boolean): Promise<void> {
+    private settle(address: number, timeoutMs = this.timings.responseTimeoutMs, urgent: boolean): Promise<void> {
+        return this.rested(address, () => this.clear(address, timeoutMs, urgent));
+    }
+
+    private async clear(address: number, timeoutMs: number, urgent: boolean): Promise<void> {
         const owed = this.owed.get(address)!;
         const markers = this.usable(address);
         const marker = markers.find((m) => !owed.has(m.kind)) ?? markers[0];

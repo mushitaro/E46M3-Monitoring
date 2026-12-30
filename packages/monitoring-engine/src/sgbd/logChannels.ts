@@ -20,6 +20,7 @@ import type { Motion } from '../vehicleState.ts';
 import { canValuesOf, readCanValues } from './canMessage.ts';
 import { answerFrame, foldResults, telemetryValues, loadSgbdResults, type SgbdResultsTable } from './results.ts';
 import { readSequence, sequenceOf, sequenceUnits } from './sequenceRead.ts';
+import { jobCode } from './jobCode.ts';
 import { stepSgbdJob, traceSgbdJob, type SgbdRun, type SgbdTables, type SteppedSgbdJob } from './vm.ts';
 
 
@@ -128,7 +129,6 @@ function kwpAnswerOf(hex: string, fill: number): Uint8Array | null {
     return Uint8Array.from([...head, x]);
 }
 
-const fromB64 = (s: string) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
 const hexBytes = (h: string) => Uint8Array.from(h.trim().split(/\s+/), (x) => parseInt(x, 16));
 
 /**
@@ -152,7 +152,7 @@ export function heldRead(table: SgbdResultsTable, jobId: string, hex: string, an
     if (code) {
         const sent = hexBytes(hex);
         const frame = sent.subarray(0, sent.length - 1);
-        const { run, requests } = traceSgbdJob({ code: fromB64(code.code), base: code.base }, { tables: table.tables as SgbdTables, maxSends: HELD_MAX_SENDS, reply: () => answer });
+        const { run, requests } = traceSgbdJob({ code: jobCode(code), base: code.base }, { tables: table.tables as SgbdTables, maxSends: HELD_MAX_SENDS, reply: () => answer });
         const same = requests.length > 1 && requests.every((r) => r.length === frame.length && r.every((b, i) => b === frame[i]));
         const values = same && !run.stopped ? heldValuesOf(run) : null;
         out = values && Object.keys(values).length ? { values: Object.entries(values).map(([name, v]) => ({ name, unit: v.unit })) } : null;
@@ -288,7 +288,7 @@ export function moduleLogHeldWants(read: ModuleLogRead, frame: Uint8Array): bool
     if (!read.held.step) {
         const code = read.results.jobs[read.job.id];
         if (!code) return false;
-        const step = stepSgbdJob({ code: fromB64(code.code), base: code.base }, { tables: read.results.tables as SgbdTables });
+        const step = stepSgbdJob({ code: jobCode(code), base: code.base }, { tables: read.results.tables as SgbdTables });
         const first = step.start();
         if (!('request' in first)) return false;
         read.held = { step, next: first.request };

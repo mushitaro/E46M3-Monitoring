@@ -24,6 +24,7 @@
 import { readEcuData } from '../ecuData.ts';
 import { finishFrame, initialShm, jobFrameFrom } from './jobFrame.ts';
 import { loadSgbdResults, type SgbdResultsTable } from './results.ts';
+import { jobCode } from './jobCode.ts';
 import { drain, traceSgbdJobSteps, type SgbdTables } from './vm.ts';
 import type { CatalogJob } from '../ecuCatalog.ts';
 import { framesOfModule, learnReadControls, ownReadControls } from '../runGate.ts';
@@ -93,7 +94,6 @@ const key = (moduleId: string, jobId: string) => `${moduleId}:${jobId}`;
 export const IFH_CUT = 'EdiabasLib’s simulation gave no answer in time (EDIABAS_IFH_0009)';
 export const CLOCK = 'its frame carries the clock, so no run of it is the one compared: ';
 const same = (a: readonly string[], b: readonly string[]) => a.length === b.length && a.every((x, i) => x === b[i]);
-const fromBase64 = (s: string) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
 const bytesOf = (hex: string) => Uint8Array.from(hex.trim().split(/\s+/), (h) => parseInt(h, 16));
 const make = (f: Omit<AgreedFrame, typeof agreed>) => f as unknown as AgreedFrame;
 
@@ -158,7 +158,7 @@ function* exactAgreementSteps(
     let traced;
     try {
         traced = yield* traceSgbdJobSteps(
-            { code: fromBase64(code.code), base: code.base },
+            { code: jobCode(code), base: code.base },
             {
                 pauseEvery: PAUSE_EVERY,
                 args: c.args,
@@ -337,7 +337,7 @@ function* answersLocallySteps(
     if (!results || !code) return false;
     try {
         const traced = yield* traceSgbdJobSteps(
-            { code: fromBase64(code.code), base: code.base },
+            { code: jobCode(code), base: code.base },
             { pauseEvery: PAUSE_EVERY, args: [], tables: results.tables as SgbdTables, shm: initialShm(results), padAnswers: true, maxSends: 1, reply: () => null },
         );
         return traced.requests.length === 0 && !traced.run.stopped && !traced.run.usedClock;

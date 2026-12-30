@@ -68,7 +68,7 @@ function smg2Module(): ProbeModule {
         protocol: moduleProtocol('smg2', 0x32, table),
         job: (id) => {
             const job = jobs.get(id);
-            return job ? { job, telegram: bestTelegram(table, id) } : null;
+            return job ? { job, get telegram() { return bestTelegram(table, id); } } : null;
         },
         results: readShipped<SgbdResultsTable>('smg2.results.json'),
     };

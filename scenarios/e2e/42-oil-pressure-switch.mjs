@@ -12,6 +12,20 @@ const scenario = {
     steps: [
         ...connectPractice,
         {
+            check: {
+                desc: '手順書の言葉（STAT_OELDRUCK_EIN）で油圧スイッチが見つかり、値の向きを決めつけない注意が付く',
+                run: async (page) => {
+                    let r = null;
+                    for (let i = 0; i < 40; i++) {
+                        r = await tool(page, 'monitoring_log_channels', { query: 'STAT_OELDRUCK_EIN' });
+                        if ((r?.found ?? []).find((x) => x.channel === OIL)?.note?.includes('確かめていない')) return true;
+                        await page.waitForTimeout(500);
+                    }
+                    return JSON.stringify(r).slice(0, 400);
+                },
+            },
+        },
+        {
             ai: 'monitoring_log_channels',
             args: { channels: ['3:n', OIL, BRAKE] },
             means: '回転と、メーターの油圧スイッチと、最後のほうの答えにある値を並べて選ぶ',

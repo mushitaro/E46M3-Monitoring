@@ -126,7 +126,7 @@ export function datalogSummary(
         }
         const i = info(c) ?? other(c);
         const r = (v: number) => Math.round(v * 1000) / 1000;
-        return { channel: c, name: i?.name ?? null, ja: i?.ja ?? null, unit: i?.unit ?? null, n, mean: n ? r(sum / n) : null, min: n ? r(min) : null, max: n ? r(max) : null };
+        return { channel: c, name: i?.name ?? null, ja: i?.ja ?? null, unit: i?.unit ?? null, n, mean: n ? r(sum / n) : null, min: n ? r(min) : null, max: n ? r(max) : null, ...noteOf(c) };
     });
     const cap = Math.max(2, opts.max ?? 120);
     const at = window.length <= cap ? window.map((_, k) => k) : thinKeepingPeaks(window, wanted, cap);
@@ -154,6 +154,18 @@ export function datalogSummary(
     };
 }
 
+/**
+ * How to take a value whose name alone would mislead. It travels with the channel in the answer that
+ * finds, chooses or sums it up, so an assistant that is not reading these values has nothing to read about them.
+ */
+const CAN545 = 'CAN 0x545 の油温（CAN545_OIL_TEMPERATURE）が 3:toel と合うときだけ、表示値と灯の指示を根拠にする。表示値は単位の無い生の値で、mm ではない。';
+const NOTES: Record<string, string> = {
+    'kombi46r:STATUS_IO_LESEN:STAT_OELDRUCK_EIN': '0 と 1 のどちらが「油圧あり」かは、まだ確かめていない。エンジンを止めたときと、かけたあとで変わるかを見る。油圧の値（bar）ではない。1 回に 7 通送るので、一緒に取る値は少なめに。',
+    'kombi46r:STATUS_CAN_EINSPRITZMENGE_LESEN:CAN545_OIL_LEVEL_RAW': CAN545,
+    'kombi46r:STATUS_CAN_EINSPRITZMENGE_LESEN:CAN545_OIL_LEVEL_LAMP': CAN545,
+};
+export const noteOf = (channel: string): { note?: string } => (Object.hasOwn(NOTES, channel) ? { note: NOTES[channel] } : {});
+
 /** What each channel is, by name and unit: the DME's live channels, and another module's where DATALOG offers it. */
 export function describeChannels(
     ids: readonly string[],
@@ -163,7 +175,7 @@ export function describeChannels(
         const i = info(c as ChannelId);
         if (i) return { channel: c, name: i.name, ja: i.ja, unit: i.unit, block: i.block, standard: i.standard };
         const o = other(c);
-        return { channel: c, name: o?.name ?? null, ja: o?.ja ?? null, unit: o?.unit ?? null, ...(o?.module ? { module: o.module } : {}), standard: standardOf(c) };
+        return { channel: c, name: o?.name ?? null, ja: o?.ja ?? null, unit: o?.unit ?? null, ...(o?.module ? { module: o.module } : {}), standard: standardOf(c), ...noteOf(c) };
     });
 }
 

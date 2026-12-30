@@ -153,6 +153,8 @@ Next.js 16 / React 19 / Tailwind v4、`output: 'export'` の静的書き出し�
   の両方に出す。README・docs に、できること・できないことの一覧を手で書かない（そこを指す）。表・道具・門を変えたら
   生成し直す（`capabilities.test.ts` がずれと、廃止した決まりの言い回しが戻ることを止める）。新しい断りは `RUN_BLOCK_STOP`
   の S1〜S7 のどれかに当て、当たらないなら先に運営者が決める。
+- **AI が読む手順書（`public/guide`）は、足した分だけ減らす。** `main` に入っている量が上限で、CI が比べる（`node scripts/ai-text.mjs --base origin/main`、設定は隣の `ai-text.json`）。
+  増やす時は、運営者の言葉を `approved` に書く。日付と経緯は文に入れない。ある値だけの読み方は、手順書でなく、その値の答えに付ける（`src/lib/datalogQuery.ts` の `noteOf`）。
 - **予約スロット**。状態が変わっても再レイアウトが起きないよう、通知行・サブアクション行などは
   空でも高さを保つ。
 

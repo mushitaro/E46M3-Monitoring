@@ -1,0 +1,7 @@
+{
+  "about": "ai-text.mjs の設定。上限の数は書かない：main に入っている量が、次の PR の上限になる（減らせば下がる）。増やす時だけ、approved に {group, by, date, words} を足す。words は運営者の原文",
+  "groups": {
+    "手順書（public/guide）": ["public/guide/"]
+  },
+  "approved": []
+}

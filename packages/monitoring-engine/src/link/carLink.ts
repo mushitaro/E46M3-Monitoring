@@ -9,6 +9,7 @@
  */
 import {
     DS2_DEFAULT_TIMINGS,
+    Ds2Address,
     Ds2Control,
     Ds2Error,
     buildDs2Frame,
@@ -76,8 +77,8 @@ interface Waits extends Omit<Steps, 'source'> {
 
 /**
  * The waits of the link this one takes over from, measured on the car (`packages/ds2-core/src/link.ts`).
- * A rest between two telegrams to one module was tried there from 0 to 40 ms and changed nothing, so there
- * is none. Between two modules there is one: `REST_MS`.
+ * A rest between two telegrams to the DME was tried there from 0 to 40 ms and changed nothing, so there is
+ * none. Between two modules there is one, and behind the own answer of the others (`PROMPT`): `REST_MS`.
  */
 const T = DS2_DEFAULT_TIMINGS;
 const WAITS: Waits = {
@@ -93,10 +94,13 @@ const WAITS: Waits = {
 const SOURCE = 'packages/ds2-core/src/link.ts, DS2_DEFAULT_TIMINGS';
 const ATTEMPTS = 3;
 /**
- * The quiet a request to another module than the last one waits for. Every module hears every answer on the
+ * The quiet a request waits for behind an answer (`PROMPT`: behind another module's only). Every module hears every answer on the
  * one line, and takes the next request as a new telegram only after a quiet: on the owner's car (2026-11-28
  * to 12-30, SMG II, KOMBI46R) a PROBE reading the DME and one more module lost 57 to 73 % of its cycles to
- * requests nobody heard, while two requests to the same module in a row lost none. BMW's SGBDs leave 25 ms
+ * requests nobody heard, while two requests to the DME or SMG II in a row lost none.
+ * The others do not hear one behind their own answer either: a scan there (2026-12-30) asked the cluster, the
+ * body module, the airbag and the steering angle sensor for their faults straight behind their IDENT and got
+ * nothing, and the same frame was heard 0 times of 16 with no rest and 16 of 16 after 40 ms. BMW's SGBDs leave 25 ms
  * (most) to 100 ms (MSS54). What the app does in between (decoding, the screen) is part of it. Not confirmed
  * on the car that 50 ms is enough: an address that did not hear a request after its rest, and heard the same
  * one sent again, gets twice the rest from then on.
@@ -104,6 +108,11 @@ const ATTEMPTS = 3;
 export const REST_MS = 50;
 /** The longest an address's rest grows to. */
 export const REST_MAX_MS = 200;
+/**
+ * The modules that hear a request straight behind their own answer: the DME and SMG II, on every drive so far.
+ * They are what a recording reads over and over, so a rest here would cost its pace.
+ */
+export const PROMPT: ReadonlySet<number> = new Set([Ds2Address.DME, 0x32]);
 /** No byte for this long after an answer: nothing asked earlier is still being answered. */
 const QUIET_MS = 500;
 const POLL_MS = 5;
@@ -137,8 +146,8 @@ export class CarLink {
     private readonly restOf = new Map<number, number>();
     /** Addresses whose last request came behind another module's answer and was not heard. */
     private readonly missed = new Set<number>();
-    /** Who is asked now, whether another module was asked before it, and whether it was heard. */
-    private asked = { address: -1, behindAnother: false, heard: false };
+    /** Who is asked now, whether it came behind an answer that asks for a rest, and whether it was heard. */
+    private asked = { address: -1, behind: false, heard: false };
     private readonly unheard = new Map<number, number>();
     /** The link's own counts when the tally began. */
     private restsBefore = { rests: 0, restMs: 0 };
@@ -160,7 +169,7 @@ export class CarLink {
         this.peers.clear();
         this.restOf.clear();
         this.missed.clear();
-        this.asked = { address: -1, behindAnother: false, heard: false };
+        this.asked = { address: -1, behind: false, heard: false };
         this.restsBefore = { rests: 0, restMs: 0 };
         this.link = new Link({
             cable: this.cable,
@@ -238,7 +247,7 @@ export class CarLink {
         }
     }
 
-    // ---- the rest between two modules -----------------------------------------
+    // ---- the rest behind an answer -----------------------------------------
 
     tally(): LineTally {
         const { rests, restMs } = this.rested();
@@ -261,10 +270,10 @@ export class CarLink {
     }
 
     private asks(address: number): void {
-        this.asked = { address, behindAnother: this.asked.heard && this.asked.address !== address, heard: false };
+        this.asked = { address, behind: this.asked.heard && (this.asked.address !== address || !PROMPT.has(address)), heard: false };
     }
 
-    /** Heard now, and not when it came behind another module's answer: that rest was too short. */
+    /** Heard now, and not when it came behind an answer: that rest was too short. */
     private heard(address: number): void {
         this.asked.heard = true;
         if (this.missed.delete(address)) this.restOf.set(address, Math.min(REST_MAX_MS, (this.restOf.get(address) ?? REST_MS) * 2));
@@ -272,11 +281,11 @@ export class CarLink {
 
     /** No answer in time. */
     private notHeard(): void {
-        const { address, behindAnother } = this.asked;
+        const { address, behind } = this.asked;
         this.unheard.set(address, (this.unheard.get(address) ?? 0) + 1);
-        if (behindAnother) this.missed.add(address);
+        if (behind) this.missed.add(address);
         // It left the line quiet for that long: the next try does not come behind an answer.
-        this.asked.behindAnother = false;
+        this.asked.behind = false;
     }
 
     // ---- DS2 ----------------------------------------------------------------
@@ -485,7 +494,9 @@ export class CarLink {
                 framing: ds2Framing,
                 timing: {
                     answerMs: this.waits.answerMs,
-                    restMs: 0,
+                    get restMs() {
+                        return PROMPT.has(address) ? 0 : rest();
+                    },
                     get restBehindAnotherMs() {
                         return rest();
                     },

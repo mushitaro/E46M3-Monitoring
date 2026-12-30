@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Ds2Error, Ds2Link, buildDs2Frame, isDs2Error, parseDs2Frame, toHex, type Ds2ByteTransport } from '@tsunagi/ds2-core';
 import { CableError, type CablePort } from '../mate/index.ts';
-import { CarLink, REST_MS, type CarTarget } from './carLink.ts';
+import { CarLink, PROMPT, REST_MS, type CarTarget } from './carLink.ts';
 import { BARE_MARKER, IDENT_MARKER, type Marker } from './ds2Peer.ts';
 
 /**
@@ -368,7 +368,7 @@ describe('a start whose stop is in hand', () => {
     });
 });
 
-/** A line whose modules do not hear a request that comes sooner than `quietMs` behind another module's answer. */
+/** A line whose modules do not hear a request sooner than `quietMs` behind an answer, but for the DME and SMG II behind their own. */
 class SharedLine extends Line {
     private readonly quietMs: number;
     constructor(quietMs: number) {
@@ -377,7 +377,7 @@ class SharedLine extends Line {
     }
     override async write(frame: Uint8Array) {
         const before = this.answered.at(-1);
-        const heard = !before || Number.parseInt(before.hex.slice(0, 2), 16) === frame[0] || Date.now() - before.at >= this.quietMs;
+        const heard = !before || (PROMPT.has(frame[0]) && Number.parseInt(before.hex.slice(0, 2), 16) === frame[0]) || Date.now() - before.at >= this.quietMs;
         if (heard) return super.write(frame);
         this.sent.push({ at: Date.now(), hex: toHex(frame) });
         setTimeout(() => this.buffer.push(...frame), frame.length * BYTE_MS);
@@ -388,7 +388,7 @@ class SharedLine extends Line {
     }
 }
 
-describe('the rest between two modules', () => {
+describe('the rest behind an answer', () => {
     const SMG = 0x32;
     const open = async (quietMs: number) => {
         const line = new SharedLine(quietMs);
@@ -397,7 +397,7 @@ describe('the rest between two modules', () => {
         return { line, link, dme: link.to(DME), smg: link.to(SMG) };
     };
 
-    it('a request to another module waits until the line has been quiet, one to the same module goes at once', async () => {
+    it('a request to another module waits until the line has been quiet, one to the DME or SMG II behind its own answer goes at once', async () => {
         const { line, link, dme, smg } = await open(REST_MS - 10);
         await finish((async () => {
             await dme.exchangeWithRetry(0x0b, Uint8Array.of(3));
@@ -434,6 +434,27 @@ describe('the rest between two modules', () => {
         const at = Date.now();
         await finish(link.first(() => smg.exchangeWithRetry(0x0d, Uint8Array.of(0), { urgent: true })));
         expect(line.sent[1].at - at).toBeLessThan(5);
+    });
+
+    it('any other module is given it behind its own answer too, and hears every request, a stop among them', async () => {
+        for (const address of [0x80, 0x00, 0xa4, 0x57]) {
+            const { line, link } = await open(REST_MS - 10);
+            const other = link.to(address);
+            for (let i = 0; i < 3; i++) await finish(other.exchangeWithRetry(0x0b, Uint8Array.of(3), { attempts: 1 }));
+            await finish(link.first(() => other.exchangeWithRetry(0x0d, Uint8Array.of(0), { urgent: true })));
+            expect(line.sent, `0x${address.toString(16)}`).toHaveLength(4);
+            for (const n of [1, 2, 3]) {
+                expect(line.gapBefore(n)).toBeGreaterThanOrEqual(REST_MS - 1);
+                expect(line.gapBefore(n)).toBeLessThan(REST_MS + 5);
+            }
+            expect(link.tally()).toMatchObject({ unheard: {}, grown: {} });
+        }
+    });
+
+    it('a module that needs a longer quiet behind its own answer gets it', async () => {
+        const { link } = await open(90);
+        for (let i = 0; i < 4; i++) await finish(link.to(0x80).exchangeWithRetry(0x0b, Uint8Array.of(3)));
+        expect(link.tally()).toMatchObject({ unheard: { 0x80: 1 }, grown: { 0x80: 100 } });
     });
 
     it('an address that needs a longer quiet gets it, up to the longest', async () => {

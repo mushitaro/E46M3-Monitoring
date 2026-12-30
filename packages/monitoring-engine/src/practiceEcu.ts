@@ -619,6 +619,9 @@ export function practiceKwpAnswer(chunk: Uint8Array): Uint8Array[] | null {
  * PRACTICE's port: the simulated DS2 bus (practiceBus), with the DSC MK60's KWP-on-DS2 frames answered
  * in front of it — the DS2 simulator reads a frame's length from its second byte, so it cannot.
  */
+/** Modules that hear a request straight behind their own answer: seen on the owner's drives for these two only. */
+const PROMPT: ReadonlySet<number> = new Set([0x12, 0x32]);
+
 export class PracticePort implements SerialPortLike {
     private readonly inner: SimulatedSerialPort;
     private controller: ReadableStreamDefaultController<Uint8Array> | null = null;
@@ -689,10 +692,10 @@ export class PracticePort implements SerialPortLike {
             write: async (chunk) => {
                 const kwp = isKwp(chunk);
                 hear(chunk, kwp);
-                // As the owner's car does (link/carLink): a request to another module straight behind an
-                // answer is not heard. Only its echo comes back.
+                // As the owner's car does (link/carLink): a request straight behind an answer is not heard, but
+                // for one to the DME or SMG II behind its own. Only its echo comes back.
                 const to = chunk[0];
-                if (this.spoke && this.spoke.to !== to && performance.now() - this.spoke.at < practiceCar.quietBetweenMs) {
+                if (this.spoke && (this.spoke.to !== to || !PROMPT.has(to)) && performance.now() - this.spoke.at < practiceCar.quietBetweenMs) {
                     this.put(Uint8Array.from(chunk), to);
                     return;
                 }

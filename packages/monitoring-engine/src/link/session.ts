@@ -185,13 +185,14 @@ function isUserCancel(e: unknown): boolean {
 }
 
 /**
- * How a job's frame is asked. One that drives something goes once: with no answer nobody knows whether it
- * was heard, and sending it again could do it twice. A stop is sent until it is answered, ahead of
- * everything else. A read inside such a job is asked again as any read is.
+ * How a job's frame is asked. A start whose stop is in hand is asked again like a read: heard twice, the
+ * part is on, as it is heard once. One with no stop (a pulse, a counted step) goes once: with no answer
+ * nobody knows whether it was heard, and sending it again could do it twice. A stop is sent until it is
+ * answered, ahead of everything else. A read inside such a job is asked again as any read is.
  */
 function askingFor(permit: ActuationPermit | undefined, bytes: Uint8Array, moduleId: string): AskOptions | undefined {
     if (permit?.kind === 'stop') return { urgent: true };
-    return frameReadsInJob(bytes, readerOf(bytes, moduleId)) ? undefined : { attempts: 1 };
+    return permit?.held || frameReadsInJob(bytes, readerOf(bytes, moduleId)) ? undefined : { attempts: 1 };
 }
 
 /**
@@ -1974,8 +1975,9 @@ export class LinkSession {
             await this.preflight(link, 'Clear fault memory', 'parked');
             this.append('tx', `Clear fault memory ${target.clear.hex} (${target.clear.source})`);
             // Recorded like a read (operator, 2026-11-09): the frame sent and what came back, so
-            // the owner's record shows the clear and the read after it side by side.
-            const frame = await this.readFrame(to, target.moduleId, 'FS_LOESCHEN', control, payload, { attempts: 1 });
+            // the owner's record shows the clear and the read after it side by side. Asked again with no
+            // answer, as a read is: a memory cleared twice is a cleared memory.
+            const frame = await this.readFrame(to, target.moduleId, 'FS_LOESCHEN', control, payload);
             link.assertPositive(frame, 'Clear fault memory');
             this.append('info', 'fault memory cleared — freeze frames are gone with it');
             // The displayed faults are now a claim about a memory that no

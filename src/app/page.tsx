@@ -433,7 +433,7 @@ export default function Home() {
     // Which outputs are energised. Held here, not in the ACTUATOR view, because
     // the release has to survive that view unmounting — a tab change must not be
     // the thing that forgets a solenoid is on.
-    const arming = useActuatorArming({ send: link.runRead, lastGasp: link.lastGasp });
+    const arming = useActuatorArming({ send: link.runRead, identityNow: link.identityNow, stopAgain: link.stopAgain, lastGasp: link.lastGasp });
     const armingRef = useRef(arming);
     useEffect(() => {
         armingRef.current = arming;
@@ -441,8 +441,11 @@ export default function Home() {
 
     // Something on at the module in session is watched over the line: a module without a keep-alive of
     // its own is beaten with its IDENT while it is, so a pulled cable is noticed (IJ04).
+    // A stop there that nobody answered is watched on too: the line's return is what sends it again, and a
+    // line nobody asks is never heard to be lost or back (S47).
     const setWatch = link.setWatch;
-    useEffect(() => setWatch(arming.anyArmed), [setWatch, arming.anyArmed]);
+    const watched = arming.anyArmed || (arming.last !== null && !arming.last.confirmed && arming.last.entry.moduleId === ecuId);
+    useEffect(() => setWatch(watched), [setWatch, watched]);
 
     // ADAPTATION, SERVICE and ACTUATOR send only on a standing car: while one is open the DME's speed is
     // read every few seconds on a quiet line, so the HUB says the car moves before anything is pressed.
@@ -482,6 +485,12 @@ export default function Home() {
             await armingRef.current.resendUnconfirmed();
         })();
     }, [lineReturns]);
+    // The link opened again (the cable put back, then CONNECT): a stop nobody answered goes once more, to the
+    // same module only (owner, 2026-12-29).
+    const linkOpen = link.state === 'connected' || link.state === 'busy';
+    useEffect(() => {
+        if (linkOpen) void armingRef.current.resendAfterConnect();
+    }, [linkOpen]);
 
     // The last thing said about what was driven: a stop, a time-out, a switch, the line back. It stays in
     // the reserved notice line until the next start (U4: 「止まった」 is left behind).

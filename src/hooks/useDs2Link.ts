@@ -184,6 +184,8 @@ export function useDs2Link(
         readFaults: session.readFaults,
         readAdaptations: session.readAdaptations,
         runRead: session.runRead,
+        identityNow: session.identityNow,
+        stopAgain: session.stopAgain,
         readFittedJob: session.readFittedJob,
         clearFaults: session.clearFaults,
         lastRun: snapshot.lastRun,

@@ -1,9 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { Ds2Error, buildDs2Frame, minPayloadLength, type Ds2ByteTransport } from '@tsunagi/ds2-core';
+import { buildDs2Frame, minPayloadLength } from '@tsunagi/ds2-core';
 import { blockBySelection } from '@tsunagi/ds2-mss54';
 import { jobIndex, type EcuIndex, type EcuProfile } from '../ecuCatalog.ts';
 import { EMPTY_LEDGER } from '../ledger.ts';
-import { BARE_MARKER, OrderedLink, REST_MS } from '../link/orderedLink.ts';
+import { CarLink, REST_MS } from '../link/carLink.ts';
+import { BARE_MARKER } from '../link/ds2Peer.ts';
+import { CableError, type CablePort } from '../mate/index.ts';
 import { moduleProtocol } from '../moduleProtocol.ts';
 import type { SgbdResultsTable } from '../sgbd/results.ts';
 import { bestTelegram } from '../telegrams.ts';
@@ -25,16 +27,22 @@ const THINKING: Record<number, number> = { [DME]: 53, [SMG]: 85 };
 /** What a head unit spends on SMG II's answer (its values, the screen) before the next request: why the DME, asked next, was always heard. */
 const AFTER_SMG_MS = 100;
 
-class TwoModules implements Ds2ByteTransport {
+class TwoModules implements CablePort {
+    readonly kind = 'test';
+    readonly keepsLineOnBaudChange = true;
+    readonly fault = null;
     buffer: number[] = [];
     readonly sent: number[] = [];
     unheard = 0;
     private spoke = 0;
     private quietFrom = -Infinity;
     constructor(private readonly quietMs: number, /** The page is busy this long before it takes the bytes of the n-th read. */ private readonly busy: (n: number) => number) {}
-    async open() {}
-    async close() {}
-    async write(f: Uint8Array) {
+    async connect() {}
+    async disconnect() {}
+    async resume() {}
+    async changeBaudRate() {}
+    observe() {}
+    async send(f: Uint8Array) {
         const heard = this.spoke === 0 || this.spoke === f[0] || Date.now() - this.quietFrom >= this.quietMs;
         this.sent.push(f[0]);
         const ms = f.length * BYTE_MS;
@@ -54,10 +62,10 @@ class TwoModules implements Ds2ByteTransport {
         }, ms);
     }
     private reads = 0;
-    async readExact(count: number, timeoutMs: number) {
+    async take(count: number, timeoutMs: number) {
         const end = Date.now() + timeoutMs;
         while (this.buffer.length < count) {
-            if (Date.now() >= end) throw new Ds2Error('READ_TIMEOUT', 'no answer', { kind: 'timeout' });
+            if (Date.now() >= end) throw new CableError('timeout', 'no answer');
             await new Promise((r) => setTimeout(r, 1));
         }
         const out = Uint8Array.from(this.buffer.splice(0, count));
@@ -65,19 +73,12 @@ class TwoModules implements Ds2ByteTransport {
         if (busy) await new Promise((r) => setTimeout(r, busy));
         return out;
     }
-    purge() {
+    discard() {
         this.buffer = [];
     }
-    bufferedLength() {
+    get queued() {
         return this.buffer.length;
     }
-    hasReadError() {
-        return false;
-    }
-    peekReadError() {
-        return null;
-    }
-    async recoverRead() {}
 }
 
 const speedBlock = blockBySelection(19)!;
@@ -105,7 +106,8 @@ const RPM = 'smg2:STATUS_IO_LESEN:STAT_MOTORDREHZAHL_WERT';
 
 /** A run of `seconds` on that line, `also` read beside SMG II's values. */
 async function drive(line: TwoModules, seconds: number, also: string[] = [], asked: string[] = [], before: ProbeStep[] = []): Promise<ProbeRun> {
-    const link = new OrderedLink(line, { address: DME }, () => [BARE_MARKER]);
+    const link = new CarLink(line, { markers: () => [BARE_MARKER] });
+    await link.connect();
     const smg = smg2(asked);
     const deps: ProbeDeps = {
         link,

@@ -6,7 +6,7 @@
  *
  * Times and counts only: no value the car gave, no frame.
  */
-import type { LineTally } from '../link/orderedLink.ts';
+import type { LineTally } from '../link/carLink.ts';
 
 export interface TimeSpread {
     n: number;

@@ -261,6 +261,11 @@ concern code this deployment still does not run.
 
 ## 5. Shared code
 
+`packages/monitoring-engine/src/mate` is a copy of the sources of TSUNAGI///Mate (`mushitaro/mate-tsunagi`, MIT, same
+author): the USB cable reached from a browser, and the exchange of one question and its answer. Where each of its
+files comes from is in its own `PROVENANCE.md`. Nothing of the MSS54 DS2 Tool (§3.2) is in it: the engine joins the
+two in `src/link/ds2Peer.ts`.
+
 `packages/ds2-core` is extracted from the MSS54HP CSL Convert Tuner
 (`E46M3CSL_TuningTool`, MIT, same author), except `src/ported/ds2-tool/`, which is karter16's work on its own
 terms (§3.2). The DS2 conventions it encodes —

@@ -1,5 +1,7 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import { Ds2Link, Ds2Status, WebSerialTransport, simulatedPort, type Ds2Frame, type SimulatedEcuOptions } from '@tsunagi/ds2-core';
+import { Ds2Status, simulatedPort, type Ds2Frame, type SimulatedEcuOptions } from '@tsunagi/ds2-core';
+import { serialCable } from '../link/cable.ts';
+import { CarLink } from '../link/carLink.ts';
 import { jobIndex, type EcuProfile } from '../ecuCatalog.ts';
 import { EMPTY_LEDGER } from '../ledger.ts';
 import { moduleProtocol } from '../moduleProtocol.ts';
@@ -20,9 +22,9 @@ import { readSequence, sequenceOf } from './sequenceRead.ts';
 const IO_FRAMES = ['80 07 0b 14 00 00 98', '80 07 0b 14 03 00 9b', '80 07 0b 14 05 00 9d', '80 07 0b 14 06 00 9e', '80 07 0b 14 09 00 91', '80 07 0b 14 0d 00 95', '80 07 0b 14 0e 00 96'];
 const OIL = 'kombi46r:STATUS_IO_LESEN:STAT_OELDRUCK_EIN';
 
-const opened: WebSerialTransport[] = [];
+const opened: CarLink[] = [];
 afterEach(async () => {
-    for (const t of opened) await t.close().catch(() => {});
+    for (const t of opened) await t.disconnect().catch(() => {});
     opened.length = 0;
 });
 
@@ -48,9 +50,8 @@ const cluster = (oil: () => number, refuse?: number): SimulatedEcuOptions => ({
 
 async function harness(id: string, d: ReturnType<typeof shipped>, ecu: SimulatedEcuOptions, cyclesToRun = 3) {
     const { port, requestPort } = simulatedPort([{ address: 0x12, respond: () => ({ status: Ds2Status.REJECTED }) }, ecu]);
-    const transport = new WebSerialTransport({ requestPort });
-    opened.push(transport);
-    const link = new Ds2Link(transport, { address: 0x12, timings: { responseTimeoutMs: 40, retryDelayMs: 1, resyncSettleMs: 0, breakSettleMs: 1 } });
+    const link = new CarLink(serialCable(requestPort).cable, { waits: { answerMs: 40, againAfterMs: 1, settleMs: 0, faultRestMs: 1 } });
+    opened.push(link);
     await link.connect();
     let cycles = 0;
     let clock = 1_000_000;

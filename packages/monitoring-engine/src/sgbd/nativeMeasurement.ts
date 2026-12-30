@@ -1,5 +1,6 @@
-import { toHex, type Ds2ByteTransport } from '@tsunagi/ds2-core';
-import { kwpExchange, kwpRequest } from '../kwpOnDs2.ts';
+import { toHex } from '@tsunagi/ds2-core';
+import { kwpRequest, type KwpAnswer, type KwpFrame } from '../kwpOnDs2.ts';
+import type { Framing } from '../mate/index.ts';
 import type { SgbdResultsTable } from './results.ts';
 
 const RPM_JOB = 'STATUS_MOTORDREHZAHL';
@@ -105,25 +106,38 @@ export function fastFrame(target: number, from: number, data: number[]): Uint8Ar
     return Uint8Array.from([...head, head.reduce((sum,b) => sum+b,0) & 255]);
 }
 
+/** BMW-FAST: the length in the first byte, and a sum instead of an XOR at the end. */
+export const fastFraming: Framing = {
+    encode: (address, body) => fastFrame(address, 0xf1, [...body]),
+    examine(bytes, from) {
+        if (bytes.length < 3) return { kind: 'more', total: 3 };
+        const length = bytes[0] & 0x3f;
+        if ((bytes[0] & 0xc0) !== 0x80 || length === 0 || bytes[1] !== 0xf1 || (from !== undefined && bytes[2] !== from)) {
+            return { kind: 'broken', reason: 'unexpected BMW-FAST header' };
+        }
+        const total = 3 + length + 1;
+        if (bytes.length < total) return { kind: 'more', total };
+        const body = bytes.slice(3, total - 1);
+        if (fastFrame(0xf1, bytes[2], [...body]).at(-1) !== bytes[total - 1]) return { kind: 'broken', reason: 'the BMW-FAST checksum does not add up' };
+        return { kind: 'frame', total, frame: { address: bytes[2], body } };
+    },
+};
+
+/** What a measurement asks of the link while it holds the gate (link/carLink `HeldLine`). */
+export interface MeasurementLine {
+    kwp(frame: KwpFrame, timeoutMs?: number): Promise<KwpAnswer>;
+    fast(target: number, service: Uint8Array, timeoutMs: number): Promise<Uint8Array>;
+}
+
 /** Caller owns the connection gate and has identified the exact module before every read. */
-export async function exchangeMeasurement(transport: Ds2ByteTransport, address: number, spec: NativeMeasurement, practice: boolean) {
+export async function exchangeMeasurement(line: MeasurementLine, address: number, spec: NativeMeasurement, practice: boolean) {
     const data = Uint8Array.from(spec.service);
     if (spec.format === 'kwp-star') {
-        const request = kwpRequest(address, data);
-        const reply = await kwpExchange(transport, {target: address, data, hex: toHex(request), source: spec.job}, spec.timeout);
-        return { request: toHex(request), response: toHex(reply.bytes), value: measurementValue(spec, reply.data) };
+        const request = toHex(kwpRequest(address, data));
+        const reply = await line.kwp({ target: address, data, hex: request, source: spec.job }, spec.timeout);
+        return { request, response: toHex(reply.bytes), value: measurementValue(spec, reply.data) };
     }
     if (!practice) throw new Error('このECUにはBMW-FAST対応の接続が必要です。');
-    const request = fastFrame(address,0xf1,spec.service);
-    transport.purge();
-    await transport.write(request);
-    const echo = await transport.readExact(request.length,spec.timeout);
-    if (toHex(echo) !== toHex(request)) throw new Error('BMW-FAST echo mismatch');
-    const head = await transport.readExact(3,spec.timeout);
-    if ((head[0]&0xc0)!==0x80 || head[1]!==0xf1 || head[2]!==address || !(head[0]&63)) throw new Error('Unexpected BMW-FAST response header');
-    const tail = await transport.readExact((head[0]&63)+1,spec.timeout);
-    const payload = tail.subarray(0,-1);
-    const expected = fastFrame(0xf1,address,[...payload]);
-    if (expected.at(-1)!==tail.at(-1)) throw new Error('BMW-FAST checksum mismatch');
-    return {request: toHex(request), response: toHex(expected), value: measurementValue(spec,payload)};
+    const payload = await line.fast(address, data, spec.timeout);
+    return { request: toHex(fastFrame(address, 0xf1, spec.service)), response: toHex(fastFrame(0xf1, address, [...payload])), value: measurementValue(spec, payload) };
 }

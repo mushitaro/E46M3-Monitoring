@@ -52,6 +52,10 @@ Next.js 16 / React 19 / Tailwind v4、`output: 'export'` の静的書き出し�
 - **karter16 の MSS54 DS2 Tool から移した DS2 の電文の部品は `packages/ds2-core/src/ported/ds2-tool` に置く。** MIT の外で、扱いは
   そこの README。待ち方・聞き直し・立て直し・門は独自で、その外。電文の動きを変えないつもりの変更は
   `node scripts/compare-ds2-core.mjs <前のコミット>` で、送るバイト・時刻・結果が同じことを確かめる。
+- **ケーブルと一往復は Mate の写し（`packages/monitoring-engine/src/mate`、`mushitaro/mate-tsunagi`）。** ここで編集しない。
+  元を直して `node scripts/verify-mate-sync.mjs --update <clone>`（版は `mate.vendor.json`、照合は `npm run mate:verify`）。
+  DS2 の電文の部品は Mate に入れず、`src/link/ds2Peer.ts` が外からつなぐ。待ち時間・送る門・目印は `src/link/carLink.ts`、
+  回線の設定は `src/link/cable.ts`。
 - **UI は `src/components/ui.tsx` のプリミティブから組む。** 生の Tailwind で行を書き起こさない。
   `DataRow` の主スロットは `HumanName` しか受け取らないので、SGBD 識別子を人間向けの位置に
   入れるとコンパイルエラーになる。これは規約ではなく機構。
@@ -101,7 +105,7 @@ Next.js 16 / React 19 / Tailwind v4、`output: 'export'` の静的書き出し�
   `tools/sgbd/gen_variants.py` が作り EDIABAS 自身の選び方と突き合わせる）、このアプリが載せている
   SGBD に当たったときだけ、そのモジュールの電文を送る。0x12 が MSS54 と答えた車（M3）では、規則の無い
   アドレスは M3 の装備として扱う（DSC MK60 もこのときだけ読む）。それ以外の車では、変種の分からないアドレスは「?」で、IDENT のほかは
-  送らない。`Ds2Link.setSendGuard` が全経路の最後の砦。推測で変種を決めない。規則は 0x12（D_0012）・
+  送らない。`CarLink.setSendGuard` が全経路の最後の砦。推測で変種を決めない。規則は 0x12（D_0012）・
   0x32（D_0032）・0x80（D_0080。診断インデックスを BCD の数として範囲で選ぶ）。
 - **VIN はメーターから一度だけ読む。** 全モジュールの読取で、0x80 の IDENT が KOMBI46・46R を選んだときだけ、
   そのメーター自身の `80 05 02 02`（AIF ブロック 2）を送り、VIN の下 7 桁の文字だけを走査の `vin` に置く
@@ -164,6 +168,7 @@ Next.js 16 / React 19 / Tailwind v4、`output: 'export'` の静的書き出し�
 npm run lint && npm run typecheck && npm test
 node tools/check_ui_tokens.mjs
 npm run verify:ported
+npm run mate:verify
 python tools/check_references.py
 python tools/check_term_scope.py
 python tools/jobtext/gen_jobtext.py --check
@@ -175,7 +180,9 @@ npm run build:e2e && npm run e2e          # デモテスト（下）
 **デモテスト**（`tools/e2e/run.mjs`、`scenarios/e2e/*.mjs`）は、本物のアプリを PRACTICE の模擬実車
 （`packages/monitoring-engine/src/practiceCar.ts`：後期 E46 M3 SMG II、DSC、ナビ。故障と車速をシナリオが変える）で動かし、
 アシスタントの道具（`src/lib/e2e.ts` の口、テスト用のビルドだけが持つ）で操作して、各段階の想定する反応を
-確かめる。報告は `e2e-report/`。ACW 版への配信の前に毎回回り、一つでも落ちたら配信しない。
+確かめる。PRACTICE を入れずに CONNECT から通すのは S43〜S46（`_cable.mjs` がブラウザの Web Serial と
+WebUSB の代わりをし、車の側は模擬の車。画面の操作だけで、値が画面に戻るまでと、失敗が画面の言葉になるまでを見る）。
+報告は `e2e-report/`。ACW 版への配信の前に毎回回り、一つでも落ちたら配信しない。
 画面や道具を変えたら、シナリオを足すか直す。
 
 **設計と比べる検査**（`npm run e2e:design`、`scenarios/design/d*.mjs`、運営者 2026-11-30）は、運営者が OK した画面の

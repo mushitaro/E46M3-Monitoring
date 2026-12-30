@@ -181,8 +181,9 @@ export interface PracticeCar {
     /** Answers to give instead of the car's own, frame by frame: a refusal, silence, a short or late answer. */
     inject: PracticeInjection[];
     /**
-     * A request to another module than the last that comes sooner than this behind the line's last byte is
-     * not heard (ms). The owner's drives show the rule, not the number (link/orderedLink `REST_MS`).
+     * A request that comes sooner than this behind the line's last byte is not heard (ms), but for one to the
+     * DME or SMG II behind its own answer. On the owner's car 0 ms was never enough and 40 ms always was
+     * (link/carLink `REST_MS`, `PROMPT`).
      */
     quietBetweenMs: number;
     /** A drive the car follows: speed, rpm, pedal, gear and the cams over time. Null: parked or `speedKmh`. */

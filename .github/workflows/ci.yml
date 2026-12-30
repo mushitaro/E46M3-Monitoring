@@ -48,6 +48,7 @@ jobs:
       # for a commit made without the hook installed.
       - run: node scripts/check-public-tree.mjs
       - run: npm run verify:ported
+      - run: npm run mate:verify
 
       # The procedure the assistant reads (public/guide) only ever grew. What main has is its ceiling:
       # a pull request that adds a passage cuts as much elsewhere. The check and its settings are held

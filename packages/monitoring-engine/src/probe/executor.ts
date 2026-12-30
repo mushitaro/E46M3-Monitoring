@@ -26,7 +26,8 @@
  *     same cycle, and waits otherwise. Nothing here tells anyone to drive.
  */
 
-import { Ds2Address, buildDs2Frame, buildReadMemoryPayload, isDs2Error, toHex, type Ds2Frame, type Ds2Link } from '@tsunagi/ds2-core';
+import { Ds2Address, buildDs2Frame, buildReadMemoryPayload, isDs2Error, toHex, type Ds2Frame } from '@tsunagi/ds2-core';
+import type { CarLink, LineTally } from '../link/carLink.ts';
 import {
     MSS54_ADAPTATION_BLOCKS,
     adaptationBlockMinLength,
@@ -59,7 +60,6 @@ import { isCommonIdent } from '../variants.ts';
 import { motionOf, vehicleStateFrom, type Motion } from '../vehicleState.ts';
 import { holds, judge, type JudgeResult, type ProbeSample } from './criteria.ts';
 import { RunClock, type RunTiming } from './runTiming.ts';
-import type { LineTally } from '../link/orderedLink.ts';
 import { moduleChannel, ramSegment, type Judge, type ProbeStep } from './plan.ts';
 
 const SPEED_CHANNELS: ChannelId[] = ['19:v' as ChannelId, '19:v_asc' as ChannelId];
@@ -75,7 +75,7 @@ const LINK_LOST_AFTER = 3;
  * How long a sampled read of a module other than the DME waits for its answer before it is asked again:
  * twice what BMW's own SGBDs wait for these modules (500 ms; SMG II answers within 0.1 s of its request).
  * The link's 2000 ms cost a recording two seconds each time a request was not heard. An answer that comes
- * later than this is dropped by the link before it asks again (orderedLink).
+ * later than this is dropped by the link before it asks again (carLink).
  */
 export const SAMPLE_TIMEOUT_MS = 1000;
 /** Cycles a one-shot step may fail on transport before it is given up as `failed`. */
@@ -118,8 +118,8 @@ export interface ProbeDeps {
     measurementExchange?(module: string, spec: NativeMeasurement, job: CatalogJob): Promise<{ value: number | null; request: string; response: string }>;
     /** Whether the connected engine supports MSS54 blocks. LinkSession supplies the identified fitment. */
     mss54?: boolean;
-    link: Ds2Link;
-    /** What the line cost beyond the exchanges, since the run began (orderedLink); absent where the link does not count it. */
+    link: Pick<CarLink, 'to' | 'assertPositive'>;
+    /** What the line cost beyond the exchanges, since the run began (carLink); absent where the link does not count it. */
     lineTally?(): LineTally;
     module(moduleId: string): ProbeModule | null;
     /** Read each time: a kill list that arrives mid-run applies to the next frame. */

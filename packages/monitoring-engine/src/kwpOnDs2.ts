@@ -10,15 +10,15 @@
  *
  * Only the framing differs from DS2's: the length is in the fourth byte and counts the data alone, so
  * an answer is `byte[3] + 5` bytes long; the first answer byte may take 1000 ms; the next request
- * waits 25 ms after an answer (the SGBD's own timings). The link's DS2 exchange reads the length from
- * the second byte, so this one is its own, run under the link's gate so one frame is in flight at a time.
+ * waits 25 ms after an answer (the SGBD's own timings). So it has a framing of its own (`kwpFraming`),
+ * and the same link carries it (link/carLink `kwp`).
  *
  * Nothing here is observed yet: no answer from a MK60 has been read. What an answer must look like
  * is ISO 14230's convention (format B8, target the tester F1, source the module, positive SID + 0x40,
  * negative 7F <SID> <code>) and is checked only as far as it decides where a frame ends. An answer
  * that does not fit is kept with its bytes in the error, because those bytes are the finding.
  */
-import { Ds2Error, toHex, type Ds2ByteTransport } from '@tsunagi/ds2-core';
+import type { Framing, Judgement } from './mate/index.ts';
 
 /** The first byte of every frame: on the K-line it is where DS2 keeps its address, so 0xB8 is the module's wire address. */
 export const KWP_FORMAT = 0xb8;
@@ -73,50 +73,42 @@ export interface KwpAnswer {
     bytes: Uint8Array;
 }
 
-const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+/** The answer frame that carried `data`. */
+export function kwpAnswerFrame(target: number, data: Uint8Array): Uint8Array {
+    const body = [KWP_FORMAT, KWP_TESTER, target, data.length, ...data];
+    return Uint8Array.from([...body, xorOf(body)]);
+}
 
 /**
- * Send one frame and read its answer. Throws a Ds2Error — the link's own vocabulary, so the screen and
- * the read records classify it as they classify a DS2 failure — with the bytes read in its message.
+ * The same shape, as Mate's link takes it. The first byte of a frame is KWP's format, not an address, so
+ * the module is named by `kwpAddress`: a DS2 module with the same number is another one.
  */
-export async function kwpExchange(transport: Ds2ByteTransport, frame: KwpFrame, timeoutMs = KWP_TIMEOUT_MS): Promise<KwpAnswer> {
-    const request = kwpRequest(frame.target, frame.data);
-    await sleep(KWP_IDLE_MS);
-    // Whatever the line carried in the quiet (a module talking to itself) is not this answer.
-    transport.purge();
-    await transport.write(request);
-    // The K-line is half-duplex: the request comes back first.
-    const echo = await transport.readExact(request.length, timeoutMs);
-    if (toHex(echo) !== toHex(request)) {
-        throw new Ds2Error('ECHO_MISMATCH', `Unexpected K-line echo (sent ${toHex(request)}, got ${toHex(echo)})`, {
-            kind: 'desync',
-            detail: { sent: toHex(request), got: toHex(echo) },
-        });
-    }
-    const head = await transport.readExact(4, timeoutMs);
-    if (head[0] !== KWP_FORMAT || head[1] !== KWP_TESTER || head[2] !== frame.target) {
-        throw new Ds2Error('ADDRESS_MISMATCH', `KWP answer out of frame: expected b8 f1 ${frame.target.toString(16)}, got ${toHex(head)}`, {
-            kind: 'desync',
-            detail: { got: toHex(head) },
-        });
-    }
-    const rest = await transport.readExact(head[3] + 1, timeoutMs);
-    const bytes = new Uint8Array(4 + rest.length);
-    bytes.set(head, 0);
-    bytes.set(rest, 4);
-    if (xorOf(bytes.subarray(0, bytes.length - 1)) !== bytes[bytes.length - 1]) {
-        throw new Ds2Error('CHECKSUM_MISMATCH', `KWP answer checksum does not add up: ${toHex(bytes)}`, { kind: 'desync', detail: { got: toHex(bytes) } });
-    }
-    const data = bytes.slice(4, 4 + head[3]);
-    // The SGBD's next request waits this long after an answer.
-    await sleep(KWP_REGEN_MS);
-    if (data[0] === 0x7f) {
-        throw new Ds2Error('NEGATIVE_RESPONSE', `The module refused service 0x${(data[1] ?? 0).toString(16)} (code 0x${(data[2] ?? 0).toString(16)}): ${toHex(bytes)}`, {
-            kind: 'refused',
-            detail: { got: toHex(bytes), service: data[1] ?? null, code: data[2] ?? null },
-        });
-    }
-    return { data, bytes };
+export const kwpAddress = (target: number): number => (KWP_FORMAT << 8) | target;
+
+export const kwpFraming: Framing = {
+    encode: (address, body) => kwpRequest(address & 0xff, body),
+    examine(bytes, from) {
+        if (bytes.length < 4) return { kind: 'more', total: 4 };
+        if (bytes[0] !== KWP_FORMAT || bytes[1] !== KWP_TESTER || (from !== undefined && bytes[2] !== (from & 0xff))) {
+            return { kind: 'broken', reason: KWP_OUT_OF_FRAME };
+        }
+        const total = bytes[3] + 5;
+        if (bytes.length < total) return { kind: 'more', total };
+        const whole = bytes.slice(0, total);
+        if (xorOf(whole.subarray(0, -1)) !== whole[total - 1]) return { kind: 'broken', reason: 'the checksum does not add up' };
+        return { kind: 'frame', total, frame: { address: kwpAddress(bytes[2]), body: whole.slice(4, -1) } };
+    },
+};
+export const KWP_OUT_OF_FRAME = 'the answer is out of frame';
+
+/**
+ * A KWP answer names its service, so a late one is told from the right one. That is asked only while
+ * another request is open: no answer of a MK60 has been seen, and one that does not fit is a finding.
+ */
+export function judgeKwp(request: Uint8Array, reply: Uint8Array, others: boolean): Judgement {
+    const refused = reply[0] === 0x7f;
+    if (others && (refused ? reply[1] !== request[0] : reply[0] !== request[0] + 0x40)) return 'unrelated';
+    return refused ? 'declined' : 'answer';
 }
 
 export interface KwpDtc {

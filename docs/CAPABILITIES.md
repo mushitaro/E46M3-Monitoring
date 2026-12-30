@@ -52,7 +52,7 @@
 | S2 | 電圧が 12 V 未満、または SGBD が言うエンジンの状態と違うとき | エンジンを掛ける・充電器をつなぐ、またはエンジンを SGBD の言う状態にしてから、もう一度頼む。 | link/session.ts preflightRun |
 | S3 | 部品を動かす・消すものを、読み返して「いいよ」を聞く前 | 何が動く（消える）か・条件を読み返し、オーナーの言葉を owner_said に添えて呼ぶ。 | src/lib/actuation.ts assistantMayStart, the screen’s confirmation |
 | S4 | 電文を、そのモジュール自身の SGBD のコードが組めず、EdiabasLib とも一致しないとき | 値を取るジョブなら、答えに並ぶ値の組から一つ選んで渡す。組が無ければ道具の穴なので、開発に頼む（monitoring_finding の ask、to: desk）。 | sgbd/agreedFrame.ts, runGate.ts telegramIsCertain |
-| S5 | そのアドレスにいるのが別のモジュールだと IDENT（またはオーナーの言葉）が言ったとき | 付いている方のモジュールを画面に出す（monitoring_module）。IDENT で分からないアドレスは、オーナーに訊いて monitoring_variant で残す。 | variants.ts, Ds2Link.setSendGuard, src/lib/variantChoice.ts |
+| S5 | そのアドレスにいるのが別のモジュールだと IDENT（またはオーナーの言葉）が言ったとき | 付いている方のモジュールを画面に出す（monitoring_module）。IDENT で分からないアドレスは、オーナーに訊いて monitoring_variant で残す。 | variants.ts, CarLink.setSendGuard, src/lib/variantChoice.ts |
 | S6 | 運営者の表で「出さない」「表示だけ」（安全装置の展開・書き込みほか）、またはキルリストで取り下げたとき | 変えられるのは運営者だけ。開けたいなら、オーナーの言葉のまま開発に頼む。 | policy.ts OWNER_DECISION, ledger.ts withdrawn |
 | S7 | 一つ動いている間の二つ目 | 今動いているものを止めてから（monitoring_stop_outputs）、次を頼む。 | src/hooks/useActuatorArming.ts |
 

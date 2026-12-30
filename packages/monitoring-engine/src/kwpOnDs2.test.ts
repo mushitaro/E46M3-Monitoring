@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { Ds2Error, toHex, type Ds2ByteTransport } from '@tsunagi/ds2-core';
-import { kwpExchange, kwpFrameOf, kwpRequest, parseDtcsByStatus, xorOf } from './kwpOnDs2.ts';
+import { Ds2Error, toHex } from '@tsunagi/ds2-core';
+import { CarLink } from './link/carLink.ts';
+import { CableError, type CablePort } from './mate/index.ts';
+import { kwpFrameOf, kwpRequest, parseDtcsByStatus, xorOf, type KwpFrame } from './kwpOnDs2.ts';
 import { moduleProtocol } from './moduleProtocol.ts';
 import { practiceKwpAnswer } from './practiceEcu.ts';
 import { practiceCar, resetPracticeCar } from './practiceCar.ts';
@@ -14,30 +16,39 @@ import type { TelegramTable } from './telegrams.ts';
 const IDENT = 'b8 29 f1 02 1a 80 f8';
 const FS_LESEN = 'b8 29 f1 04 18 02 ff ff 7e';
 
-/** A transport whose wire answers through `answer`, byte-exact, with readExact's contract. */
-function wire(answer: (request: Uint8Array) => Uint8Array[]): Ds2ByteTransport & { sent: string[] } {
+/** A cable whose wire answers through `answer`, byte-exact, with `take`'s contract. */
+function wire(answer: (request: Uint8Array) => Uint8Array[]): CablePort & { sent: string[] } {
     let buffer: number[] = [];
     const sent: string[] = [];
     return {
         sent,
-        open: async () => {},
-        close: async () => {},
-        write: async (bytes) => {
+        kind: 'test',
+        keepsLineOnBaudChange: true,
+        connect: async () => {},
+        disconnect: async () => {},
+        send: async (bytes) => {
             sent.push(toHex(bytes));
             for (const out of answer(bytes)) buffer.push(...out);
         },
-        readExact: async (n) => {
-            if (buffer.length < n) throw new Ds2Error('READ_TIMEOUT', `Timed out waiting for ${n} byte(s) (received ${buffer.length})`, { kind: 'timeout' });
-            const out = Uint8Array.from(buffer.slice(0, n));
-            buffer = buffer.slice(n);
-            return out;
+        take: async (n) => {
+            if (buffer.length < n) throw new CableError('timeout', `Timed out waiting for ${n} byte(s) (received ${buffer.length})`);
+            return Uint8Array.from(buffer.splice(0, n));
         },
-        purge: () => void (buffer = []),
-        bufferedLength: () => buffer.length,
-        hasReadError: () => false,
-        peekReadError: () => null,
-        recoverRead: async () => {},
+        discard: () => void (buffer = []),
+        get queued() {
+            return buffer.length;
+        },
+        fault: null,
+        resume: async () => {},
+        changeBaudRate: async () => {},
+        observe: () => {},
     };
+}
+
+async function kwpExchange(cable: CablePort, frame: KwpFrame) {
+    const link = new CarLink(cable);
+    await link.connect();
+    return link.kwp(frame);
 }
 
 describe('the frames', () => {

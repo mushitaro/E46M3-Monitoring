@@ -49,6 +49,9 @@ export interface ArmingLink {
     lastGasp?: (stopHexes: readonly string[]) => number;
 }
 
+/** A stop not answered by now is said to be unconfirmed; it goes on being sent, and its answer replaces that. */
+const SAY_UNANSWERED_MS = 2_000;
+
 /** Where a page that went away with something on leaves word of it, for the page that opens next. */
 export const LEFT_RUNNING_KEY = 'monitoring.actuator.leftRunning';
 
@@ -90,7 +93,11 @@ export interface Arming {
     stop: (jobId: string, how?: StopHow) => Promise<Stopped | null>;
     /** Every stop, oldest first, each one awaited. Safe to call when empty. What it stopped. */
     stopAll: (how?: StopHow) => Promise<Stopped[]>;
-    /** The last stop, as the screen's notice line and the assistant say it (null while something started since is on, or its stop is on its way). */
+    /**
+     * The last stop, as the screen's notice line and the assistant say it. Null while something started since
+     * is on, and while its stop is on its way — for as long as an answer usually takes: after that it is there
+     * as unconfirmed, while the link keeps sending, and becomes what the link hears in the end.
+     */
     last: Stopped | null;
     /**
      * The stops sent with no answer (the line was gone): sent again once the line is back. One that waited
@@ -167,7 +174,12 @@ export function useActuatorArming(link: ArmingLink): Arming {
         // be the reason an output stays energised. On a car it carries the permit its start was given.
         // A failure is swallowed on purpose: the link's own log records it, and rethrowing here would
         // abort `stopAll` partway and leave later outputs energised because an earlier one failed.
+        const say = setTimeout(() => {
+            // Something started meanwhile is what the line is about now.
+            if (armedRef.current.size === 0) setLast({ entry, how, at: Date.now(), confirmed: false });
+        }, SAY_UNANSWERED_MS);
         const answer = await linkRef.current.send(entry.stopJobId, entry.stopHex, 'none', entry.stopPermit).catch(() => null);
+        clearTimeout(say);
         return settle(entry, how, answer !== null && answer !== undefined);
     }, [settle]);
 

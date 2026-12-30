@@ -605,7 +605,7 @@ describe.skipIf(!HAVE_SHIPPED_DATA)('a LinkSession on the practice car', () => {
             expect(s.getSnapshot().log.slice(before).some((l) => /preflight/.test(l.text))).toBe(false);
         });
 
-        it('sends a start once when nothing answers, says the part may be on, and stops at once behind it', async () => {
+        it('sends a start with no stop in hand once when nothing answers, says the part may be on, and stops at once behind it', async () => {
             const s = sessionFor('mss54');
             await s.connect('practice');
             const { job, v } = drive((j) => !j.preconditions.includes('engine_off'));
@@ -624,13 +624,25 @@ describe.skipIf(!HAVE_SHIPPED_DATA)('a LinkSession on the practice car', () => {
             expect(sent).toEqual([v.telegram.hex.toLowerCase(), '12 04 00 16', v.telegram.hex.toLowerCase()]);
         }, 20_000);
 
-        it('sends the fault clear once when nothing answers', async () => {
+        it('asks a start whose stop is in hand again by itself, so one lost answer is not a second press', async () => {
+            const s = sessionFor('mss54');
+            await s.connect('practice');
+            const { job, v } = drive((j) => !j.preconditions.includes('engine_off'));
+            const run = { ...permitFor(v, 'mss54', job.id, Date.now())!, held: true as const };
+            const [, , ctrl] = v.telegram.hex.split(' ').map((b) => parseInt(b, 16));
+            practiceCar.inject.push({ to: 0x12, ctrl, kind: 'silent', times: 1 });
+            expect(await s.runRead(job.id, v.telegram.hex, v.requires, run)).not.toBeNull();
+            expect(practiceCar.wire.filter((f) => f.hex === v.telegram.hex.toLowerCase())).toHaveLength(2);
+            expect(s.lastRunUnanswered()).toBe(false);
+        }, 20_000);
+
+        it('asks the fault clear again by itself when one answer is lost', async () => {
             const s = sessionFor('mss54');
             await s.connect('practice');
             await s.readIdent();
             practiceCar.inject.push({ to: 0x12, ctrl: 0x05, kind: 'silent', times: 1 });
-            expect(await s.clearFaults()).toBeNull();
-            expect(practiceCar.wire.filter((f) => f.to === 0x12 && f.hex.startsWith('12 04 05'))).toHaveLength(1);
+            expect(await s.clearFaults()).not.toBeNull();
+            expect(practiceCar.wire.filter((f) => f.to === 0x12 && f.hex.startsWith('12 04 05'))).toHaveLength(2);
         }, 20_000);
     });
 });

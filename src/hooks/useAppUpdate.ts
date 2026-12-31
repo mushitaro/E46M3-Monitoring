@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { primeAgainMs, takeAdoptTurn } from '@/lib/adoptBuild';
 import { checkSignIn, signInOf } from '@/lib/signInLapse';
 import { setSignIn, signInStore, type SignIn } from '@/lib/signInState';
 
@@ -11,9 +12,9 @@ import { setSignIn, signInStore, type SignIn } from '@/lib/signInState';
  *     downloading   the new worker is precaching. `loaded`/`total` are real bytes.
  *     activating    it is installed; the swap and the old caches' deletion are underway.
  *
- * There is no `failed`. Every path in `reloadForUpdate` ends in `location.reload()`, so a failure
- * has the same visible ending as a success — the document is replaced — and a state for it would
- * only ever be painted for the instant before the page goes away.
+ * There is no `failed`. `reloadForUpdate` ends in `location.reload()`, so a failure has the same
+ * visible ending as a success — the document is replaced — or, when the link was opened while the
+ * download ran, back in `idle` with UPDATE still offered.
  */
 export type UpdatePhase = 'idle' | 'checking' | 'downloading' | 'activating';
 
@@ -90,6 +91,8 @@ export function useSignIn(): SignIn {
  * only thing that ends an update is the document being replaced.
  */
 let listening = false;
+/** When the worker last said bytes had landed (performance.now, which no clock setting moves). */
+let heardAt = 0;
 function listenForPrecache() {
     if (listening || typeof navigator === 'undefined' || !('serviceWorker' in navigator)) return;
     listening = true;
@@ -99,6 +102,7 @@ function listenForPrecache() {
         const message = data as { type?: unknown; loaded?: unknown; total?: unknown };
         if (message.type !== 'PRECACHE_PROGRESS') return;
         if (typeof message.loaded !== 'number' || typeof message.total !== 'number') return;
+        heardAt = performance.now();
         setProgress({ loaded: message.loaded, total: message.total });
     });
 }
@@ -182,10 +186,12 @@ function loadedChunks(): Set<string> {
  * Failure is silent for the same reason the check is: without this the app behaves as it did, one
  * press slower.
  */
-async function primeWorker() {
+async function primeWorker(again: boolean) {
     if (!('serviceWorker' in navigator)) return;
     try {
         const reg = await navigator.serviceWorker.getRegistration();
+        // Again only for a download that failed: one still running, or done, needs nothing.
+        if (again && (reg?.waiting || reg?.installing)) return;
         await reg?.update();
     } catch {
         /* No network, or no worker registered. The press carries its own `update()` regardless. */
@@ -222,6 +228,58 @@ function installed(sw: ServiceWorker): Promise<ServiceWorker | null> {
 }
 
 /**
+ * `installed`, for as long as bytes keep landing.
+ *
+ * A fixed 60 s was sized for a 6 MB build. A signed-in owner's is 38 MB with the module tables, and on a
+ * head unit's tether that ended every press in a reload into the same build (2026-12-31). So the wait
+ * ends when nothing has landed for `stallMs`, or at `capMs`.
+ */
+function installedWhileMoving(sw: ServiceWorker, stallMs: number, capMs: number): Promise<ServiceWorker | null> {
+    const began = performance.now();
+    return new Promise(resolve => {
+        const t = setInterval(() => {
+            const now = performance.now();
+            if (now - Math.max(began, heardAt) >= stallMs || now - began >= capMs) done(null);
+        }, 1000);
+        const done = (r: ServiceWorker | null) => { clearInterval(t); resolve(r); };
+        void installed(sw).then(done);
+    });
+}
+
+/** Tell the downloaded worker to take over; resolves once it has, or after `ms`. */
+function swapTo(waiting: ServiceWorker, ms: number) {
+    setProgress({ phase: 'activating' });
+    return within(ms, new Promise<void>(resolve => {
+        navigator.serviceWorker.addEventListener('controllerchange', () => resolve(), { once: true });
+        waiting.postMessage({ type: 'SKIP_WAITING' });
+    }));
+}
+
+/**
+ * The build id and data stamp of the document running, and of the one the server last offered: what
+ * `adoptDownloaded` names a step by. The chunks are not in it; a deploy always changes a stamp.
+ */
+let incomingStamp = '';
+const metaOf = (name: string) => document.querySelector<HTMLMetaElement>(`meta[name="${name}"]`)?.content ?? '';
+const runningStamp = () => `${metaOf('build-id')}|${metaOf('build-data')}`;
+
+/**
+ * The swap nobody pressed for (lib/adoptBuild): only into a build already downloaded, only while
+ * `stillIdle`, and once per step. False, with nothing reloaded, otherwise — never the plain reload
+ * `reloadForUpdate` falls back to, which nobody asked for here and which only opens the same build again.
+ */
+export async function adoptDownloaded(stillIdle: () => boolean, swapMs = 5000): Promise<boolean> {
+    if (progress.phase !== 'idle' || !('serviceWorker' in navigator)) return false;
+    const reg = await navigator.serviceWorker.getRegistration().catch(() => undefined);
+    const waiting = reg?.waiting;
+    if (!waiting || !stillIdle() || !takeAdoptTurn(runningStamp(), incomingStamp)) return false;
+    setProgress({ startedAt: Date.now() });
+    await swapTo(waiting, swapMs);
+    location.reload();
+    return true;
+}
+
+/**
  * Reload into the newest build there is, rather than into the one already cached.
  *
  * `location.reload()` on its own does not do that any more, and this is the whole reason this
@@ -241,18 +299,22 @@ function installed(sw: ServiceWorker): Promise<ServiceWorker | null> {
  *
  *     probe    4 s   one conditional GET of sw.js. Overrunning that means a dead link rather than a
  *                    slow one, and the answer to a dead link is the plain reload that was asked for.
- *     install 60 s   6 MB over whatever the garage has. Reached only when a download really is in
- *                    flight (`reg.installing` is set), so a press with nothing to take still costs
- *                    at most the probe. 60 s is that payload at about 1 Mbit/s.
+ *     install        as long as bytes keep landing: given up after 60 s with none, or ten minutes in
+ *                    all (`installedWhileMoving`). Reached only when a download really is in flight
+ *                    (`reg.installing` is set), so a press with nothing to take still costs at most
+ *                    the probe.
  *     swap     5 s   a postMessage, and an `activate` that deletes the old caches and claims. There
  *                    is no network in it at all.
  *
  * Every one of them still falls through to `location.reload()`: the user asked for a reload and must
- * get one, whatever else failed. What licenses the middle deadline being fifteen times the old whole
- * is that the caller now shows the wait — the refresh icon spins while this runs — so a download is
+ * get one, whatever else failed — except when `mayReload` says the car is in use by then (the link
+ * opened by voice during the download): cutting that is not what the press asked for. What licenses the
+ * middle deadline is that the caller now shows the wait — the refresh icon spins while this runs — so a download is
  * something the user can watch happening rather than a button that appears to have missed the press.
  */
-export async function reloadForUpdate({ probeMs = 4000, installMs = 60_000, swapMs = 5000 } = {}) {
+export async function reloadForUpdate({ probeMs = 4000, stallMs = 60_000, installMs = 600_000, swapMs = 5000, mayReload = () => true }: {
+    probeMs?: number; stallMs?: number; installMs?: number; swapMs?: number; mayReload?: () => boolean;
+} = {}) {
     // Synchronously, before the first await: this is what the press acknowledges. Every later phase
     // is set from inside the try, and none of them can fail to end at the reload below.
     setProgress({ phase: 'checking', startedAt: Date.now() });
@@ -272,22 +334,21 @@ export async function reloadForUpdate({ probeMs = 4000, installMs = 60_000, swap
                 // the state that can accept the message.
                 if (reg.installing) setProgress({ phase: 'downloading' });
                 const waiting = reg.waiting ?? (reg.installing
-                    ? await within(installMs, installed(reg.installing))
+                    ? await installedWhileMoving(reg.installing, stallMs, installMs)
                     : null);
 
-                if (waiting) {
-                    setProgress({ phase: 'activating' });
-                    await within(swapMs, new Promise<void>(resolve => {
-                        navigator.serviceWorker.addEventListener('controllerchange', () => resolve(), { once: true });
-                        waiting.postMessage({ type: 'SKIP_WAITING' });
-                    }));
-                }
+                if (waiting && mayReload()) await swapTo(waiting, swapMs);
             }
         }
     } catch {
         /* Nothing here is worth blocking a reload over. */
     }
 
+    // Past the swap the reload has to follow: this page's own files went with the old worker's cache.
+    if (progress.phase !== 'activating' && !mayReload()) {
+        setProgress({ phase: 'idle' });
+        return;
+    }
     location.reload();
 }
 
@@ -312,9 +373,10 @@ export function useAppUpdate(pollMs = 2 * 60 * 1000, enabled = true) {
      * the app is open is fetched too — which is the normal case here, where the person watching the
      * screen is the person deploying. Keyed on something, rather than not at all, because the poll
      * re-notices the same build every two minutes and on every return to the tab, and an `update()`
-     * per notice would be a round trip each time for an answer that cannot have changed.
+     * per notice would be a round trip each time for an answer that cannot have changed. `tries` and
+     * `at` start a download that failed again, further apart each time (lib/adoptBuild `primeAgainMs`).
      */
-    const primed = useRef('');
+    const primed = useRef({ build: '', tries: 0, at: 0 });
 
     const check = useCallback(async () => {
         if (typeof document === 'undefined' || !navigator.onLine) return;
@@ -352,9 +414,13 @@ export function useAppUpdate(pollMs = 2 * 60 * 1000, enabled = true) {
                 // pushed" is answerable from the phone rather than only from the desk.
                 setProgress({ incoming: html.match(BUILD_ID)?.[1] });
                 const build = `${servedId}|${servedData}|${[...served].sort().join('|')}`;
-                if (primed.current !== build) {
-                    primed.current = build;
-                    void primeWorker();
+                incomingStamp = `${servedId}|${servedData}`;
+                const p = primed.current;
+                const now = performance.now();
+                if (p.build !== build || now - p.at >= primeAgainMs(p.tries)) {
+                    const again = p.build === build;
+                    primed.current = { build, tries: again ? p.tries + 1 : 1, at: now };
+                    void primeWorker(again);
                 }
             }
         } catch {

@@ -28,8 +28,8 @@ import type { ProcedureEnd } from '@/lib/procedureEnd';
 import { procedureReason } from '@/lib/procedureEnd';
 import { loadVariantRules, ruleFor, type VariantRules } from '@tsunagi/monitoring-engine';
 import { useNow } from '@/hooks/useNow';
-import { reloadForUpdate, useAppUpdate, useSignIn, useUpdateRunning } from '@/hooks/useAppUpdate';
-import { ADOPT_AFTER_DISCONNECTED_MS, shouldAdoptBuild } from '@/lib/adoptBuild';
+import { adoptDownloaded, reloadForUpdate, useAppUpdate, useSignIn, useUpdateRunning } from '@/hooks/useAppUpdate';
+import { ADOPT_AFTER_DISCONNECTED_MS, ADOPT_RETRY_MS, shouldAdoptBuild } from '@/lib/adoptBuild';
 import { REPASS_AFTER_DISCONNECTED_MS, lapseAction, markRepass, repassAllowed } from '@/lib/signInLapse';
 import { bridgeMayAsk, signInLapsed } from '@/lib/signInState';
 import { sendGate, signedInBefore } from '@/lib/sync/ownerApi';
@@ -736,6 +736,11 @@ export default function Home() {
      * write still in flight meets useUnloadGuard's own prompt as well, which is the point of it.
      */
     const reloading = useUpdateRunning();
+    // What a reload would cut right now, for an update that has waited since it was asked for.
+    const inUseRef = useRef<'no' | 'linked' | 'recording'>('no');
+    useEffect(() => {
+        inUseRef.current = link.state === 'logging' || probe.progress !== null ? 'recording' : link.state === 'disconnected' ? 'no' : 'linked';
+    });
     const reload = useCallback(() => {
         if (reloading) return;
         // With the journal, what was read is already on the device as it happened (lib/sync/journalStore)
@@ -750,7 +755,11 @@ export default function Home() {
         if (loses && !window.confirm(t.reload_confirm)) return;
         // The new build opens on the tab this one was on (SC11: DATALOG, not DIAGNOSIS).
         rememberTab(tab);
-        void releaseThen(() => reloadForUpdate());
+        // The download can take minutes, and the link may be opened meanwhile (by voice): then the press no
+        // longer covers what the reload would cut. A link that was open at the press was agreed to above.
+        const linked = link.state !== 'disconnected';
+        const mayReload = () => inUseRef.current === 'no' || (linked && inUseRef.current === 'linked');
+        void releaseThen(() => reloadForUpdate({ mayReload }));
     }, [reloading, link.state, probe.progress, link.faults, datalog.samples.length, sessionsEnabled, t, releaseThen, tab]);
 
     // Back on the tab the page was on before an update reloaded it (once, on the first load after it).
@@ -849,7 +858,7 @@ export default function Home() {
     // and its dialog is production's.
     const preview = useBuildVariant() === 'preview';
     // ACW takes a newer build by itself, once nothing would be lost by the reload (lib/adoptBuild):
-    // the link down for a minute and nothing unsaved. Production makes no request of its own, so
+    // the build downloaded, the link down for a minute and nothing unsaved. Production makes no request of its own, so
     // it never learns a build waits; there RELOAD is pressed, as before.
     //
     // Not while the sign-in has lapsed (lib/signInLapse). Nothing new can arrive then, so nothing
@@ -862,11 +871,20 @@ export default function Home() {
         // after the reload. Held, the head unit sat on an old build for days (owner, 2026-11-13).
         if (!preview || !updateWaiting || link.state !== 'disconnected' || (!sessionsEnabled && sessions.unsaved) || reloading) return;
         const since = Date.now();
-        const t = setTimeout(() => {
+        let idle = true;
+        let t: ReturnType<typeof setTimeout>;
+        const look = () => {
             const go = shouldAdoptBuild({ waiting: true, linkState: 'disconnected', disconnectedSince: since, now: Date.now(), unsaved: false, updating: false });
-            if (go) void reloadForUpdate();
-        }, ADOPT_AFTER_DISCONNECTED_MS);
-        return () => clearTimeout(t);
+            // Not downloaded yet: nothing is reloaded, and the idle page looks again.
+            void (go ? adoptDownloaded(() => idle) : Promise.resolve(false)).then((gone) => {
+                if (!gone && idle) t = setTimeout(look, ADOPT_RETRY_MS);
+            });
+        };
+        t = setTimeout(look, ADOPT_AFTER_DISCONNECTED_MS);
+        return () => {
+            idle = false;
+            clearTimeout(t);
+        };
     }, [preview, updateWaiting, link.state, sessionsEnabled, sessions.unsaved, reloading]);
 
     // The sign-in lapsed: ACW goes through the gate again by itself when that costs nothing — the

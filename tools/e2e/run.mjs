@@ -81,7 +81,10 @@ const fileFor = (urlPath) => {
     for (const f of [at, `${at}.html`, join(at, 'index.html')]) if (existsSync(f) && statSync(f).isFile()) return f;
     return null;
 };
-const server = createServer((req, res) => {
+/** The running scenario's `serve(path, file)`: what this server answers instead of the file, as another build deployed
+ *  under the open page would (S50). A promise not yet settled is a download still running. */
+let serve = null;
+const server = createServer(async (req, res) => {
     const f = fileFor(req.url ?? '/');
     if (!f) {
         res.writeHead(404, { 'content-type': TYPES['.html'] });
@@ -89,7 +92,7 @@ const server = createServer((req, res) => {
         return;
     }
     res.writeHead(200, { 'content-type': TYPES[extname(f)] ?? 'application/octet-stream' });
-    res.end(readFileSync(f));
+    res.end((await serve?.((req.url ?? '/').split('?')[0], f)) ?? readFileSync(f));
 });
 await new Promise((r) => server.listen(PORT, '127.0.0.1', r));
 const base = `http://localhost:${PORT}/`;
@@ -131,6 +134,7 @@ const short = (v) => {
 
 for (const file of files) {
     const scenario = (await import(pathToFileURL(join(ROOT, 'scenarios', DIR, file)).href)).default;
+    serve = scenario.serve ?? null;
     const ctx = await browser.newContext({ viewport: scenario.viewport ?? { width: 1280, height: 800 }, locale: scenario.locale ?? 'ja-JP' });
     // `gate: 'visitor'`: the ACW build as someone who has not signed in meets it (operator 2026-12-02). This
     // server has no gate, so it stands in for one: /_gate/status says nobody is signed in, and the tables

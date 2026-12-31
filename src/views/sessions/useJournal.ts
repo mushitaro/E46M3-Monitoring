@@ -6,6 +6,7 @@ import type { LinkMode, LinkState, RawFaultRead } from '@tsunagi/monitoring-engi
 import { KEEP_MS, episodes, expired, rebaseMeta, toSavedScan, unfound, type Episode, type JournalEvent, type ScanRun } from '@tsunagi/monitoring-engine';
 import type { FailureNote, SavedSession } from '@tsunagi/monitoring-engine';
 import { journalStore, type JournalMeta } from '../../lib/sync/journalStore';
+import { journalWrites } from '../../lib/sync/journalWrites';
 import { appNow, isAnchored, onAnchor } from '@tsunagi/monitoring-engine';
 
 /**
@@ -110,6 +111,7 @@ export function useJournal(input: {
     const [pageLoose] = useState<number[]>([]);
     const [anchorStep] = useState<{ value: number | null }>({ value: null });
     const [cache] = useState(createJournalCache);
+    const [writes] = useState(journalWrites);
     const { events, meta } = useSyncExternalStore(cache.subscribe, cache.snapshot, cache.snapshot);
     const now = useSyncExternalStore(minuteClock.subscribe, minuteClock.snapshot, () => 0);
     const record = enabled && !paused;
@@ -146,14 +148,16 @@ export function useJournal(input: {
             // off (lib/clock): marked, and put right when the server answers.
             const stamped: JournalEvent = isAnchored() ? e : { ...e, loose: true };
             cache.add(stamped);
-            void appendEvent(stamped).then((seq) => {
+            const write = appendEvent(stamped);
+            writes.track(write);
+            void write.then((seq) => {
                 if (seq === null || !stamped.loose) return;
                 // Written after the server answered (the write was slower than the answer): put right now.
                 if (isAnchored() && anchorStep.value !== null) void rebaseEvents([seq], anchorStep.value).then(() => refresh());
                 else pageLoose.push(seq);
             });
         },
-        [record, cache, refresh],
+        [record, cache, writes, refresh],
     );
 
     // The server's time, first heard: this page's loose events move by the step, and the owner's
@@ -269,7 +273,7 @@ export function useJournal(input: {
         return at === undefined ? null : at + KEEP_MS;
     }, [meta.found]);
 
-    return { episodes: all, current, unkept, keptAs, markKept, join, refresh, now, undatedExpiry };
+    return { episodes: all, current, unkept, keptAs, markKept, join, refresh, now, undatedExpiry, written: writes.written };
 }
 
 export type Journal = ReturnType<typeof useJournal>;

@@ -181,6 +181,15 @@ export function useSessions(input: {
         ? enabled && (keptNow === null || episodeNow.end > keptNow.at)
         : enabled && content && contentKey !== savedKey;
 
+    /**
+     * Whether leaving this page would lose something. Not the same as `unsaved`: an episode not kept is
+     * already on the device and MEMORY shows it afterwards, so only one the device could not write, or
+     * work the journal does not hold, goes with the page.
+     */
+    const journaled = episodeNow !== null;
+    const { written } = journal;
+    const lostOnLeaving = useCallback(async () => unsaved && !(journaled && (await written())), [unsaved, journaled, written]);
+
     // A new connection after a saved one starts a new session.
     const clearFailures = failures.clear;
     const prevState = useRef(link.state);
@@ -460,6 +469,7 @@ export function useSessions(input: {
         notice,
         content,
         unsaved,
+        lostOnLeaving,
         /** What SAVE would write now, counted the way the lists count a saved one. */
         current: {
             faults: link.faults === null ? null : link.faults.length,

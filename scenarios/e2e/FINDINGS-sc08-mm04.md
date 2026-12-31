@@ -140,6 +140,7 @@ AI の言い回しそのものは声の予行で見る。ここでは、AI が�
 - 答え：止めて保存（`saved: true`）して 1.5 秒後の `monitoring_open_tuner` →「opened:false, unsaved:true」。
 - 原因の見込み：`src/hooks/useMonitoringFacade.ts:661` の `sessions.unsaved` が保存後も立ったまま。
 - 案：保存の直後に下りるか確かめる。
+- 0.10.18：保存の有無では止めない。読んだものは端末にあり、MEMORY に 7 日残る。端末に書けなかったときだけ聞く（`e2e/51-tuner-no-ask.mjs`）。
 
 ### F23 MM01/1 電話（0xC8）は故障を読まない
 - 画面：「0xC8 電話 送らない」。理由は答えにだけ（「its SGBD carries no short fault-read frame」、`packages/monitoring-engine/src/probe/scan.ts:324`）。

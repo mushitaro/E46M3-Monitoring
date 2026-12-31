@@ -1165,16 +1165,17 @@ export function useMonitoringFacade(input: {
             return { disconnected: true };
         },
 
-        openTuner: (discardUnsaved) => {
+        openTuner: async (discardUnsaved) => {
             if (running || link.state === 'logging') {
                 return { opened: false, reason: 'A recording or a PROBE run is going. Stop it first (monitoring_stop_log, read back), then ask again.' };
             }
             if (link.state === 'busy') return { opened: false, reason: 'A read is in flight. Ask again in a moment.' };
-            if (sessions.unsaved && !discardUnsaved) {
+            // An episode not kept is no reason to ask: it is on the device, and MEMORY has it after the move.
+            if (!discardUnsaved && (await sessions.lostOnLeaving())) {
                 return {
                     opened: false,
                     unsaved: true,
-                    reason: 'This screen holds a session that is not saved (its fault read, recording or failures). Save it with monitoring_save, or read back that it would be lost and call again with discard_unsaved: true after a clear yes.',
+                    reason: 'This screen holds something this device has not kept (a fault read, a recording or failures). Save it with monitoring_save, or read back that it would be lost and call again with discard_unsaved: true after a clear yes.',
                 };
             }
             // The head unit says so to TUNER too, as the launcher does, so TUNER's tab takes the bridge there.
@@ -1183,7 +1184,12 @@ export function useMonitoringFacade(input: {
             setTimeout(() => {
                 void link.disconnect().finally(() => window.location.assign(url));
             }, 500);
-            return { opened: true, url, note: "This tab is moving to TUNER ACW; from now on TUNER's tab answers, through TUNER's tools." };
+            return {
+                opened: true,
+                url,
+                note: "This tab is moving to TUNER ACW; from now on TUNER's tab answers, through TUNER's tools.",
+                ...(sessions.unsaved && !discardUnsaved ? { kept: 'What was read here and not saved stays in MEMORY for 7 days. Nothing to ask about.' } : {}),
+            };
         },
 
         scan: async () => {

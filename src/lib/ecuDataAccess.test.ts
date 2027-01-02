@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { ownerEcuData, resetEcuDataAccessForTest, tablesLockedStore } from './ecuDataAccess';
+import { GATE_WAIT_MS, ownerEcuData, resetEcuDataAccessForTest, tablesLockedStore } from './ecuDataAccess';
 
 const preview = {
     querySelector: (sel: string) => (sel === 'meta[name="app-variant"]' ? { getAttribute: () => 'preview' } : null),
@@ -57,5 +57,51 @@ describe('the module tables, through the gate', () => {
         vi.stubGlobal('fetch', f);
         await ownerEcuData('index.json');
         expect(asked(f)).toEqual(['./ecu-data/index.json']);
+    });
+
+    /** A gate that answers only when told to, as on a line that hangs. */
+    function hanging(state: 'active' | 'expired') {
+        let answer = () => {};
+        const f = vi.fn((url: string) =>
+            String(url).startsWith('/_gate/status')
+                ? new Promise<Response>((r) => (answer = () => r(Response.json({ state, account_label: null }))))
+                : Promise.resolve(Response.json({ schema: 2, modules: [] })),
+        );
+        return { f, answer: () => answer() };
+    }
+
+    describe('a gate that does not answer', () => {
+        beforeEach(() => {
+            vi.useFakeTimers();
+            vi.stubGlobal('document', preview);
+        });
+        afterEach(() => vi.useRealTimers());
+
+        it('a device signed in before: the tables are read after the wait, and only the first read waits', async () => {
+            vi.stubGlobal('localStorage', { getItem: () => 'owner', setItem: () => {}, removeItem: () => {} });
+            const { f, answer } = hanging('expired');
+            vi.stubGlobal('fetch', f);
+            const first = ownerEcuData('variants.json');
+            await vi.advanceTimersByTimeAsync(GATE_WAIT_MS - 1);
+            expect(f).toHaveBeenCalledTimes(1);
+            await vi.advanceTimersByTimeAsync(1);
+            expect((await first).ok).toBe(true);
+            expect((await ownerEcuData('fault-layouts.json')).ok).toBe(true);
+            // The answer still counts when it comes.
+            answer();
+            await vi.advanceTimersByTimeAsync(0);
+            expect(tablesLockedStore.snapshot()).toBe(true);
+            expect((await ownerEcuData('index.json')).status).toBe(401);
+        });
+
+        it('a device never signed in: no table is asked for, however long it takes', async () => {
+            const { f, answer } = hanging('expired');
+            vi.stubGlobal('fetch', f);
+            const first = ownerEcuData('variants.json');
+            await vi.advanceTimersByTimeAsync(60_000);
+            expect(f).toHaveBeenCalledTimes(1);
+            answer();
+            expect((await first).status).toBe(401);
+        });
     });
 });

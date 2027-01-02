@@ -15,6 +15,11 @@
  * sign-in adds (`tablesLocked`). `active` and `unknown` (offline, m3 not answering, or no gate at all, as
  * under the e2e runner's static server) read the tables as before. A 401 that comes anyway locks them too.
  *
+ * The question has no time limit of its own, and on a line that hangs it held every table, and with them
+ * CONNECT, for as long as the line did, although the tables were on the device (0.7.0 to 0.10.18). A device
+ * an account was confirmed on before waits `GATE_WAIT_MS` and then reads on as for `unknown`; the answer
+ * still counts when it comes. A device that never was waits it out: no table is asked for a visitor.
+ *
  * Signing in goes through the gate and comes back to a new page, so the lock never needs undoing here.
  */
 import { configureEcuData, fetchEcuDataFromPage, type EcuDataLoader, type EcuDataResponse } from '@tsunagi/monitoring-engine';
@@ -43,20 +48,35 @@ export const tablesLockedStore = {
 
 const REFUSED: EcuDataResponse = { ok: false, status: 401, json: async () => null };
 
+/** How long a signed-in owner's tables wait for the gate. */
+export const GATE_WAIT_MS = 2000;
+
 let asked: Promise<GateState> | null = null;
+
+/** The gate's answer, asked once per page; `unknown` after GATE_WAIT_MS on a device signed in before. */
+function askGate(): Promise<GateState> {
+    const known = signedInBefore();
+    const answer = gateStatus().then(({ state }) => {
+        heardGate(state, signedInBefore());
+        if (state === 'expired') lock();
+        return state;
+    });
+    if (!known) return answer;
+    return new Promise((resolve) => {
+        const timer = setTimeout(() => resolve('unknown'), GATE_WAIT_MS);
+        void answer.then((state) => {
+            clearTimeout(timer);
+            resolve(state);
+        });
+    });
+}
 
 /** The page's loader: the gate's answer first in the ACW build, then the table. */
 export const ownerEcuData: EcuDataLoader = async (file) => {
     if (locked) return REFUSED;
     if (isPreviewBuild()) {
-        asked ??= gateStatus().then(({ state }) => {
-            heardGate(state, signedInBefore());
-            return state;
-        });
-        if ((await asked) === 'expired') {
-            lock();
-            return REFUSED;
-        }
+        asked ??= askGate();
+        if ((await asked) === 'expired') return REFUSED;
     }
     const res = await fetchEcuDataFromPage(file);
     if (res.status === 401) lock();
